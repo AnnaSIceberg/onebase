@@ -1902,10 +1902,23 @@ func (s *Server) managedCloseStateDirtyReason(
 	// меняются.
 	persistedKeys := newCIIndex(persisted, equalFoldKey)
 	liveKeys := newCIIndex(obj.Fields, strings.ToLower)
+	var persistedView map[string]any
+	var viewKeys ciIndex
 	for _, field := range entity.Fields {
 		_, stored, _ := ciGet(persisted, persistedKeys, field.Name)
 		liveNorm, storedNorm := tpCellNormStored(field, objectGetIndexed(obj, liveKeys, field.Name), dialect), tpCellNormStored(field, stored, dialect)
 		if liveNorm != storedNorm {
+			// Save restores the form's safe view after writing durable PII.
+			// Build that view only on a difference, without mutating the object.
+			if persistedView == nil {
+				persistedView = cloneRecord(persisted)
+				s.maskRecordWithDecisions(s.recordFieldDecisions(ctx, entity, persisted), persistedView)
+				viewKeys = newCIIndex(persistedView, equalFoldKey)
+			}
+			_, view, _ := ciGet(persistedView, viewKeys, field.Name)
+			if liveNorm == tpCellNormStored(field, view, dialect) {
+				continue
+			}
 			return fmt.Sprintf("entity-field %s type=%s live=%s stored=%s", field.Name, field.Type, dirtyValueDigest(liveNorm), dirtyValueDigest(storedNorm))
 		}
 	}
