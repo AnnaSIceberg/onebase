@@ -923,8 +923,10 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, dat
 	if data == nil {
 		data = make(map[string]any)
 	}
-	if _, ok := data["Cfg"]; !ok {
-		data["Cfg"] = s.cfg
+	if supplied, ok := data["Cfg"].(Config); ok {
+		data["Cfg"] = s.uiConfigForRequest(r, supplied)
+	} else if _, ok := data["Cfg"]; !ok {
+		data["Cfg"] = s.uiConfigForRequest(r)
 	}
 	if name == "page-list" {
 		scope := "open-access"
