@@ -632,9 +632,11 @@ func reportProtectedLabelUses(res query.Result, lookup func(kind, name string) *
 		return nil
 	}
 	var direct []*metadata.Entity
-	for _, src := range res.Projection.SourceAliases {
-		if meta := sourceMeta(src.Kind, src.Name, src.TablePart, lookup); meta != nil {
-			direct = append(direct, meta)
+	for _, refs := range res.Projection.SourceAliases {
+		for _, src := range refs {
+			if meta := sourceMeta(src.Kind, src.Name, src.TablePart, lookup); meta != nil {
+				direct = append(direct, meta)
+			}
 		}
 	}
 	// chain — представление, до которого доходит цепочка полей от источника.
@@ -654,9 +656,13 @@ func reportProtectedLabelUses(res query.Result, lookup func(kind, name string) *
 			for _, segment := range path {
 				inPath[strings.ToLower(segment)] = true
 			}
-			if src, ok := res.Projection.SourceAliases[strings.ToLower(path[0])]; ok {
-				if name := chain(sourceMeta(src.Kind, src.Name, src.TablePart, lookup), path[1:]); name != "" {
-					out[i] = name
+			if refs, ok := res.Projection.SourceAliases[strings.ToLower(path[0])]; ok {
+				// Одинаковый алиас в разных подзапросах — проверяются все его
+				// источники: выбрать один значило бы пропустить защищённый.
+				for _, src := range refs {
+					if name := chain(sourceMeta(src.Kind, src.Name, src.TablePart, lookup), path[1:]); name != "" {
+						out[i] = name
+					}
 				}
 				continue
 			}

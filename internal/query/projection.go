@@ -64,8 +64,9 @@ type ProjectionPlan struct {
 	// ParamPredicateFields — идентификаторы, сравниваемые с параметром запроса
 	// в одном условии (см. paramPredicateIdentifiers).
 	ParamPredicateFields []string
-	// SourceAliases — алиас источника (нижний регистр) → объект-источник.
-	SourceAliases map[string]SourceRef
+	// SourceAliases — алиас источника (нижний регистр) → все объекты, которые
+	// под этим алиасом встречаются (одинаковый алиас в разных подзапросах).
+	SourceAliases map[string][]SourceRef
 }
 
 // analyzeProjection разбирает список выборки запроса. Работает по исходному

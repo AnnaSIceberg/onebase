@@ -193,8 +193,16 @@ func valueIdentifiers(item []tok) ([]string, [][]string) {
 
 // projectionSourceAliases — алиасы источников «Справочник.X КАК А» (и имя
 // объекта без алиаса) в нижнем регистре. Алиас подзапроса сюда не входит.
-func projectionSourceAliases(tokens []tok) map[string]SourceRef {
-	out := map[string]SourceRef{}
+func projectionSourceAliases(tokens []tok) map[string][]SourceRef {
+	out := map[string][]SourceRef{}
+	add := func(alias string, ref SourceRef) {
+		for _, known := range out[alias] {
+			if known == ref {
+				return
+			}
+		}
+		out[alias] = append(out[alias], ref)
+	}
 	for i := 0; i+2 < len(tokens); i++ {
 		if tokens[i].kind != tIdent || tokens[i+1].kind != tDot || tokens[i+2].kind != tIdent {
 			continue
@@ -225,7 +233,7 @@ func projectionSourceAliases(tokens []tok) map[string]SourceRef {
 				}
 			}
 		}
-		out[lowerFast(ref.Name)] = ref
+		add(lowerFast(ref.Name), ref)
 		if j < len(tokens) && tokens[j].kind == tIdent {
 			if kw, isKW := sqlKW(tokens[j].val); isKW && kw == "AS" {
 				j++
@@ -233,7 +241,7 @@ func projectionSourceAliases(tokens []tok) map[string]SourceRef {
 		}
 		if j < len(tokens) && tokens[j].kind == tIdent {
 			if _, isKW := sqlKW(tokens[j].val); !isKW {
-				out[lowerFast(tokens[j].val)] = ref
+				add(lowerFast(tokens[j].val), ref)
 			}
 		}
 	}
