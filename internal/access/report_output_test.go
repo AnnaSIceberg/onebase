@@ -94,6 +94,11 @@ func TestReportOutputPolicyMandatoryForEveryRole(t *testing.T) {
 			"ВЫБРАТЬ ВЫБОР КОГДА Т.Amount > 0 ТОГДА Т.Тел ИНАЧЕ \"\" КОНЕЦ КАК X ИЗ (ВЫБРАТЬ P.Phone КАК Тел, P.Amount КАК Amount ИЗ Справочник.Protected КАК P) КАК Т",
 			"ВЫБРАТЬ * ИЗ (ВЫБРАТЬ P.Phone КАК Тел ИЗ Справочник.Protected КАК P) КАК Т",
 			"ВЫБРАТЬ (ВЫБРАТЬ МАКСИМУМ(P2.Phone) ИЗ Справочник.Protected КАК P2) КАК X, P.Amount ИЗ Справочник.Protected КАК P",
+			// Представление сущности с ПДн скрыто всегда: в несопоставимом
+			// запросе и в выражении его маска не закроет.
+			"ВЫБРАТЬ Label ИЗ Справочник.Protected ОБЪЕДИНИТЬ ВСЕ ВЫБРАТЬ Label ИЗ Справочник.Protected",
+			"ВЫБРАТЬ Т.L ИЗ (ВЫБРАТЬ P.Label КАК L ИЗ Справочник.Protected КАК P) КАК Т",
+			"ВЫБРАТЬ ВЫРАЗИТЬ(P.Label КАК Строка(50)) КАК X ИЗ Справочник.Protected КАК P",
 		} {
 			if plan := access.ReportOutputQueryMaskPlan(user, compile(text), lookup); plan.Denied == "" {
 				t.Fatalf("unsafe query accepted: %s", text)
@@ -178,6 +183,46 @@ func TestOrdinaryMaskUnknownSourceFailsClosedWithoutChangingKnownSource(t *testi
 			}
 		} else if rows[0]["phone"] != "79990009987" {
 			t.Fatal("ordinary known-source admin/nil privileges changed")
+		}
+	}
+}
+
+// Представление привязывается к источнику по алиасу: Наименование обычного
+// справочника рядом с защищённым источником в подзапросе не отклоняется.
+func TestReportOutputLabelBoundToSourceAlias(t *testing.T) {
+	protected := &metadata.Entity{Name: "Branch", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+		{Name: "Наименование", Type: metadata.FieldTypeString}, {Name: "Chat", Type: metadata.FieldTypeString, PII: true},
+	}}
+	plain := &metadata.Entity{Name: "Item", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+		{Name: "Наименование", Type: metadata.FieldTypeString}, {Name: "Branch", Type: "reference:Branch", RefEntity: "Branch"},
+	}}
+	lookup := func(_, name string) *metadata.Entity {
+		for _, e := range []*metadata.Entity{protected, plain} {
+			if e.Name == name {
+				return e
+			}
+		}
+		return nil
+	}
+	compile := func(text string) query.Result {
+		res, err := query.Compile(text, query.CompileOpts{Entities: []*metadata.Entity{protected, plain}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	admin := &auth.User{IsAdmin: true}
+	ok := "ВЫБРАТЬ Т.Имя КАК Имя ИЗ (ВЫБРАТЬ Н.Наименование КАК Имя ИЗ Справочник.Item КАК Н ЛЕВОЕ СОЕДИНЕНИЕ Справочник.Branch КАК Ф ПО Н.Branch = Ф.Ссылка) КАК Т"
+	if plan := access.ReportOutputQueryMaskPlan(admin, compile(ok), lookup); plan.Denied != "" {
+		t.Fatalf("plain label next to protected source denied: %s", plan.Denied)
+	}
+	for _, text := range []string{
+		"ВЫБРАТЬ Т.Имя КАК Имя ИЗ (ВЫБРАТЬ Ф.Наименование КАК Имя ИЗ Справочник.Item КАК Н ЛЕВОЕ СОЕДИНЕНИЕ Справочник.Branch КАК Ф ПО Н.Branch = Ф.Ссылка) КАК Т",
+		"ВЫБРАТЬ Т.Имя КАК Имя ИЗ (ВЫБРАТЬ Н.Branch.Наименование КАК Имя ИЗ Справочник.Item КАК Н) КАК Т",
+		"ВЫБРАТЬ Т.Имя КАК Имя ИЗ (ВЫБРАТЬ Наименование КАК Имя ИЗ Справочник.Branch) КАК Т ЛЕВОЕ СОЕДИНЕНИЕ Справочник.Item КАК Н ПО Н.Branch = Т.Имя",
+	} {
+		if plan := access.ReportOutputQueryMaskPlan(admin, compile(text), lookup); plan.Denied == "" {
+			t.Fatalf("protected label reached unmappable output: %s", text)
 		}
 	}
 }

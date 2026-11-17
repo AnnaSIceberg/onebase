@@ -95,7 +95,7 @@ func queryMaskPlanFor(u *auth.User, res query.Result, lookup func(kind, name str
 	if reportOutput {
 		blocking = reportBlockingFields(u, res.Sources, lookup, masked)
 		roleMasked, _, _ = maskedSourceFieldsWithOutput(u, res.Sources, lookup, false)
-		if denied := deniedReportOutput(res, blocking); denied != "" {
+		if denied := deniedReportOutput(res, blocking, lookup); denied != "" {
 			return QueryMaskPlan{Denied: denied}
 		}
 		if !res.Projection.Simple {
@@ -528,8 +528,15 @@ func firstMaskedField(masked map[string]FieldDecision, fields []string) (string,
 // даёт; выражение над защищённым значением, любая такая колонка подзапроса/
 // ОБЪЕДИНИТЬ и «*» в несопоставимом запросе — отказ. Источник с ПДн, из
 // которого в результат идут только незащищённые поля, отчёт не запрещает.
-func deniedReportOutput(res query.Result, blocking map[string]FieldDecision) string {
-	if len(blocking) == 0 {
+//
+// Представление (LabelFields) сущности с ПДн скрыто всегда (ENG04): в простой
+// колонке его закрывает маска, а дошедшее до выражения или до результата
+// несопоставимого запроса — отказ. Представление привязывается к источнику по
+// алиасу («Ф.Наименование»), а не по голому имени, иначе Наименование
+// номенклатуры отклонялось бы рядом с филиалом.
+func deniedReportOutput(res query.Result, blocking map[string]FieldDecision, lookup func(kind, name string) *metadata.Entity) string {
+	labelHit := reportProtectedLabelUses(res, lookup)
+	if len(blocking) == 0 && len(labelHit) == 0 {
 		return ""
 	}
 	// Условие по защищённому полю с параметром — оракул перебора: значение
@@ -552,33 +559,130 @@ func deniedReportOutput(res query.Result, blocking map[string]FieldDecision) str
 		}
 		return ""
 	}
+	taintOf := func(i int, line query.ProjectionLineage) string {
+		if name := labelHit[i]; name != "" {
+			return name
+		}
+		return taintedUse(line)
+	}
 	for changed := true; changed; {
 		changed = false
-		for _, line := range res.Projection.Lineage {
-			if line.Output == "" || tainted[fieldKey(line.Output)] || taintedUse(line) == "" {
+		for i, line := range res.Projection.Lineage {
+			if line.Output == "" || tainted[fieldKey(line.Output)] || taintOf(i, line) == "" {
 				continue
 			}
 			tainted[fieldKey(line.Output)] = true
 			changed = true
 		}
 	}
-	for _, line := range res.Projection.Lineage {
+	for i, line := range res.Projection.Lineage {
 		if !line.Result {
 			continue
 		}
 		if line.Star {
-			if !res.Projection.Simple {
+			if !res.Projection.Simple && len(blocking) > 0 {
 				return anyMaskedName(blocking)
+			}
+			if !res.Projection.Simple && len(labelHit) > 0 {
+				return "*"
 			}
 			continue
 		}
-		name := taintedUse(line)
+		name := taintOf(i, line)
 		if name == "" || (res.Projection.Simple && line.Plain) {
 			continue
 		}
 		return name
 	}
 	return ""
+}
+
+// reportProtectedLabelUses — элементы выборки (по индексу Lineage), чьё значение
+// берёт представление сущности с обязательной политикой ПДн: «А.Поле» с
+// алиасом такого источника или разыменование ссылки на такую сущность
+// («З.Филиал.Наименование»). Поле без квалификатора — любого прямого источника.
+func reportProtectedLabelUses(res query.Result, lookup func(kind, name string) *metadata.Entity) map[int]string {
+	if lookup == nil {
+		return nil
+	}
+	protectedLabel := func(meta *metadata.Entity, field string) bool {
+		if meta == nil || len(ReportOutputDecisions(meta)) == 0 {
+			return false
+		}
+		for _, f := range metadata.LabelFields(meta) {
+			if strings.EqualFold(f.Name, field) {
+				return true
+			}
+		}
+		return false
+	}
+	refTarget := func(meta *metadata.Entity, field string) *metadata.Entity {
+		if meta == nil {
+			return nil
+		}
+		for _, f := range meta.Fields {
+			if strings.EqualFold(f.Name, field) && f.RefEntity != "" {
+				for _, kind := range []string{"catalog", "document"} {
+					if target := lookup(kind, f.RefEntity); target != nil {
+						return target
+					}
+				}
+			}
+		}
+		return nil
+	}
+	var direct []*metadata.Entity
+	for _, src := range res.Projection.SourceAliases {
+		if meta := sourceMeta(src.Kind, src.Name, src.TablePart, lookup); meta != nil {
+			direct = append(direct, meta)
+		}
+	}
+	// chain — представление, до которого доходит цепочка полей от источника.
+	chain := func(meta *metadata.Entity, fields []string) string {
+		for _, segment := range fields[:len(fields)-1] {
+			meta = refTarget(meta, segment)
+		}
+		if protectedLabel(meta, fields[len(fields)-1]) {
+			return fields[len(fields)-1]
+		}
+		return ""
+	}
+	out := map[int]string{}
+	for i, line := range res.Projection.Lineage {
+		inPath := map[string]bool{}
+		for _, path := range line.Paths {
+			for _, segment := range path {
+				inPath[strings.ToLower(segment)] = true
+			}
+			if src, ok := res.Projection.SourceAliases[strings.ToLower(path[0])]; ok {
+				if name := chain(sourceMeta(src.Kind, src.Name, src.TablePart, lookup), path[1:]); name != "" {
+					out[i] = name
+				}
+				continue
+			}
+			// «Поле.Реквизит» без алиаса — от любого прямого источника.
+			for _, meta := range direct {
+				if name := chain(meta, path); name != "" {
+					out[i] = name
+				}
+			}
+		}
+		if _, hit := out[i]; hit {
+			continue
+		}
+		// Поле без квалификатора привязать не к чему — любой прямой источник.
+		for _, name := range line.Uses {
+			if inPath[strings.ToLower(name)] {
+				continue
+			}
+			for _, meta := range direct {
+				if protectedLabel(meta, name) {
+					out[i] = name
+				}
+			}
+		}
+	}
+	return out
 }
 
 // reportBlockingFields сужает маску отчёта до полей, чьё чтение запрещено:
