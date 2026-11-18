@@ -1755,6 +1755,7 @@ window.obManagedApplyHints = obManagedApplyHints;
 	if (snapshot.pickerRequest && snapshot.pickerRequest.search && !window.obPickerRequestCurrent(snapshot.pickerRequest)) return;
     try {
       var request = obFormEventRequest(body, snapshot.files, { 'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8', 'X-OneBase-Conceal-Context': form && form.getAttribute ? form.getAttribute('data-ob-conceal-context') || '' : '', 'X-OneBase-UI-Commands': '1', 'X-OneBase-Shell': (typeof window.obShellId === 'function' ? window.obShellId() : '') });
+      if (snapshot.tabularProgress) request.headers.Accept = 'application/x-ndjson';
       const res = await fetch(URL, {
         method: 'POST',
         body: request.body,
@@ -1765,7 +1766,8 @@ window.obManagedApplyHints = obManagedApplyHints;
       // writes immediately, but consume its response before offering reload.
       var serverRestarted = !!(window.obServerRestarted && window.obServerRestarted(res));
       if (serverRestarted) reloadRequired = true;
-      let data = await res.json();
+      let data = window.obReadTabularFormResponse && snapshot.tabularProgress
+        ? await window.obReadTabularFormResponse(res, snapshot.tabularProgress) : await res.json();
       if (snapshot.pickerRequest && snapshot.pickerRequest.search && !window.obPickerRequestCurrent(snapshot.pickerRequest)) return;
 	  // A JSON proxy/error page is not a trusted application envelope. `ok` is
 	  // mandatory in every formEventResponse, including server-side failures.
@@ -1857,7 +1859,9 @@ window.obManagedApplyHints = obManagedApplyHints;
         // controlState — как в обычной ветке: ввод, сделанный пока шёл запрос,
         // эхо отправленного значения не затирает.
         if (data.values) applyValues(data.values, data.refOptions, snapshot.body, snapshot.controlState);
-        if (window.obApplyTabularDocuments) window.obApplyTabularDocuments(data.tabularDocuments);
+        if (window.obApplyTabularDocuments && (!snapshot.tabularProgress || (res.ok && data.ok && !data.error && !data.cancel))) {
+          window.obApplyTabularDocuments(data.tabularDocuments, snapshot.tabularProgress);
+        }
         if (window.obApplyConcealed) window.obApplyConcealed(data.revealed, form, data.values || {});
         (data.messages || []).forEach(obFlashMessage);
         if (data.error) flash(data.error, 'err');
@@ -1899,7 +1903,9 @@ window.obManagedApplyHints = obManagedApplyHints;
       window.obManagedApplyHints(data.values);
       // hint_from формы обработки: реквизита подсказки нет в values.
       window.obManagedApplyHints(data.elementStates && data.elementStates.hints);
-        if (window.obApplyTabularDocuments) window.obApplyTabularDocuments(data.tabularDocuments);
+        if (window.obApplyTabularDocuments && (!snapshot.tabularProgress || (res.ok && data.ok && !data.error && !data.cancel))) {
+          window.obApplyTabularDocuments(data.tabularDocuments, snapshot.tabularProgress);
+        }
         applyChoiceList(elementName, data.choiceList);
         if (window.obAudioApply) window.obAudioApply(data);
         applyFormTables(data.formTables);
@@ -2038,6 +2044,7 @@ window.obManagedApplyHints = obManagedApplyHints;
 		return Promise.resolve();
 	  }
 	}
+	var tabularProgress = capturedEvent === 'Нажатие' && window.obBeginTabularProgress ? window.obBeginTabularProgress(capturedElement) : null;
 	var runEvent = async function(){
 	  var snapshot;
 	  if (reloadRequired || formEventWriteUnknown || manualReconcileRequired) return;
@@ -2051,6 +2058,7 @@ window.obManagedApplyHints = obManagedApplyHints;
 		return;
 	  }
 	  if (!snapshot || reloadRequired || formEventWriteUnknown || manualReconcileRequired) return;
+	  snapshot.tabularProgress = tabularProgress;
 	  return dispatchFormEvent(snapshot);
 	};
 	var queued;
@@ -2066,6 +2074,7 @@ window.obManagedApplyHints = obManagedApplyHints;
 	  queued = queued.finally(function(){ window.obPickerSearchFinished(pickerRequest); });
 	}
 	return queued.finally(function(){
+      if (tabularProgress) tabularProgress.finish();
       if (standaloneDeferred) deferredPendingCount--;
 	  if (standaloneSearch || standaloneDeferred) return;
 	  formEventPendingCount = Math.max(0, formEventPendingCount - 1);
