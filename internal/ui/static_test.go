@@ -175,7 +175,8 @@ func TestTabShellSingleSSEAndEventForwarding(t *testing.T) {
 	}
 	// Подписка несёт адрес оболочки (?shell=…): по нему сервер отдаёт команды
 	// формы самому себе только этой оболочке.
-	if got := strings.Count(src, "new EventSource('/ui/events'"); got != 1 {
+	if got := strings.Count(src, "new EventSource(eventsURL)"); got != 1 ||
+		!strings.Contains(src, "var eventsURL = '/ui/events' + (shell ? '?shell=' + encodeURIComponent(shell) : '');") {
 		t.Errorf("ui.js должен содержать ровно один конструктор SSE /ui/events, найдено %d", got)
 	}
 	// Один поток в оболочке не должен ломать публичный JS-мост произвольных
@@ -188,20 +189,16 @@ func TestTabShellSingleSSEAndEventForwarding(t *testing.T) {
 		"ev.source !== window.parent",
 		"ev.origin !== window.location.origin",
 		"msg.source !== 'obRealtime'",
+		"closeSource: msg.closeSource",
 	} {
 		if !strings.Contains(src, want) {
 			t.Errorf("ui.js: отсутствует часть безопасной ретрансляции realtime-событий %q", want)
 		}
 	}
-	// Shell delivery additionally carries source-snapshot metadata. Both paths
-	// must still dispatch the same public event name and unchanged detail.
-	for _, call := range []string{
-		"emitOnebaseEvent('onebase:' + msg.name, msg.data);",
-		"emitOnebaseEvent('onebase:' + msg.name, msg.data, msg.closeSource);",
-	} {
-		if got := strings.Count(src, call); got != 1 {
-			t.Errorf("ui.js должен поднимать onebase-событие в оболочке и во фрейме: %q, найдено %d", call, got)
-		}
+	// Both the shell and its frames keep the same event detail and the snapshot token.
+	const dispatch = "emitOnebaseEvent('onebase:' + msg.name, msg.data, msg.closeSource);"
+	if got := strings.Count(src, dispatch); got != 2 {
+		t.Errorf("ui.js должен поднимать onebase-событие с идентификатором формы в оболочке и во фрейме, найдено %d", got)
 	}
 	if !strings.Contains(src, "if (!window.__obEmbedded) {\n    window.addEventListener('onebase:звонок.входящий'") {
 		t.Error("ui.js: встроенный тост входящего звонка должен оставаться только в оболочке")
