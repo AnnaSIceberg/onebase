@@ -2,10 +2,15 @@ package ui
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/ivantit66/onebase/internal/incident"
 	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/onec_forms"
 	"github.com/ivantit66/onebase/internal/runtime"
@@ -83,6 +88,44 @@ func TestFormEvent_RefAttrVisibleToHandler(t *testing.T) {
 	}
 	if joined != "СКЛАД:Основной|" {
 		t.Fatalf("ожидалось «СКЛАД:Основной», получено %q", joined)
+	}
+}
+
+func TestFormEventPreservesPreloadCancellation(t *testing.T) {
+	s, entity, warehouse := attrEventServer(t, `
+Процедура ПолеСкладПриИзменении()
+	Сообщить("СКЛАД:" + Объект.Склад.Наименование);
+КонецПроцедуры
+`)
+	form := entity.Forms[0]
+	form.Attributes = form.Attributes[1:]
+	entity.Fields = append(entity.Fields, metadata.Field{
+		Name: "Склад", Type: "reference:Склад", RefEntity: "Склад",
+	})
+	form.Elements[1].DataPath = "Объект.Склад"
+	form.Elements[1].Handlers = map[metadata.FormEventType]string{
+		metadata.FormEventOnChange: "ПолеСкладПриИзменении",
+	}
+
+	body := url.Values{
+		"_element":     {"ПолеСклад"},
+		"_event":       {"ПриИзменении"},
+		"Наименование": {"Тест"},
+		"Склад":        {warehouse.String()},
+	}
+	req := httptest.NewRequest(http.MethodPost, "/ui/catalog/"+entity.Name+"/form-event", strings.NewReader(body.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	route := chi.NewRouteContext()
+	route.URLParams.Add("kind", "catalog")
+	route.URLParams.Add("entity", entity.Name)
+	ctx, cancel := context.WithCancel(context.WithValue(req.Context(), chi.RouteCtxKey, route))
+	cancel()
+
+	store := incident.NewStore(4)
+	res := httptest.NewRecorder()
+	incident.Recoverer(store, nil)(http.HandlerFunc(s.handleManagedFormEvent)).ServeHTTP(res, req.WithContext(ctx))
+	if res.Code != incident.StatusClientClosedRequest || len(store.Recent("", 4)) != 0 {
+		t.Fatalf("cancelled form preload: HTTP %d, body %q, incidents %+v", res.Code, res.Body.String(), store.Recent("", 4))
 	}
 }
 

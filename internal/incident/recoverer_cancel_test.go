@@ -3,11 +3,13 @@ package incident_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
 	"github.com/ivantit66/onebase/internal/incident"
@@ -27,10 +29,12 @@ func TestRecovererClientCancelIsNotIncident(t *testing.T) {
 		name     string
 		cancel   bool
 		deadline bool
+		textOnly bool
 		incident bool
 		status   int
 	}{
 		{name: "клиент ушёл — не инцидент", cancel: true, incident: false, status: incident.StatusClientClosedRequest},
+		{name: "текст об отмене не доказывает её", cancel: true, textOnly: true, incident: true, status: http.StatusInternalServerError},
 		{name: "клиент на месте — инцидент как раньше", incident: true, status: http.StatusInternalServerError},
 		{name: "таймаут операции — инцидент как раньше", deadline: true, incident: true, status: http.StatusInternalServerError},
 	} {
@@ -49,11 +53,15 @@ func TestRecovererClientCancelIsNotIncident(t *testing.T) {
 					cancel() // the connection drops while the handler is running
 				}
 				<-r.Context().Done()
-				interpreter.RaiseUserError("Предзагрузка реквизитов А_Реклама: get fields by ids А_Реклама: " + r.Context().Err().Error())
+				if tc.textOnly {
+					interpreter.RaiseUserError("текст ошибки: context canceled")
+				}
+				cause := fmt.Errorf("get fields by ids А_Реклама: %w", r.Context().Err())
+				interpreter.RaiseUserErrorWrap("Предзагрузка реквизитов А_Реклама: "+cause.Error(), cause)
 			}))
 			if !tc.cancel && !tc.deadline {
 				handler = incident.Recoverer(store, nil)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-					interpreter.RaiseUserError("настоящая ошибка обработчика")
+					interpreter.RaiseUserErrorWrap("операция отменена при активном запросе", context.Canceled)
 				}))
 			}
 			rec := httptest.NewRecorder()
@@ -69,6 +77,51 @@ func TestRecovererClientCancelIsNotIncident(t *testing.T) {
 				t.Fatalf("ERROR logged = %t, want %t:\n%s", gotErr, tc.incident, logs.String())
 			}
 		})
+	}
+}
+
+func TestRecovererRecordsRuntimePanicAfterClientDisconnect(t *testing.T) {
+	store := incident.NewStore(4)
+	entered := make(chan struct{})
+	finished := make(chan struct{})
+	recovering := incident.Recoverer(store, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(entered)
+		<-r.Context().Done()
+		// Missing query values cause an independent bounds panic.
+		_, _ = w.Write([]byte(r.URL.Query()["missing"][0]))
+	}))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(finished)
+		recovering.ServeHTTP(w, r)
+	}))
+	defer server.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, server.URL+"/ui/document/x/form-event", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		response, err := server.Client().Do(req)
+		if err == nil {
+			_ = response.Body.Close()
+		}
+	}()
+	select {
+	case <-entered:
+		cancel()
+	case <-ctx.Done():
+		t.Fatal("request did not reach the handler")
+	}
+	select {
+	case <-finished:
+	case <-time.After(5 * time.Second):
+		t.Fatal("server did not observe the client disconnect")
+	}
+	incidents := store.Recent("", 4)
+	if len(incidents) != 1 || incidents[0].Kind != incident.KindPanic || incidents[0].Stack == "" {
+		t.Fatalf("runtime panic lost after disconnect: %+v", incidents)
 	}
 }
 
