@@ -7446,15 +7446,22 @@ func rewriteDateDiff(tokens []tok, at int, dialect string, scopedColTypes map[in
 	operand := func(raw []tok) []tok {
 		inner := rewriteScalarFuncs(raw, dialect, scopedColTypes, qualifiedColTypes, sourceCtx, offset, params)
 		offset += len(raw) + 1
-		wrapped := tokenizeFragment("(")
-		if dialect == "sqlite" && dateArgumentIsMoment(raw, scopeColTypes, scopeQualified, params) {
-			wrapped = append(wrapped, tokenizeFragment("ob_local_datetime(")...)
-			wrapped = append(wrapped, inner...)
-			wrapped = append(wrapped, tokenizeFragment(")")...)
-		} else {
-			wrapped = append(wrapped, inner...)
+		moment := dateDiffArgumentIsMoment(raw, scopeColTypes, scopeQualified, params)
+		if dialect == "sqlite" {
+			if moment {
+				inner = append(tokenizeFragment("ob_local_datetime("), inner...)
+				inner = append(inner, tokenizeFragment(")")...)
+			}
+			return append(append(tokenizeFragment("("), inner...), tokenizeFragment(")")...)
 		}
-		return append(wrapped, tokenizeFragment(")")...)
+		if moment {
+			// Preserve the instant type of a parameter before projecting it
+			// into the session time zone's local calendar.
+			inner = append(tokenizeFragment("CAST("), inner...)
+			inner = append(inner, tokenizeFragment(" AS TIMESTAMPTZ)")...)
+		}
+		// Both dialects subtract local calendar coordinates across DST.
+		return append(append(tokenizeFragment("CAST("), inner...), tokenizeFragment(" AS TIMESTAMP WITHOUT TIME ZONE)")...)
 	}
 	a, b := operand(args[0]), operand(args[1])
 	frag := func(parts ...any) []tok {
@@ -7519,15 +7526,51 @@ func rewriteDateDiff(tokens []tok, at int, dialect string, scopedColTypes map[in
 			out = frag("(CAST(EXTRACT(YEAR FROM ", b, ") AS INTEGER) - CAST(EXTRACT(YEAR FROM ", a, ") AS INTEGER))")
 		}
 	}
-	// Результат — Число, как в 1С: дальнейшее деление дробное
-	// (РАЗНОСТЬДАТ(…, СЕКУНДА) / 60 — минуты с долями, а не целое деление
-	// SQL). REAL и DOUBLE PRECISION оба приходят float64: целые значения
-	// точны и выводятся без дробной части.
-	numeric := " AS DOUBLE PRECISION)"
+	// Дальнейшее деление дробное. NUMERIC на PostgreSQL также сочетается
+	// с двухаргументным ROUND и сохраняет точность целых значений.
+	numeric := " AS NUMERIC)"
 	if dialect == "sqlite" {
 		numeric = " AS REAL)"
 	}
 	return frag("CAST(", out, numeric), end, true
+}
+
+// COALESCE preserves the moment type when all its non-null alternatives
+// are proved moments. Mixed text/date expressions keep their prior semantics.
+func dateDiffArgumentIsMoment(tokens []tok, colTypes map[string]metadata.FieldType, qualifiedColTypes map[string]map[string]metadata.FieldType, params map[string]any) bool {
+	start, end := trimProjectionParentheses(tokens, 0, len(tokens))
+	tokens = tokens[start:end]
+	if dateArgumentIsMoment(tokens, colTypes, qualifiedColTypes, params) {
+		return true
+	}
+	if len(tokens) < 6 || tokens[0].kind != tIdent || tokens[1].kind != tLParen || tokens[len(tokens)-1].kind != tRParen {
+		return false
+	}
+	switch upperFast(tokens[0].val) {
+	case "ЕСТЬNULL", "ISNULL", "COALESCE":
+	default:
+		return false
+	}
+	if start, _ := trimProjectionParentheses(tokens, 1, len(tokens)); start == 1 {
+		return false
+	}
+	arguments := splitTopLevelArgs(tokens[2 : len(tokens)-1])
+	if len(arguments) < 2 {
+		return false
+	}
+	known := false
+	for _, argument := range arguments {
+		start, end := trimProjectionParentheses(argument, 0, len(argument))
+		argument = argument[start:end]
+		if len(argument) == 1 && argument[0].kind == tIdent && upperFast(argument[0].val) == "NULL" {
+			continue
+		}
+		if !dateDiffArgumentIsMoment(argument, colTypes, qualifiedColTypes, params) {
+			return false
+		}
+		known = true
+	}
+	return known
 }
 
 func isCalendarDateFunc(name string) bool {
