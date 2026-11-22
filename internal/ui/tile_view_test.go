@@ -99,7 +99,7 @@ func TestResolveListColumns(t *testing.T) {
 			{Name: "Скрыто", Type: metadata.FieldTypeString},
 		},
 	}
-	if got := resolveListColumns(ent); len(got) != len(ent.Fields) {
+	if got := resolveListColumns(ent, nil); len(got) != len(ent.Fields) {
 		t.Fatalf("без конфигурации ожидались все поля (%d), got %d", len(ent.Fields), len(got))
 	}
 
@@ -110,7 +110,7 @@ func TestResolveListColumns(t *testing.T) {
 		Fields:   []string{"Цена", "Остаток"},
 	}
 	var names []string
-	for _, f := range resolveListColumns(ent) {
+	for _, f := range resolveListColumns(ent, nil) {
 		names = append(names, f.Name)
 	}
 	want := "Артикул,Наименование,Цена,Остаток"
@@ -134,7 +134,7 @@ func TestResolveListColumnsEntityListForm(t *testing.T) {
 	}
 
 	var names []string
-	for _, field := range resolveListColumns(ent) {
+	for _, field := range resolveListColumns(ent, nil) {
 		names = append(names, field.Name)
 	}
 	if got, want := strings.Join(names, ","), "ДатаНачала,Наименование"; got != want {
@@ -171,7 +171,7 @@ func TestResolveListColumnsManagedListForm(t *testing.T) {
 		Forms:    []*metadata.FormModule{form},
 	}
 
-	cols := resolveListColumns(ent)
+	cols := resolveListColumns(ent, nil)
 	var names []string
 	for _, field := range cols {
 		names = append(names, field.Name)

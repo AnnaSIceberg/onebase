@@ -56,6 +56,11 @@ type detailPanelData struct {
 // скрытым — маскированным его и покажет.
 func detailPanelForEntity(e *metadata.Entity, row map[string]any,
 	enumLabels map[string]map[string]string, lang string, translate ...func(string) string) string {
+	return detailPanelForListForm(e, pickManagedForm(e, "list"), row, enumLabels, lang, translate...)
+}
+
+func detailPanelForListForm(e *metadata.Entity, form *metadata.FormModule, row map[string]any,
+	enumLabels map[string]map[string]string, lang string, translate ...func(string) string) string {
 	if e == nil {
 		return ""
 	}
@@ -72,7 +77,7 @@ func detailPanelForEntity(e *metadata.Entity, row map[string]any,
 			}
 		}
 	}
-	if tabs, configured := managedDetailPanelTabs(e, row, enumLabels, lang); configured {
+	if tabs, configured := managedDetailPanelTabs(e, form, row, enumLabels, lang); configured {
 		if len(tabs) == 0 {
 			return ""
 		}
@@ -108,9 +113,8 @@ func detailPanelForEntity(e *metadata.Entity, row map[string]any,
 // managedDetailPanelTabs projects СтраницыФормы from the managed list form
 // into the list detail panel. Only already-loaded entity fields are included;
 // commands, labels and table parts cannot introduce a second data path.
-func managedDetailPanelTabs(e *metadata.Entity, row map[string]any,
+func managedDetailPanelTabs(e *metadata.Entity, form *metadata.FormModule, row map[string]any,
 	enumLabels map[string]map[string]string, lang string) ([]detailPanelTab, bool) {
-	form := pickManagedForm(e, "list")
 	if form == nil {
 		return nil, false
 	}

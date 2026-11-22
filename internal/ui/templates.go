@@ -2372,7 +2372,7 @@ const tplList = `
 {{if .TreeView}}
 {{/* ===== TREE VIEW ===== */}}
 {{if .TreeRows}}
-{{$treeCols := listColumns .Entity}}
+{{$treeCols := listColumns .Entity .ManagedListForm}}
 <div style="overflow-x:auto">
 <table
   data-ob-row-base="/ui/{{lower (str $.Entity.Kind)}}/{{lower $.Entity.Name}}"
@@ -2480,7 +2480,7 @@ const tplList = `
 <div style="overflow-x:auto">
 <table><thead><tr>
   {{if eq (str .Entity.Kind) "document"}}<th style="width:36px">✓</th>{{end}}
-  {{range listColumns .Entity}}
+  {{range listColumns .Entity .ManagedListForm}}
   <th>
     <a href="{{listURL $.Query "sort" .Name "dir" (nextDir $params .Name)}}">
       {{.DisplayName $.Lang}} {{sortIcon $params .Name}}
@@ -2512,7 +2512,7 @@ const tplList = `
       {{if index $row "posted"}}<span style="color:#16a34a;font-weight:700" title="{{t $.Lang "Проведён"}}">✓</span>{{else}}<span style="color:#94a3b8" title="{{t $.Lang "Не проведён"}}">—</span>{{end}}
     </td>
   {{end}}
-  {{range listColumns $.Entity}}
+  {{range listColumns $.Entity $.ManagedListForm}}
     {{if eq (str .Type) "date"}}<td style="white-space:nowrap">{{fmtDate (index $row .Name)}}</td>
     {{else if eq (str .Type) "bool"}}<td style="white-space:nowrap">{{fmtBool (index $row .Name)}}</td>
     {{else if isImage (str .Type)}}<td>{{$iv := index $row .Name}}{{if $iv}}<img src="/ui/_image/{{$iv}}" style="height:34px;width:34px;object-fit:cover;border-radius:5px;vertical-align:middle" alt="">{{else}}<span style="color:#cbd5e1">—</span>{{end}}</td>

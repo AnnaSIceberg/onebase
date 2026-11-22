@@ -202,6 +202,7 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 
 	lang := s.resolveLang(r)
 	s.render(w, r, "page-list", map[string]any{
+		"ManagedListForm":  pickManagedFormCtx(r.Context(), entity, "list"),
 		"Entity":           entity,
 		"Rows":             rows,
 		"Params":           params,
@@ -1394,7 +1395,6 @@ type treeChildRow struct {
 func (s *Server) treeChildrenJSON(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "entity")
 	ent := s.reg.GetEntity(name)
-	ent = entityWithUserListForm(r.Context(), ent)
 	if ent == nil {
 		if decoded, err := url.PathUnescape(name); err == nil {
 			ent = s.reg.GetEntityBySlug(decoded)
@@ -1457,7 +1457,7 @@ func (s *Server) treeChildrenJSON(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) treeChildRows(r *http.Request, entity *metadata.Entity, rows []map[string]any, depth int) []treeChildRow {
-	cols := resolveListColumns(entity)
+	cols := resolveListColumns(entity, pickManagedFormCtx(r.Context(), entity, "list"))
 	treeCell := 0
 	for i := range cols {
 		if isTreeListColumn(cols, i) {

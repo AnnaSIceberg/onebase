@@ -131,7 +131,7 @@ func (s *Server) detailPanelRecord(w http.ResponseWriter, r *http.Request) {
 	s.resolveRefs(r.Context(), entity, []map[string]any{row})
 
 	lang := s.resolveLang(r)
-	payload := detailPanelForEntity(entity, row, s.buildEnumLabels(entity, lang), lang,
+	payload := detailPanelForListForm(entity, pickManagedFormCtx(r.Context(), entity, "list"), row, s.buildEnumLabels(entity, lang), lang,
 		func(key string) string { return s.tr(lang, key) })
 
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")

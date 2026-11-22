@@ -75,11 +75,14 @@ func resolveTileView(entity *metadata.Entity) tileViewRender {
 // специализированного к общему: управляемая ФормаСписка, list_form сущности,
 // tile_view.fields, затем все поля. Так обычный конфигуратор и редактор
 // управляемой формы задают один и тот же состав и порядок колонок (#386).
-func resolveListColumns(entity *metadata.Entity) []metadata.Field {
+func resolveListColumns(entity *metadata.Entity, form *metadata.FormModule) []metadata.Field {
 	if entity == nil {
 		return nil
 	}
-	if form := pickManagedForm(entity, "list"); form != nil {
+	if form == nil {
+		form = pickManagedForm(entity, "list")
+	}
+	if form != nil {
 		if cols := managedListColumns(entity, form); len(cols) > 0 {
 			return cols
 		}
