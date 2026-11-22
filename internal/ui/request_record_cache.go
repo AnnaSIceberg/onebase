@@ -2,7 +2,6 @@ package ui
 
 import (
 	"context"
-	"strings"
 	"sync"
 
 	"github.com/google/uuid"
@@ -57,7 +56,7 @@ func (s *Server) recordForRequest(ctx context.Context, entity *metadata.Entity, 
 	if ok {
 		// Запрос успел записать между чтениями — кэш обесценен.
 		serverTimingCount(ctx, "recordStale")
-		serverTimingNote(ctx, "recordStaleWrites", strings.Join(c.writes.Sample(), " | "))
+		serverTimingValue(ctx, "recordStaleWrites", at-hit.at)
 	}
 	endRead := serverTimingSpan(ctx, "recordRead")
 	row, err := s.store.GetByID(ctx, entity.Name, id, entity)

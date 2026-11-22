@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -50,16 +49,14 @@ func serverTimingCount(ctx context.Context, name string) {
 	st.mu.Unlock()
 }
 
-// serverTimingNote добавляет в заголовок запись без длительности — с
-// описанием (desc), закодированным для заголовка HTTP (url.QueryEscape):
-// например, сколько и каких записей сделал обработчик события.
-func serverTimingNote(ctx context.Context, name, desc string) {
+// serverTimingValue записывает числовую диагностику без текста SQL.
+func serverTimingValue(ctx context.Context, name string, value uint64) {
 	st, _ := ctx.Value(serverTimingKey{}).(*serverTiming)
 	if st == nil {
 		return
 	}
 	st.mu.Lock()
-	st.notes = append(st.notes, fmt.Sprintf("%s;desc=%q", name, url.QueryEscape(desc)))
+	st.notes = append(st.notes, fmt.Sprintf(`%s;desc="%d"`, name, value))
 	st.mu.Unlock()
 }
 
