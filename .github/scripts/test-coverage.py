@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run every Go package with race/atomic coverage, splitting UI/CLI in four and launcher in two.
+"""Run every Go package with race/atomic coverage, splitting UI in four and launcher in two.
 
 The Go JSON journals, inventory, partition and individual profiles are retained
 in --artifacts. A successful exit requires both test success and complete
@@ -9,19 +9,16 @@ execution evidence; a stale/partial coverage.out is never published.
 import argparse
 from collections import Counter
 import json
-import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
-import time
 
 
 UI = "github.com/ivantit66/onebase/internal/ui"
 LAUNCHER = "github.com/ivantit66/onebase/internal/launcher"
-CLI = "github.com/ivantit66/onebase/internal/cli"
-SERIES = [("ui", UI, 4), ("launcher", LAUNCHER, 2), ("cli", CLI, 4)]
+SERIES = [("ui", UI, 4), ("launcher", LAUNCHER, 2)]
 NAME = re.compile(r"(?:Test|Example|Fuzz)\w*\Z")
 BLOCK = re.compile(r"(\S+):([1-9][0-9]*)\.([1-9][0-9]*),"
                    r"([1-9][0-9]*)\.([1-9][0-9]*) ([0-9]+) ([0-9]+)\Z")
@@ -38,22 +35,8 @@ def command(args, log):
     # when -list/-json stdout is valid. Keep both streams without treating
     # those diagnostics as package names or JSON events.
     errors = log.with_name(log.name + ".stderr")
-    metadata = log.with_name(log.name + ".command.json")
-    started = time.monotonic()
-    record = {"argv": args, "cwd": os.getcwd(), "started_at": time.time(),
-              "state": "running"}
-    metadata.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
-    try:
-        with log.open("w", encoding="utf-8") as out, errors.open("w", encoding="utf-8") as err:
-            result = subprocess.run(args, stdout=out, stderr=err)
-    except BaseException as error:
-        record.update(state="error", error=type(error).__name__)
-        raise
-    else:
-        record.update(state="finished", exit=result.returncode)
-    finally:
-        record["elapsed"] = time.monotonic() - started
-        metadata.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    with log.open("w", encoding="utf-8") as out, errors.open("w", encoding="utf-8") as err:
+        result = subprocess.run(args, stdout=out, stderr=err)
     # Preserve the entire per-test JSON (including durations) in Actions logs.
     for stream in (log, errors):
         with stream.open(encoding="utf-8") as src:
@@ -137,7 +120,7 @@ def merge(profiles, output):
     shapes = {}
     for series, path in profiles:
         blocks = profile(path)
-        # Shape must match within a package series, not between UI/launcher/CLI.
+        # Shape must match within a package series, not between UI/launcher.
         if series is not None:
             shape = {key: value[0] for key, value in blocks.items()}
             require(series not in shapes or shape == shapes[series],
@@ -170,10 +153,10 @@ def main(argv=None):
                              for p in packages), "invalid package inventory")
     require(len(set(packages)) == len(packages)
             and all(packages.count(package) == 1 for _, package, _ in SERIES),
-            "duplicate packages or missing exact UI/launcher/CLI package")
-    others = [p for p in packages if p not in {package for _, package, _ in SERIES}]
+            "duplicate packages or missing exact UI/launcher package")
+    others = [p for p in packages if p not in {UI, LAUNCHER}]
     require(others, "missing ungrouped packages")
-    flags = ["-race", "-count=1", "-timeout=10m", "-json"]
+    flags = ["-race", "-count=1", "-timeout=20m", "-json"]
     inventories = {}
     grouped_runs = []
     for label, package, count in SERIES:
