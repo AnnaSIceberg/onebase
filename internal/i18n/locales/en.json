@@ -1614,5 +1614,7 @@
   "строка состояния недоступна": "Status bar unavailable",
   "кнопка не найдена": "Button not found",
   "кнопка сейчас недоступна": "The button is currently unavailable",
-  "строка состояния: процедура «%s» не найдена в общих модулях": "status bar: procedure «%s» was not found in shared modules"
+  "строка состояния: процедура «%s» не найдена в общих модулях": "status bar: procedure «%s» was not found in shared modules",
+  "Открыть в полном размере": "Open full size",
+  "Нет изображения": "No image"
 }
