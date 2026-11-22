@@ -83,6 +83,8 @@ func TestFormHTTPCommandsFallbackCommitAndScope(t *testing.T) {
 				req := httptest.NewRequest(http.MethodPost, "/ui/catalog/probe/form-event", strings.NewReader(body.Encode()))
 				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 				req.Header.Set(shellHeader, "shell-A")
+				const closeSource = "1e85d9ea-15a1-4fad-8b7d-c4d707f193af"
+				req.Header.Set("X-OneBase-Form-Close-Source", closeSource)
 				if mode != "Legacy" {
 					req.Header.Set("X-OneBase-UI-Commands", "1")
 				}
@@ -100,9 +102,16 @@ func TestFormHTTPCommandsFallbackCommitAndScope(t *testing.T) {
 						t.Fatalf("missing committed self commands/invalidation: %s", w.Body.String())
 					}
 					for _, command := range response.UICommands {
+						wantCloseSource := ""
+						if command.Name == "ui.закрытьФорму" {
+							wantCloseSource = closeSource
+						}
+						if command.CloseSource != wantCloseSource {
+							t.Fatalf("HTTP close source for %s = %q, want %q", command.Name, command.CloseSource, wantCloseSource)
+						}
 						select {
 						case ev := <-events:
-							if ev.Name != command.Name || ev.CommandID == "" || ev.CommandID != command.CommandID || ev.Shell != "shell-A" {
+							if ev.Name != command.Name || ev.CommandID == "" || ev.CommandID != command.CommandID || ev.Shell != "shell-A" || ev.CloseSource != wantCloseSource {
 								t.Fatalf("SSE and HTTP differ: %+v / %+v", ev, command)
 							}
 						default:
@@ -137,10 +146,10 @@ func TestFormHTTPCommandsClientDeduplicatesAndRefreshes(t *testing.T) {
 	}
 	snippet, _ := json.Marshal(s[a:b])
 	code := fmt.Sprintf(`const assert=require('node:assert/strict'),vm=require('node:vm');const code=%s;
-function harness(embedded=false){const events=[],forwarded=[],listeners={},posts=[],child={};const win={__obEmbedded:embedded,location:{origin:'http://own'},parent:{postMessage:(m,o)=>posts.push({m,o})},addEventListener:(n,f)=>listeners[n]=f};const ctx={window:win,document:{querySelectorAll:()=>[{contentWindow:child}]},Set,emitOnebaseEvent:(name,data)=>events.push({name,data}),forwardOnebaseEvent:m=>forwarded.push(m),toast:()=>{}};vm.runInNewContext(code,ctx);return {ctx,win,events,forwarded,listeners,posts,child}}
+function harness(embedded=false){const events=[],forwarded=[],listeners={},posts=[],child={};const win={__obEmbedded:embedded,location:{origin:'http://own'},parent:{postMessage:(m,o)=>posts.push({m,o})},addEventListener:(n,f)=>listeners[n]=f};const ctx={window:win,document:{querySelectorAll:()=>[{contentWindow:child}]},Set,emitOnebaseEvent:(name,data,closeSource)=>events.push({name,data,closeSource}),forwardOnebaseEvent:m=>forwarded.push(m),toast:()=>{}};vm.runInNewContext(code,ctx);return {ctx,win,events,forwarded,listeners,posts,child}}
 const open={name:'ui.открытьФорму',data:{entity:'Synthetic'},commandId:'12345678-1234-1234-1234-123456789012'};
-const close={name:'ui.закрытьФорму',data:{entity:'Synthetic'},commandId:'12345678-1234-1234-1234-123456789013'};
-for(const httpFirst of [true,false]){const h=harness();h.win.__obEvents={readyState:1};if(httpFirst)h.win.obApplyUIResponse([open,close],true);h.ctx.deliverServerMessage(open);h.ctx.deliverServerMessage(close);h.win.obApplyUIResponse([open,close],true);assert.equal(h.events.length,2);assert.equal(h.forwarded.length,2)}
+const close={name:'ui.закрытьФорму',data:{entity:'Synthetic'},commandId:'12345678-1234-1234-1234-123456789013',closeSource:'1e85d9ea-15a1-4fad-8b7d-c4d707f193af'};
+for(const httpFirst of [true,false]){const h=harness();h.win.__obEvents={readyState:1};if(httpFirst)h.win.obApplyUIResponse([open,close],true);h.ctx.deliverServerMessage(open);h.ctx.deliverServerMessage(close);h.win.obApplyUIResponse([open,close],true);assert.equal(h.events.length,2);assert.equal(h.forwarded.length,2);assert.equal(h.events[1].closeSource,close.closeSource);assert.equal(h.forwarded[1].closeSource,close.closeSource)}
 {const h=harness();h.win.obApplyUIResponse([open],true);assert.equal(h.events.length,2);assert.equal(h.events[1].name,'onebase:__oblive_refresh_all__');h.ctx.deliverServerMessage(open);assert.equal(h.events.length,2);h.win.obApplyUIResponse([{name:'arbitrary',data:'no'}],false);assert.equal(h.events.length,2)}
 {const h=harness();h.listeners.message({origin:'http://evil',source:h.child,data:{source:'obUIResponse',commands:[open]}});h.listeners.message({origin:'http://own',source:{},data:{source:'obUIResponse',commands:[open]}});assert.equal(h.events.length,0);h.listeners.message({origin:'http://own',source:h.child,data:{source:'obUIResponse',commands:[open]}});assert.equal(h.events.length,1)}
 {const h=harness(true);h.win.obApplyUIResponse([open],true);assert.equal(h.events.length,0);assert.equal(h.posts.length,1);assert.equal(h.posts[0].o,'http://own')}

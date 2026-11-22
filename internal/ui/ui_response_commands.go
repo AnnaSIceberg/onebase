@@ -10,9 +10,10 @@ import (
 // The command ID is shared with SSE: whichever arrives first executes once.
 // It never carries commands addressed to another login or role.
 type uiResponseCommand struct {
-	Name      string `json:"name"`
-	Data      any    `json:"data"`
-	CommandID string `json:"commandId"`
+	Name        string `json:"name"`
+	Data        any    `json:"data"`
+	CommandID   string `json:"commandId"`
+	CloseSource string `json:"closeSource,omitempty"`
 }
 
 type uiResponseCommands struct {

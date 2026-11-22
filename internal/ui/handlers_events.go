@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
 	"github.com/ivantit66/onebase/internal/realtime"
@@ -26,11 +25,12 @@ import (
 // второй — с повторным ПриОткрытии, — а закрыть копию в фоновой вкладке
 // команде было нечем, и пользователь работал в незакрытой форме.
 type hubNotifier struct {
-	hub       *realtime.Hub
-	shell     string
-	login     string
-	ctxSource interpreter.CtxSource
-	commands  *uiResponseCommands
+	hub         *realtime.Hub
+	shell       string
+	login       string
+	ctxSource   interpreter.CtxSource
+	commands    *uiResponseCommands
+	closeSource string
 }
 
 func (n hubNotifier) Publish(target, name string, data any) {
@@ -44,10 +44,13 @@ func (n hubNotifier) Publish(target, name string, data any) {
 	if n.shell != "" && n.login != "" && target == n.login && shellScopedEvent(name) {
 		ev.Shell = n.shell
 	}
+	if name == "ui.закрытьФорму" {
+		ev.CloseSource = n.closeSource
+	}
 	publish := func() {
 		n.hub.Publish(target, ev)
 		if n.login != "" && target == n.login && shellScopedEvent(name) {
-			n.commands.add(uiResponseCommand{Name: name, Data: data, CommandID: ev.CommandID})
+			n.commands.add(uiResponseCommand{Name: name, Data: data, CommandID: ev.CommandID, CloseSource: ev.CloseSource})
 		}
 	}
 	if n.ctxSource != nil && storage.DeferUntilTxCommit(n.ctxSource.Ctx(), publish) {
@@ -63,10 +66,24 @@ func shellScopedEvent(name string) bool {
 	return name == "ui.открытьФорму" || name == "ui.закрытьФорму"
 }
 
+// Only this request's opaque snapshot token can identify its originating form.
+// A missing/invalid token keeps ordinary dirty confirmation in every recipient.
+func (s *Server) bindFormCloseSource(vars map[string]any, r *http.Request, ctxSource interpreter.CtxSource) {
+	source := r.Header.Get("X-OneBase-Form-Close-Source")
+	if _, err := uuid.Parse(source); err != nil {
+		return
+	}
+	n := s.notifier(ctxSource)
+	n.closeSource = source
+	for key, value := range interpreter.NewNotifyFunctions(n) {
+		vars[key] = value
+	}
+}
+
 // notifier возвращает издателя уведомлений для инжекции в DSL-переменные.
 // Адрес оболочки и логин берутся из контекста запроса: у фоновых заданий их
 // нет, и уведомление уходит всем сеансам, как раньше.
-func (s *Server) notifier(ctxSource interpreter.CtxSource) interpreter.Notifier {
+func (s *Server) notifier(ctxSource interpreter.CtxSource) hubNotifier {
 	ctx := ctxSource.Ctx()
 	n := hubNotifier{hub: s.hub, shell: shellIDFrom(ctx), ctxSource: ctxSource, commands: responseCommandsFrom(ctx)}
 	if u := auth.UserFromContext(ctx); u != nil {
@@ -214,6 +231,9 @@ func (s *Server) eventsStream(w http.ResponseWriter, r *http.Request) {
 			payload := map[string]any{"name": ev.Name, "data": ev.Data, "system": ev.System}
 			if ev.CommandID != "" {
 				payload["commandId"] = ev.CommandID
+			}
+			if ev.CloseSource != "" {
+				payload["closeSource"] = ev.CloseSource
 			}
 			frame, err := json.Marshal(payload)
 			if err != nil {
