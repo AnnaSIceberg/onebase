@@ -3,11 +3,17 @@ package launcher
 import (
 	"errors"
 	"fmt"
+	"net"
+	"net/netip"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+
+	"golang.org/x/net/idna"
 
 	"github.com/ivantit66/onebase/internal/companions"
 )
@@ -38,6 +44,40 @@ type Companion struct {
 	// манифеста комплекта): например CALLISTA_OPERATOR_API_URL закрепляет
 	// адрес сервера телефонии в клиенте.
 	Env map[string]string `yaml:"env,omitempty"`
+}
+
+// companionMessageOrigin serializes the configured base origin as Chromium does
+// for HTTP(S) document URLs. A malformed URL leaves the native binding disabled.
+func companionMessageOrigin(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return ""
+	}
+	host := u.Hostname()
+	if host == "" {
+		return ""
+	}
+	if ip, err := netip.ParseAddr(host); err == nil && ip.Zone() == "" {
+		host = ip.String()
+	} else {
+		host, err = idna.Lookup.ToASCII(host)
+		if err != nil {
+			return ""
+		}
+	}
+	if port := u.Port(); port != "" {
+		n, err := strconv.ParseUint(port, 10, 16)
+		if err != nil {
+			return ""
+		}
+		if !(u.Scheme == "http" && n == 80 || u.Scheme == "https" && n == 443) {
+			return u.Scheme + "://" + net.JoinHostPort(host, strconv.FormatUint(n, 10))
+		}
+	}
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	return u.Scheme + "://" + host
 }
 
 // NormalizeCompanionKey приводит ключ к нижнему регистру и проверяет его.

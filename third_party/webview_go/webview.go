@@ -25,12 +25,12 @@ void CgoWebViewUnbind(webview_t w, const char *name);
 */
 import "C"
 import (
+	"encoding/json"
+	"errors"
 	_ "github.com/webview/webview_go/libs/mswebview2"
 	_ "github.com/webview/webview_go/libs/mswebview2/include"
 	_ "github.com/webview/webview_go/libs/webview"
 	_ "github.com/webview/webview_go/libs/webview/include"
-	"encoding/json"
-	"errors"
 	"reflect"
 	"runtime"
 	"sync"
@@ -172,6 +172,21 @@ func (w *webview) Terminate() {
 
 func (w *webview) Window() unsafe.Pointer {
 	return C.webview_get_window(w.w)
+}
+
+// SetAllowedMessageOrigin restricts native messages to a canonical HTTP(S)
+// origin on Windows. Call before navigating or registering sensitive bindings.
+func SetAllowedMessageOrigin(view WebView, origin string) error {
+	w, ok := view.(*webview)
+	if !ok {
+		return errors.New("unsupported webview implementation")
+	}
+	value := C.CString(origin)
+	defer C.free(unsafe.Pointer(value))
+	if C.webview_set_allowed_message_origin(w.w, value) != 1 {
+		return errors.New("could not install native web message origin restriction")
+	}
+	return nil
 }
 
 func (w *webview) Navigate(url string) {

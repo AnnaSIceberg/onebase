@@ -130,9 +130,13 @@ func OpenWindow(url, title string, done <-chan struct{}, cc CloseCoordinator) er
 // сообщения об ошибках запуска для показа в окне.
 func OpenEnterpriseWindow(url, title, baseID string) error {
 	var setup func(webview.WebView)
-	if baseID != "" {
+	if origin := companionMessageOrigin(url); baseID != "" && origin != "" {
 		launcher := newCompanionLauncher(systemCompanionRuntime)
 		setup = func(w webview.WebView) {
+			if err := webview.SetAllowedMessageOrigin(w, origin); err != nil {
+				respondLog().Warn("не удалось ограничить источник команд запуска сопутствующих программ", "err", err)
+				return
+			}
 			err := w.Bind("obLauncherCompanions", func(keys []string) []string {
 				store, err := NewStore()
 				if err != nil {

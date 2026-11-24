@@ -228,3 +228,24 @@ func TestCompanionsStartIsSerializedBetweenWindows(t *testing.T) {
 		t.Fatalf("launched %d companions, want one", got)
 	}
 }
+
+// The native callback uses the serialized origin from the configured base URL.
+func TestCompanionMessageOrigin(t *testing.T) {
+	for raw, want := range map[string]string{
+		"https://Example.test:443/ui/login?from=launcher": "https://example.test",
+		"http://example.test:080/ui":                      "http://example.test",
+		"https://example.test:8448/ui":                    "https://example.test:8448",
+		"http://[2001:0db8::1]:80/":                       "http://[2001:db8::1]",
+		"https://пример.рф/ui":                            "https://xn--e1afmkfd.xn--p1ai",
+		"https://example.test:65536/":                     "",
+		"http://user@example.test/":                       "",
+		"file:///example.html":                            "",
+		"/ui":                                             "",
+	} {
+		t.Run(raw, func(t *testing.T) {
+			if got := companionMessageOrigin(raw); got != want {
+				t.Fatalf("origin = %q, want %q", got, want)
+			}
+		})
+	}
+}

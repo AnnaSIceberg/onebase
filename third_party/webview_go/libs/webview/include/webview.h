@@ -331,6 +331,12 @@ WEBVIEW_API void webview_bind(webview_t w, const char *name,
                               void *arg);
 
 /**
+ * Limit incoming native web messages to an HTTP(S) origin. Windows only.
+ * Returns 1 if the restriction was installed.
+ */
+WEBVIEW_API int webview_set_allowed_message_origin(webview_t w, const char *origin);
+
+/**
  * Removes a binding created with webview_bind().
  *
  * @param w The webview instance.
@@ -2087,7 +2093,7 @@ using browser_engine = detail::cocoa_wkwebview_engine;
 namespace webview {
 namespace detail {
 
-using msg_cb_t = std::function<void(const std::string)>;
+using msg_cb_t = std::function<bool(const std::string &, const std::string &)>;
 
 // Parses a version string with 1-4 integral components, e.g. "1.2.3.4".
 // Missing or invalid components default to 0, and excess components are ignored.
@@ -2902,11 +2908,18 @@ public:
   }
   HRESULT STDMETHODCALLTYPE Invoke(
       ICoreWebView2 *sender, ICoreWebView2WebMessageReceivedEventArgs *args) {
-    LPWSTR message;
-    args->TryGetWebMessageAsString(&message);
-    m_msgCb(narrow_string(message));
-    sender->PostWebMessageAsString(message);
-
+    LPWSTR message = nullptr;
+    if (FAILED(args->TryGetWebMessageAsString(&message)) || !message) {
+      CoTaskMemFree(message);
+      return S_OK;
+    }
+    LPWSTR source = nullptr;
+    args->get_Source(&source);
+    const auto source_url = source ? narrow_string(source) : std::string{};
+    CoTaskMemFree(source);
+    if (m_msgCb(narrow_string(message), source_url)) {
+      sender->PostWebMessageAsString(message);
+    }
     CoTaskMemFree(message);
     return S_OK;
   }
@@ -3190,10 +3203,23 @@ public:
       SetFocus(m_window);
     }
 
-    auto cb =
-        std::bind(&win32_edge_engine::on_message, this, std::placeholders::_1);
+    auto cb = [this](const std::string &message, const std::string &source) {
+      const auto n = m_allowed_message_origin.size();
+      if (n != 0 &&
+          (source.compare(0, n, m_allowed_message_origin) != 0 ||
+           (source.size() > n && source[n] != '/' && source[n] != '?' &&
+            source[n] != '#'))) {
+        return false;
+      }
+      on_message(message);
+      return true;
+    };
 
     embed(m_widget, debug, cb);
+  }
+
+  void set_allowed_message_origin(std::string origin) {
+    m_allowed_message_origin = std::move(origin);
   }
 
   virtual ~win32_edge_engine() {
@@ -3512,6 +3538,7 @@ private:
   ICoreWebView2 *m_webview = nullptr;
   ICoreWebView2Controller *m_controller = nullptr;
   webview2_com_handler *m_com_handler = nullptr;
+  std::string m_allowed_message_origin;
   mswebview2::loader m_webview2_loader;
   int m_dpi{};
   bool m_owns_window{};
@@ -3609,6 +3636,16 @@ WEBVIEW_API void webview_bind(webview_t w, const char *name,
         fn(seq.c_str(), req.c_str(), arg);
       },
       arg);
+}
+
+WEBVIEW_API int webview_set_allowed_message_origin(webview_t w, const char *origin) {
+#if defined(WEBVIEW_EDGE)
+  if (w && origin && *origin) {
+    static_cast<webview::webview *>(w)->set_allowed_message_origin(origin);
+    return 1;
+  }
+#endif
+  return 0;
 }
 
 WEBVIEW_API void webview_unbind(webview_t w, const char *name) {
