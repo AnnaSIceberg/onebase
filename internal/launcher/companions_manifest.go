@@ -120,7 +120,7 @@ func validateCompanionExec(exec string) error {
 	if strings.Contains(p, ":") || strings.Contains(p, "%") {
 		return fmt.Errorf("exec задаётся относительно %s, путь с указанием диска или другой переменной не принимается", where)
 	}
-	clean := filepath.Clean(filepath.FromSlash(p))
+	clean := cleanCompanionPath(p)
 	if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
 		return fmt.Errorf("exec не может выходить за пределы %s", where)
 	}
@@ -164,13 +164,18 @@ func splitCompanionExecRoot(exec string) (root, rest string, err error) {
 	return root, rest, nil
 }
 
+// Companion manifests accept both separators on every supported host.
+func cleanCompanionPath(raw string) string {
+	return filepath.Clean(filepath.FromSlash(strings.ReplaceAll(raw, `\`, "/")))
+}
+
 // resolveCompanionExec — полный путь программы манифеста: от каталога
 // лаунчера или от папки профиля. Переменная не задана или задана не полным
 // путём — ошибка, а не запуск из текущего каталога.
 func resolveCompanionExec(dir, exec string) (string, error) {
 	p := strings.TrimSpace(exec)
 	if !strings.HasPrefix(p, "%") {
-		return filepath.Join(dir, filepath.Clean(filepath.FromSlash(p))), nil
+		return filepath.Join(dir, cleanCompanionPath(p)), nil
 	}
 	root, rest, err := splitCompanionExecRoot(p)
 	if err != nil {
@@ -180,7 +185,7 @@ func resolveCompanionExec(dir, exec string) (string, error) {
 	if base == "" || !filepath.IsAbs(base) {
 		return "", fmt.Errorf("exec: переменная %%%s%% на этом компьютере не задана полным путём", root)
 	}
-	return filepath.Join(base, filepath.Clean(filepath.FromSlash(rest))), nil
+	return filepath.Join(base, cleanCompanionPath(rest)), nil
 }
 
 // mergeCompanions — программы для записи базы: манифест комплекта, поверх
