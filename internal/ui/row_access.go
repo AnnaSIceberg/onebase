@@ -261,10 +261,12 @@ func (s *Server) listFilterQueryIDs(ctx context.Context, text string, user *auth
 
 // Both filter modes use the same source permissions, mask and row policies.
 func (s *Server) listFilterQueryRows(ctx context.Context, text string, user *auth.User, extra map[string]any, limit int) ([]map[string]any, []string, error) {
+	profile := taskTailFilter(ctx)
 	rowFilters, err := access.QueryRowFiltersWithContext(ctx, user, s.reg.Entities(), s.reg.Registers(), s.reg.InfoRegisters(), s.reg.AccountRegisters(), access.RuntimeContext(s.reg, s.store))
 	if err != nil {
 		return nil, nil, err
 	}
+	profile("row_access")
 	params := make(map[string]any, len(extra)+2)
 	for name, value := range extra {
 		params[name] = value
@@ -285,6 +287,7 @@ func (s *Server) listFilterQueryRows(ctx context.Context, text string, user *aut
 	if err != nil {
 		return nil, nil, fmt.Errorf("compile: %w", err)
 	}
+	profile("compile")
 	if denied := s.deniedQuerySource(ctx, compiled.Sources); denied != "" {
 		return nil, nil, errors.New("нет доступа к источнику запроса отбора")
 	}
@@ -292,16 +295,19 @@ func (s *Server) listFilterQueryRows(ctx context.Context, text string, user *aut
 	if maskPlan.Denied != "" {
 		return nil, nil, errors.New("нет доступа к полю запроса отбора")
 	}
+	profile("mask_plan")
 	rows, cols, truncated, err := query.RunLimit(ctx, s.store, &compiled, limit)
 	if err != nil {
 		return nil, nil, err
 	}
+	profile("query")
 	if truncated {
 		return nil, nil, fmt.Errorf("запрос отбора вернул больше %d строк", limit)
 	}
 	if err := maskPlan.Apply(rows); err != nil {
 		return nil, nil, err
 	}
+	profile("mask_rows")
 	return rows, cols, nil
 }
 

@@ -65,6 +65,8 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 	if entity == nil {
 		return
 	}
+	r, taskTail := startTaskTail(r, entity.Name)
+	defer taskTail.finish()
 	if !s.requirePerm(w, r, string(entity.Kind), entity.Name, "read") {
 		return
 	}
@@ -83,7 +85,9 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 	}
 	s.resolveListSort(r, entity, &params, true)
 
+	taskTail.mark("setup")
 	params = s.applyListFormFilter(r, entity, params)
+	taskTail.mark("form_filter")
 
 	view := r.URL.Query().Get("view")
 	// tree проходит мимо нормализации: иерархический вид открывается по
@@ -157,11 +161,13 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	taskTail.mark("page_setup")
 	total, err := s.store.CountList(r.Context(), entity.Name, entity, params)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
+	taskTail.mark("count")
 	// Deletions can remove the current page while its URL remains open.
 	// Keep a paginated list usable when its last page disappears.
 	if !feed && params.Limit > 0 && (openLast || params.Offset >= total) {
@@ -176,6 +182,7 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
+	taskTail.mark("page")
 	// Маскирование ПДн (план 88) — до resolveRefs: если чувствительное поле
 	// ссылочное, скрытый UUID уже не резолвится в подпись.
 	s.maskRecords(r.Context(), entity, rows)
@@ -218,10 +225,12 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 	// сущности, и у документа с тремя полями в панели список открывался
 	// секунды: справочник адресов в 600 тыс. строк сортировался ради поля,
 	// которого на экране нет.
+	taskTail.mark("row_presentation")
 	listFilterExtra := s.listFilterExtra(r, entity)
 	panelFields := listFilterPanelFields(map[string]any{"Entity": entity, "ListFilterExtra": listFilterExtra, "Params": params})
 	refFilterOptions, _ := s.loadInitialRefFilterOptions(r.Context(), entity, params, panelFields)
 	refFilterPriority := s.listFilterPriorityFields(r.Context(), entity, panelFields)
+	taskTail.mark("filter_options")
 
 	user := auth.UserFromContext(r.Context())
 	isAdmin := user == nil || user.IsAdmin
@@ -289,7 +298,9 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		data["StreamURL"] = listChunkURL(r, "page", listChunkNext(page, totalPages, backwards))
 	}
 	s.listSettingsData(r, entity, data)
+	taskTail.mark("settings")
 	s.render(w, r, "page-list", data)
+	taskTail.mark("render")
 }
 
 // listSearchesWholeHierarchy — поиск или отбор в списке иерархического
