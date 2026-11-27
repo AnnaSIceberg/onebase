@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/entityservice"
 	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/msgstatus"
@@ -441,7 +442,7 @@ func (h *handler) runReportV2() http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "query compile error: "+err.Error(), "", 0)
 			return
 		}
-		if denied := h.deniedQuerySource(r.Context(), compiled.Sources); denied != "" {
+		if denied := rep.WithVariantRenderer(variant).DeniedFixedQuerySource(auth.UserFromContext(r.Context()), compiled.Sources); denied != "" {
 			writeError(w, http.StatusForbidden, "forbidden source: "+denied, "", 0)
 			return
 		}

@@ -1,0 +1,40 @@
+package report
+
+import (
+	"strings"
+
+	"github.com/ivantit66/onebase/internal/access"
+	"github.com/ivantit66/onebase/internal/auth"
+	"github.com/ivantit66/onebase/internal/query"
+)
+
+// DeniedFixedQuerySource authorizes only the project's fixed report query.
+// Result procedures use their own scope. The caller still enforces report run,
+// row predicates and field masking, and never grants object read to the actor.
+func (r *Report) DeniedFixedQuerySource(user *auth.User, sources []query.SourceRef) string {
+	if user == nil || user.IsAdmin || r.External || r.ResultProc != "" || len(r.FixedQuerySourceRead) == 0 {
+		return access.DeniedReadSource(user, sources)
+	}
+	if !user.Has("report", r.Name, "run") {
+		return r.Name
+	}
+
+	allowed := make(map[string]bool)
+	for role, entries := range r.FixedQuerySourceRead {
+		if user.HasAnyRole([]string{role}) {
+			for _, entry := range entries {
+				allowed[strings.ToLower(strings.TrimSpace(entry))] = true
+			}
+		}
+	}
+	for _, source := range sources {
+		key := source.Kind + ":" + source.Name
+		if source.TablePart != "" {
+			key += "." + source.TablePart
+		}
+		if !allowed[strings.ToLower(key)] && !user.Has(source.Kind, source.Name, "read") {
+			return source.Name
+		}
+	}
+	return ""
+}

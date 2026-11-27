@@ -44,6 +44,8 @@ func TestReportResultQueryAccessStatusMatrix(t *testing.T) {
 		}
 		reports := []*reportpkg.Report{
 			{Name: "AccessDirect", Query: text},
+			{Name: "AccessFixed", Query: text, FixedQuerySourceRead: map[string][]string{"Ads": {"catalog:" + source.Name}}},
+			{Name: "AccessFixedExternal", Query: text, External: true, FixedQuerySourceRead: map[string][]string{"Ads": {"catalog:" + source.Name}}},
 			{Name: "AccessScoped", ResultProc: "Build", SourceRead: map[string][]string{"Ads": {"catalog:" + source.Name}}},
 			{Name: "AccessScopedExternal", ResultProc: "Build", External: true, SourceRead: map[string][]string{"Ads": {"catalog:" + source.Name}}},
 			{Name: "AccessWithQuery", Query: `ВЫБРАТЬ 1 КАК Marker`, ResultProc: "Build"},
@@ -103,6 +105,18 @@ func TestReportResultQueryAccessStatusMatrix(t *testing.T) {
 			})
 		}
 		ads := &auth.User{ID: uuid.NewString(), Roles: []*auth.Role{{Name: "Ads", Permissions: auth.Permission{Reports: runs}}}}
+		fixed := tabularHTTP(s, ads, "session", "POST", "/ui/report/AccessFixed", nil)
+		if fixed.Code != http.StatusOK || !strings.Contains(fixed.Body.String(), "SECRET_SOURCE_MARKER") {
+			t.Fatalf("fixed project query must use its own scope, HTTP%d", fixed.Code)
+		}
+		for _, name := range []string{"AccessFixed", "AccessFixedExternal"} {
+			if w := tabularHTTP(s, denied, "session", "POST", "/ui/report/"+name, nil); w.Code != http.StatusForbidden {
+				t.Fatalf("fixed scope crossed role on %s: HTTP%d", name, w.Code)
+			}
+		}
+		if w := tabularHTTP(s, ads, "session", "POST", "/ui/report/AccessFixedExternal", nil); w.Code != http.StatusForbidden {
+			t.Fatalf("fixed scope trusted external query: HTTP%d", w.Code)
+		}
 		wScoped := tabularHTTP(s, ads, "session", "POST", "/ui/report/AccessScoped", nil)
 		if wScoped.Code != http.StatusSeeOther {
 			t.Fatalf("scope changed report: HTTP%d %s", wScoped.Code, wScoped.Body.String())

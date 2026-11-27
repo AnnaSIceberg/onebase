@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/access"
+	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
 	"github.com/ivantit66/onebase/internal/excel"
 	"github.com/ivantit66/onebase/internal/metadata"
@@ -351,7 +352,7 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 		})
 		return
 	}
-	if denied := s.deniedQuerySource(opCtx, compiled.Sources); denied != "" {
+	if denied := rep.DeniedFixedQuerySource(auth.UserFromContext(opCtx), compiled.Sources); denied != "" {
 		opStatus = "error"
 		s.renderForbidden(w, r)
 		return
@@ -768,7 +769,7 @@ func (s *Server) reportExportRows(ctx context.Context, r *http.Request, rep *rep
 	if err != nil {
 		return nil, nil, newReportExportError(http.StatusBadRequest, "query compile error", err)
 	}
-	if denied := s.deniedQuerySource(ctx, compiled.Sources); denied != "" {
+	if denied := rep.DeniedFixedQuerySource(auth.UserFromContext(ctx), compiled.Sources); denied != "" {
 		return nil, nil, newReportExportError(http.StatusForbidden, "source access", fmt.Errorf("нет доступа к объекту: %s", denied))
 	}
 	if _, err := s.reportResultFilterPlan(ctx, compiled, settings); err != nil {

@@ -67,10 +67,13 @@ type Report struct {
 	ResultProc  string            `yaml:"result_proc,omitempty"`
 	// SourceRead permits a built-in result procedure to query its listed sources
 	// for the named roles. It grants no direct object permission.
-	SourceRead  map[string][]string `yaml:"source_read,omitempty"`
-	Composition *Composition        `yaml:"composition"`          // nil = плоская таблица (старое поведение)
-	Variants    []ReportVariant     `yaml:"variants"`             // именованные компоновки и источники данных
-	Drilldowns  []Drilldown         `yaml:"drilldowns,omitempty"` // trusted root metadata, shared by variants
+	SourceRead map[string][]string `yaml:"source_read,omitempty"`
+	// FixedQuerySourceRead grants access to explicitly named sources of the
+	// built-in report query, including separately named table parts.
+	FixedQuerySourceRead map[string][]string `yaml:"fixed_query_source_read,omitempty"`
+	Composition          *Composition        `yaml:"composition"`          // nil = плоская таблица (старое поведение)
+	Variants             []ReportVariant     `yaml:"variants"`             // именованные компоновки и источники данных
+	Drilldowns           []Drilldown         `yaml:"drilldowns,omitempty"` // trusted root metadata, shared by variants
 
 	// ComparePhoneField opts a project report's result procedure into request-local comparison.
 	ComparePhoneField string `yaml:"compare_phone_field,omitempty"`
