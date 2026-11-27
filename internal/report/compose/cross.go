@@ -217,7 +217,7 @@ func buildCrossRows(rows []Row, spec report.Composition, level int, ev Evaluator
 	var order []any
 	buckets := map[any][]Row{}
 	for _, r := range rows {
-		k := groupingKey(r, field, r[field])
+		k := rowGroupingKey(r, field, spec.GroupingKeys[field])
 		if _, ok := buckets[k]; !ok {
 			order = append(order, k)
 		}

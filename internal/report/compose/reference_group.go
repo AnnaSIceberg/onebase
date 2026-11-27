@@ -42,6 +42,19 @@ func groupingKey(row Row, field string, value any) any {
 	return normalizeGroupKey(value)
 }
 
+// projectedGroupKey separates equal captions without exposing the internal key
+// as a label, a drilldown value or a reference identity.
+type projectedGroupKey struct{ value any }
+
+func rowGroupingKey(row Row, field, projectedKey string) any {
+	if projectedKey != "" {
+		if value, ok := row[projectedKey]; ok {
+			return projectedGroupKey{normalizeGroupKey(value)}
+		}
+	}
+	return groupingKey(row, field, row[field])
+}
+
 func groupReferenceID(key any) string {
 	if id, ok := key.(referenceGroupID); ok {
 		return uuid.UUID(id).String()
@@ -50,6 +63,9 @@ func groupReferenceID(key any) string {
 }
 
 func groupingDisplay(row Row, field string, key any) (any, bool) {
+	if _, ok := key.(projectedGroupKey); ok {
+		return row[field], false
+	}
 	if _, ok := key.(referenceGroupID); ok {
 		groups, _ := row[referenceGroupsKey].(referenceGroups)
 		return groups[strings.ToLower(field)].label, true

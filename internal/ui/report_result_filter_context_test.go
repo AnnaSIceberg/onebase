@@ -75,7 +75,7 @@ func TestReportResultFilterInputQueriesAndUnprovenOutputHTTP(t *testing.T) {
 				t.Fatal(err)
 			}
 			settings := &reportpkg.UserReportSettings{Filters: []reportpkg.Filter{{Field: "bucket", Op: "eq", Value: "KEEP"}}}
-			rows, _, truncated, err := s.runReportResultRows(ctx, &compiled, settings, 1)
+			rows, _, truncated, err := s.runReportResultRows(ctx, &compiled, settings, 1, nil)
 			if err != nil || truncated {
 				t.Fatal("initial typed input", truncated, err)
 			}

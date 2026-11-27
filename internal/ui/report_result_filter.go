@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -12,8 +13,8 @@ import (
 	"github.com/ivantit66/onebase/internal/report/resultfilter"
 )
 
-func (s *Server) reportResultFilterFields(ctx context.Context, res query.Result) []resultfilter.Field {
-	fields := resultfilter.Schema(res, s.sourceMeta, resultfilter.ReportAllowed(auth.UserFromContext(ctx)))
+func (s *Server) reportResultFilterFields(ctx context.Context, res query.Result, rep *reportpkg.Report) []resultfilter.Field {
+	fields := resultfilter.Schema(res, s.sourceMeta, resultfilter.ReportAllowed(auth.UserFromContext(ctx), rep))
 	for i := range fields {
 		if fields[i].EnumName != "" {
 			fields[i].Values = resultfilter.RegistryEnums(s.reg)(fields[i].EnumName)
@@ -21,15 +22,22 @@ func (s *Server) reportResultFilterFields(ctx context.Context, res query.Result)
 	}
 	return fields
 }
-func (s *Server) reportResultFilterPlan(ctx context.Context, res query.Result, settings *reportpkg.UserReportSettings) (*resultfilter.Plan, error) {
+func (s *Server) reportResultFilterPlan(ctx context.Context, res query.Result, settings *reportpkg.UserReportSettings, rep *reportpkg.Report) (*resultfilter.Plan, error) {
 	var filters []reportpkg.Filter
 	if settings != nil {
 		filters = settings.Filters
 	}
-	return resultfilter.New(s.reportResultFilterFields(ctx, res), filters, resultfilter.RegistryEnums(s.reg))
+	fields := s.reportResultFilterFields(ctx, res, rep)
+	if rep != nil {
+		composition := effectiveComposition(rep, settings)
+		fields = slices.DeleteFunc(fields, func(field resultfilter.Field) bool {
+			return composition.InternalField(field.Name)
+		})
+	}
+	return resultfilter.New(fields, filters, resultfilter.RegistryEnums(s.reg))
 }
-func (s *Server) runReportResultRows(ctx context.Context, res *query.Result, settings *reportpkg.UserReportSettings, maxRows int) ([]map[string]any, []string, bool, error) {
-	plan, err := s.reportResultFilterPlan(ctx, *res, settings)
+func (s *Server) runReportResultRows(ctx context.Context, res *query.Result, settings *reportpkg.UserReportSettings, maxRows int, rep *reportpkg.Report) ([]map[string]any, []string, bool, error) {
+	plan, err := s.reportResultFilterPlan(ctx, *res, settings, rep)
 	if err != nil {
 		return nil, nil, false, err
 	}
@@ -67,11 +75,12 @@ func (s *Server) addReportResultFilterData(r *http.Request, data map[string]any)
 	if err != nil {
 		return
 	}
-	if s.deniedQuerySource(r.Context(), res.Sources) != "" {
+	rep = rep.WithVariantRenderer(variant)
+	if rep.DeniedFixedQuerySource(auth.UserFromContext(r.Context()), res.Sources) != "" {
 		return
 	}
 	comp := effectiveComposition(rep, settings)
-	fields := s.reportResultFilterFields(r.Context(), res)
+	fields := s.reportResultFilterFields(r.Context(), res, rep)
 	fields = slices.DeleteFunc(fields, func(field resultfilter.Field) bool {
 		return comp.InternalField(field.Name)
 	})
@@ -106,6 +115,10 @@ func (s *Server) validateReportResultSettings(r *http.Request, rep *reportpkg.Re
 	if err != nil {
 		return err
 	}
-	_, err = s.reportResultFilterPlan(r.Context(), res, settings)
+	rep = rep.WithVariantRenderer(settings.Variant)
+	if rep.DeniedFixedQuerySource(auth.UserFromContext(r.Context()), res.Sources) != "" {
+		return errors.New("нет доступа к источнику отчёта")
+	}
+	_, err = s.reportResultFilterPlan(r.Context(), res, settings, rep)
 	return err
 }

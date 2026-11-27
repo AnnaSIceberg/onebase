@@ -838,6 +838,14 @@ func CheckReportComposition(proj *project.Project) []Issue {
 				add(repName, prefix+fmt.Sprintf("reference_groupings: поле %q отсутствует в groupings", field))
 			}
 		}
+		for group, key := range c.GroupingKeys {
+			if !groups[group] {
+				add(repName, prefix+fmt.Sprintf("grouping_keys: поле %q отсутствует в groupings", group))
+			}
+			if key == "" || !c.InternalField(key) || (outputColumns != nil && !outputColumns[strings.ToLower(key)]) {
+				add(repName, prefix+fmt.Sprintf("grouping_keys: ключ %q должен быть внутренней колонкой результата", key))
+			}
+		}
 		measures := map[string]bool{}
 		measureNames := map[string]bool{}
 		for _, m := range c.Measures {

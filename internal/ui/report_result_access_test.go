@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -31,7 +32,7 @@ func TestReportResultQueryAccessStatusMatrix(t *testing.T) {
 		if err := db.Upsert(ctx, source.Name, uuid.New(), map[string]any{"Name": "SECRET_SOURCE_MARKER"}, source); err != nil {
 			t.Fatal(err)
 		}
-		text := `ВЫБРАТЬ Name ИЗ Справочник.ResultAccessSource`
+		text := `ВЫБРАТЬ S.Name КАК ReportName ИЗ Справочник.ResultAccessSource КАК S`
 		body := func(queryText string, rethrow bool) string {
 			call := `Строки=З.Выполнить();`
 			if rethrow {
@@ -108,6 +109,15 @@ func TestReportResultQueryAccessStatusMatrix(t *testing.T) {
 		fixed := tabularHTTP(s, ads, "session", "POST", "/ui/report/AccessFixed", nil)
 		if fixed.Code != http.StatusOK || !strings.Contains(fixed.Body.String(), "SECRET_SOURCE_MARKER") {
 			t.Fatalf("fixed project query must use its own scope, HTTP%d", fixed.Code)
+		}
+		form := tabularHTTP(s, ads, "session", "GET", "/ui/report/AccessFixed?__ob_report_form=1", nil)
+		if form.Code != http.StatusOK || !strings.Contains(strings.ToLower(form.Body.String()), `"name":"reportname"`) {
+			t.Fatalf("fixed query filter field must be present in report form: HTTP%d", form.Code)
+		}
+		formFilter := url.Values{"__settings": {`{"filters":[{"field":"ReportName","op":"eq","value":"different"}]}`}}
+		filtered := tabularHTTP(s, ads, "session", "POST", "/ui/report/AccessFixed", formFilter)
+		if filtered.Code != http.StatusOK || strings.Contains(filtered.Body.String(), "SECRET_SOURCE_MARKER") {
+			t.Fatalf("fixed query filter must actually filter the result: HTTP%d", filtered.Code)
 		}
 		for _, name := range []string{"AccessFixed", "AccessFixedExternal"} {
 			if w := tabularHTTP(s, denied, "session", "POST", "/ui/report/"+name, nil); w.Code != http.StatusForbidden {

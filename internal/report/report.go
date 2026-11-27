@@ -130,6 +130,8 @@ func (r *Report) WithVariantRenderer(name string) *Report {
 // Composition описывает настройки компоновки данных отчёта.
 type Composition struct {
 	Groupings []string `yaml:"groupings"`
+	// GroupingKeys contains internal projections used solely as row group identities.
+	GroupingKeys map[string]string `yaml:"grouping_keys,omitempty" json:"-"`
 	// ReferenceGroupings groups these projected references by UUID and displays their authorized labels.
 	ReferenceGroupings []string  `yaml:"reference_groupings,omitempty" json:",omitempty"`
 	Columns            []string  `yaml:"columns"` // непусто = режим кросс-таблицы: измерения в колонки
@@ -172,6 +174,18 @@ func (c *Composition) InternalField(field string) bool {
 	if c != nil {
 		for _, name := range c.InternalFields {
 			if strings.EqualFold(name, field) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// IsGroupingKeyColumn marks a projection that only identifies a displayed group.
+func (c *Composition) IsGroupingKeyColumn(column string) bool {
+	if c != nil {
+		for _, name := range c.GroupingKeys {
+			if strings.EqualFold(name, column) {
 				return true
 			}
 		}

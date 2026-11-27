@@ -451,7 +451,7 @@ func (h *handler) runReportV2() http.HandlerFunc {
 			writeError(w, http.StatusForbidden, "masked field: "+maskPlan.Denied, "", 0)
 			return
 		}
-		filterPlan, err := h.reportResultFilterPlanV2(r, compiled, sourceSettings)
+		filterPlan, err := h.reportResultFilterPlanV2(r, compiled, sourceSettings, rep, variant)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error(), "", 0)
 			return
@@ -491,7 +491,7 @@ func (h *handler) runReportV2() http.HandlerFunc {
 					Page:       1,
 					Limit:      total,
 					TotalPages: totalPages(total, total),
-					Columns:    cols,
+					Columns:    reportPublicColumns(comp, cols, nil),
 					Composed:   true,
 					Variant:    variant,
 					Kind:       kind,
@@ -522,6 +522,7 @@ func (h *handler) runReportV2() http.HandlerFunc {
 			writeError(w, http.StatusForbidden, "masked field: "+err.Error(), "", 0)
 			return
 		}
+		cols = reportPublicColumns(rep.ActiveComposition(variant), cols, rows)
 		writeJSONV2(w, http.StatusOK, restV2Envelope{
 			Data: rows,
 			Meta: &restV2Meta{
