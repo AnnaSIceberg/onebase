@@ -209,6 +209,7 @@ func TestSubsysBar_RendersIcons(t *testing.T) {
 		"Cfg":              Config{},
 		"Lang":             "ru",
 		"IsAdmin":          false,
+		"LegacyEntityUI":   false,
 		"CurrentSubsystem": "",
 		"Subsystems": []*metadata.Subsystem{
 			{Name: "Продажи", Title: "Продажи", Icon: "shopping-cart"},
@@ -222,8 +223,8 @@ func TestSubsysBar_RendersIcons(t *testing.T) {
 	}
 	html := buf.String()
 
-	if !strings.Contains(html, `<nav class="subsys-bar">`) {
-		t.Fatal("нет панели подсистем")
+	if !strings.Contains(html, `<nav class="subsys-bar" data-ob-section-scroll tabindex="0"`) {
+		t.Fatal("нет панели подсистем с видимой прокруткой")
 	}
 	// Заголовки всех подсистем на месте.
 	for _, name := range []string{"Продажи", "Склад", "Прочее"} {
@@ -245,5 +246,14 @@ func TestSubsysBar_RendersIcons(t *testing.T) {
 	// html/template не должен экранировать ссылку на символ: href остаётся рабочим.
 	if strings.Contains(html, "ZgotmplZ") || strings.Contains(html, "#ZgotmplZ") {
 		t.Error("html/template забраковал href спрайта (ZgotmplZ)")
+	}
+
+	data["LegacyEntityUI"] = true
+	buf.Reset()
+	if err := tmpl.ExecuteTemplate(&buf, "nav", data); err != nil {
+		t.Fatalf("execute legacy nav: %v", err)
+	}
+	if html := buf.String(); !strings.Contains(html, `<nav class="subsys-bar">`) || strings.Contains(html, `<nav class="subsys-bar" data-ob-section-scroll`) {
+		t.Error("изменена операторская панель подсистем")
 	}
 }
