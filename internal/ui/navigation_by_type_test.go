@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/ivantit66/onebase/internal/auth"
+	"golang.org/x/net/html"
 )
 
 func TestTypedMenuKeepsReportFoldersAndSortsEntries(t *testing.T) {
@@ -91,13 +92,12 @@ func TestHideHomeNavigationKeepsDepartmentAndOperatorMenus(t *testing.T) {
 	f.server.cfg.HideHomeNavigation = true
 	f.server.cfg.UIExceptRoles = []string{"ОператорКЦ", "ОператорМессенджера"}
 	rec := f.request(t, "GET", "/ui/app?home=1", "admin", nil)
-	body := rec.Body.String()
-	if rec.Code != 200 || !strings.Contains(body, `<aside id="ob-nav" hidden>`) ||
-		strings.Contains(body, `data-nav-id="cfg:menu-type:`) || !strings.Contains(body, `id="ob-tabhome"`) {
+	if rec.Code != 200 || !hasHiddenHomeNav(t, rec.Body.String()) ||
+		strings.Contains(rec.Body.String(), `data-nav-id="cfg:menu-type:`) || !strings.Contains(rec.Body.String(), `id="ob-tabhome"`) {
 		t.Fatal("главная должна оставить рабочую область без меню объектов")
 	}
 	rec = f.request(t, "GET", "/ui/app?home=1&subsystem=School", "admin", nil)
-	if rec.Code != 200 || strings.Contains(rec.Body.String(), `<aside id="ob-nav" hidden`) {
+	if rec.Code != 200 || hasHiddenHomeNav(t, rec.Body.String()) {
 		t.Fatal("раздел выдал скрытое меню")
 	}
 	for _, role := range f.server.cfg.UIExceptRoles {
@@ -105,8 +105,26 @@ func TestHideHomeNavigationKeepsDepartmentAndOperatorMenus(t *testing.T) {
 		r = r.WithContext(auth.ContextWithUser(r.Context(), &auth.User{IsAdmin: true, Roles: []*auth.Role{{Name: role}}}))
 		page := httptest.NewRecorder()
 		f.plain.ServeHTTP(page, r)
-		if page.Code != 200 || strings.Contains(page.Body.String(), `<aside id="ob-nav" hidden`) {
+		if page.Code != 200 || hasHiddenHomeNav(t, page.Body.String()) {
 			t.Fatalf("главная у роли %s изменилась", role)
 		}
 	}
+}
+
+func hasHiddenHomeNav(t *testing.T, body string) bool {
+	t.Helper()
+	document, err := html.Parse(strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	aside := semanticFind(document, "id", "ob-nav")
+	if aside == nil || aside.Data != "aside" {
+		t.Fatal("нет навигационной панели")
+	}
+	for _, attr := range aside.Attr {
+		if attr.Key == "hidden" {
+			return true
+		}
+	}
+	return false
 }
