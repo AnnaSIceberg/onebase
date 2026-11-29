@@ -196,6 +196,14 @@ func (h *handler) configuratorSaveReport(w http.ResponseWriter, r *http.Request)
 				if previous := existing.Composition; previous != nil {
 					c.DistinctMeasureKeys = previous.DistinctMeasureKeys
 					c.InternalFields = previous.InternalFields
+					for _, group := range c.Groupings {
+						if key := previous.GroupingKeys[group]; key != "" {
+							if c.GroupingKeys == nil {
+								c.GroupingKeys = make(map[string]string)
+							}
+							c.GroupingKeys[group] = key
+						}
+					}
 				}
 				cv = c
 			}

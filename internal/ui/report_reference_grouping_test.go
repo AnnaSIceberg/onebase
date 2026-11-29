@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"regexp"
 	"strings"
 	"testing"
@@ -152,5 +153,67 @@ composition:
 		}
 		check(true)
 		check(false)
+	})
+}
+
+func TestProjectedReportGroupsKeepKeysPrivateHTTP(t *testing.T) {
+	target := &metadata.Entity{Name: "GroupedCaption", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+		{Name: "Наименование", Type: metadata.FieldTypeString},
+	}}
+	input := &metadata.Entity{Name: "ProjectedSource", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+		{Name: "Объект", Type: metadata.FieldType("reference:" + target.Name), RefEntity: target.Name},
+	}}
+	rep := &report.Report{
+		Name: "ProjectedGroups",
+		Query: "ВЫБРАТЬ T.Наименование КАК Caption, S.Объект КАК PrivateKey, 1 КАК Items " +
+			"ИЗ Справочник.ProjectedSource КАК S ВНУТРЕННЕЕ СОЕДИНЕНИЕ Справочник.GroupedCaption КАК T ПО T.Ссылка = S.Объект",
+		FixedQuerySourceRead: map[string][]string{"ReportOnly": {"catalog:" + input.Name, "catalog:" + target.Name}},
+		Composition: &report.Composition{
+			Groupings: []string{"Caption"}, GroupingKeys: map[string]string{"Caption": "PrivateKey"},
+			InternalFields: []string{"PrivateKey"}, Measures: []report.Measure{{Field: "Items", Agg: "sum"}},
+		},
+	}
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		entities := []*metadata.Entity{target, input}
+		s := newSubmitTestServerOn(t, db, entities)
+		s.ops = newOperationLimiter()
+		s.reg.Load(runtime.LoadOptions{Entities: entities, Reports: []*report.Report{rep}})
+		ids := []uuid.UUID{uuid.New(), uuid.New()}
+		const shared = "SAME_PROJECTED_LABEL"
+		for _, id := range ids {
+			require.NoError(t, db.Upsert(t.Context(), target.Name, id, map[string]any{"Наименование": shared}, target))
+			require.NoError(t, db.Upsert(t.Context(), input.Name, uuid.New(), map[string]any{"Объект": id.String()}, input))
+		}
+		reportOnly := &auth.Role{Name: "ReportOnly", Permissions: auth.Permission{Reports: map[string][]string{rep.Name: {"run"}}}}
+		catalogs := &auth.Role{Name: "Catalogs", Permissions: auth.Permission{Catalogs: map[string][]string{target.Name: {"read"}, input.Name: {"read"}}}}
+		actor := &auth.User{ID: uuid.NewString(), Login: "reader", Roles: []*auth.Role{reportOnly, catalogs}}
+		path := "/ui/report/" + rep.Name
+		settings := url.Values{"__settings": {`{"composition":{"Groupings":["PrivateKey"],"Columns":["PrivateKey"],"Sort":[{"Field":"PrivateKey"}]}}`}}
+		page := tabularHTTP(s, actor, "local", http.MethodPost, path, settings)
+		require.Equal(t, http.StatusOK, page.Code)
+		groups := regexp.MustCompile(`class="grp" data-group="[^"]+"[^>]*>[^<]*<td[^>]*>(.*?)</td>`).FindAllStringSubmatch(page.Body.String(), -1)
+		require.Len(t, groups, 2)
+		for _, id := range ids {
+			require.NotContains(t, page.Body.String(), id.String())
+		}
+		export := tabularHTTP(s, actor, "local", http.MethodGet, path+"/excel?"+settings.Encode(), nil)
+		require.Equal(t, http.StatusOK, export.Code)
+		book, err := excelize.OpenReader(bytes.NewReader(export.Body.Bytes()))
+		require.NoError(t, err)
+		defer book.Close()
+		rows, err := book.GetRows(book.GetSheetName(0))
+		require.NoError(t, err)
+		captions := 0
+		for _, row := range rows {
+			for _, cell := range row {
+				for _, id := range ids {
+					require.NotContains(t, cell, id.String())
+				}
+				if cell == shared {
+					captions++
+				}
+			}
+		}
+		require.Equal(t, 2, captions)
 	})
 }

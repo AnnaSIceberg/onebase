@@ -17,6 +17,14 @@ import (
 // resolveReportViewReferences preserves identity only for the active, opted-in
 // groupings. The ordinary reference resolver still owns all label reads.
 func (s *Server) resolveReportViewReferences(ctx context.Context, rows []map[string]any, compiled query.Result, spec *reportpkg.Composition, skipCols ...string) {
+	if spec != nil && len(spec.GroupingKeys) > 0 {
+		if len(skipCols) == 0 {
+			skipCols = []string{""} // First slot is the optional detail link.
+		}
+		for _, key := range spec.GroupingKeys {
+			skipCols = append(skipCols, key)
+		}
+	}
 	if spec == nil || len(spec.ReferenceGroupings) == 0 {
 		s.resolveUUIDsInReport(ctx, rows, compiled, skipCols...)
 		return

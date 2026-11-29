@@ -134,6 +134,9 @@ func alignRowKeys(rows []Row, spec report.Composition) []Row {
 	for _, g := range spec.Groupings {
 		add(g)
 	}
+	for _, key := range spec.GroupingKeys {
+		add(key)
+	}
 	for _, c := range spec.Columns {
 		add(c)
 	}
@@ -192,7 +195,7 @@ func buildGroups(rows []Row, spec report.Composition, level int, ev Evaluator, w
 	var order []any
 	buckets := map[any][]Row{}
 	for _, r := range rows {
-		k := groupingKey(r, field, r[field])
+		k := rowGroupingKey(r, field, spec.GroupingKeys[field])
 		if _, ok := buckets[k]; !ok {
 			order = append(order, k)
 		}
@@ -294,7 +297,18 @@ func buildDetails(rows []Row, spec report.Composition, ev Evaluator, wc *warnCol
 				values[m.Field] = nil
 			}
 		}
-		out = append(out, DetailRow{Values: values, Styles: evalStyles(values, spec, ev, wc), referenceLabels: labels})
+		styles := evalStyles(values, spec, ev, wc)
+		if len(spec.GroupingKeys) > 0 {
+			if !cloned {
+				values = maps.Clone(r)
+			}
+			for field := range values {
+				if spec.IsGroupingKeyColumn(field) {
+					delete(values, field)
+				}
+			}
+		}
+		out = append(out, DetailRow{Values: values, Styles: styles, referenceLabels: labels})
 	}
 	sortDetails(out, spec)
 	return out

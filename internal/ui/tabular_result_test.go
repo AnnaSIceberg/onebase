@@ -358,11 +358,15 @@ func TestTabularDrilldownHTTPMatrix(t *testing.T) {
 func TestTabularResultProcedureForReportVariant(t *testing.T) {
 	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
 		server, user, report := tabularFixture(t, db)
-		report.ResultProc = ""
 		report.Query = "ВЫБРАТЬ 5 КАК Ordinary"
-		report.Variants = []reportpkg.ReportVariant{{Name: "Layout", ResultProc: "Build"}}
+		native, composed := "Build", ""
+		report.Variants = []reportpkg.ReportVariant{
+			{Name: "Inherited"},
+			{Name: "Layout", ResultProc: &native},
+			{Name: "Composed", ResultProc: &composed},
+		}
 		path := "/ui/report/" + report.Name
-		if w := tabularHTTP(server, user, "own-session", "POST", path, nil); w.Code != http.StatusOK {
+		if w := tabularHTTP(server, user, "own-session", "POST", path, url.Values{"__variant": {"Composed"}}); w.Code != http.StatusOK {
 			t.Fatalf("ordinary report: HTTP %d %s", w.Code, w.Body.String())
 		}
 		w := tabularHTTP(server, user, "own-session", "POST", path, url.Values{"__variant": {"Layout"}})
@@ -389,7 +393,9 @@ func TestTabularResultProcedureForReportVariant(t *testing.T) {
 		nativeCell := "Кириллица <script>bad()</script>"
 		checkWorkbook(viewPath+"/xlsx", nativeCell)
 		checkWorkbook(path+"/excel?__variant=Layout", nativeCell)
-		checkWorkbook(path+"/excel", "ordinary")
+		checkWorkbook(path+"/excel", nativeCell)
+		checkWorkbook(path+"/excel?__variant=Inherited", nativeCell)
+		checkWorkbook(path+"/excel?__variant=Composed", "ordinary")
 		pdf := tabularHTTP(server, user, "own-session", "GET", path+"/pdf?__variant=Layout", nil)
 		if pdf.Code != http.StatusOK || !bytes.HasPrefix(pdf.Body.Bytes(), []byte("%PDF")) {
 			t.Fatalf("variant PDF: HTTP %d", pdf.Code)

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/ivantit66/onebase/internal/auth"
@@ -307,17 +308,24 @@ func mergeUserComposition(base, u *reportpkg.Composition) *reportpkg.Composition
 	// случайно очищал Columns/Sort/Totals/Detail базовой СКД. Пустой набор
 	// группировок или показателей для отчёта, где YAML задаёт их явно, считаем
 	// повреждённой настройкой и не даём ей стереть стандартную компоновку.
-	invalidEmptyGroupings := len(base.Groupings) > 0 && u.Groupings != nil && len(u.Groupings) == 0
+	groupings := slices.DeleteFunc(canonicalStrings(u.Groupings, canonicalField), base.IsGroupingKeyColumn)
+	invalidEmptyGroupings := len(base.Groupings) > 0 && u.Groupings != nil && len(groupings) == 0
 	invalidEmptyMeasures := len(base.Measures) > 0 && u.Measures != nil && len(u.Measures) == 0
 	invalidEmptyComposition := invalidEmptyGroupings || invalidEmptyMeasures
 	if u.Groupings != nil && !invalidEmptyComposition {
-		out.Groupings = canonicalStrings(u.Groupings, canonicalField)
+		out.Groupings = groupings
 	}
 	if u.Columns != nil && !invalidEmptyComposition {
-		out.Columns = canonicalStrings(u.Columns, canonicalField)
+		columns := slices.DeleteFunc(canonicalStrings(u.Columns, canonicalField), base.IsGroupingKeyColumn)
+		if len(u.Columns) == 0 || len(columns) > 0 {
+			out.Columns = columns
+		}
 	}
 	if u.Sort != nil {
-		out.Sort = canonicalSortKeys(u.Sort, canonicalField)
+		sort := canonicalSortKeys(u.Sort, canonicalField)
+		out.Sort = slices.DeleteFunc(sort, func(key reportpkg.SortKey) bool {
+			return base.IsGroupingKeyColumn(key.Field)
+		})
 	}
 	// Totals/Detail пока не редактируются в runtime-панели, поэтому пустое
 	// значение не должно стирать доверенную базу. Ненулевое значение применяем

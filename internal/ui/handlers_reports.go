@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/access"
+	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
 	"github.com/ivantit66/onebase/internal/excel"
 	"github.com/ivantit66/onebase/internal/metadata"
@@ -351,7 +352,7 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 		})
 		return
 	}
-	if denied := s.deniedQuerySource(opCtx, compiled.Sources); denied != "" {
+	if denied := rep.DeniedFixedQuerySource(auth.UserFromContext(opCtx), compiled.Sources); denied != "" {
 		opStatus = "error"
 		s.renderForbidden(w, r)
 		return
@@ -360,7 +361,7 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 	// чтения, а поле под маской в отборе/группировке/агрегате отклоняет отчёт —
 	// имена результирующих колонок могут быть заменены КАК/AS и сами по себе не
 	// годятся как security provenance.
-	if _, err := s.reportResultFilterPlan(opCtx, compiled, settings); err != nil {
+	if _, err := s.reportResultFilterPlan(opCtx, compiled, settings, rep); err != nil {
 		opStatus = "error"
 		http.Error(w, s.errText(r, err), http.StatusBadRequest)
 		return
@@ -383,7 +384,7 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 		return
 	}
 	opAttrs = []slog.Attr{slog.String("sql_hash", sqlHash(compiled.SQL))}
-	rows, cols, truncated, err := s.runReportResultRows(opCtx, &compiled, settings, s.cfg.Limits.ReportMaxRows)
+	rows, cols, truncated, err := s.runReportResultRows(opCtx, &compiled, settings, s.cfg.Limits.ReportMaxRows, rep)
 	opTruncated = truncated
 	opRows = len(rows)
 	queryWarning := ""
@@ -768,10 +769,11 @@ func (s *Server) reportExportRows(ctx context.Context, r *http.Request, rep *rep
 	if err != nil {
 		return nil, nil, newReportExportError(http.StatusBadRequest, "query compile error", err)
 	}
-	if denied := s.deniedQuerySource(ctx, compiled.Sources); denied != "" {
+	rep = rep.WithVariantRenderer(variant)
+	if denied := rep.DeniedFixedQuerySource(auth.UserFromContext(ctx), compiled.Sources); denied != "" {
 		return nil, nil, newReportExportError(http.StatusForbidden, "source access", fmt.Errorf("нет доступа к объекту: %s", denied))
 	}
-	if _, err := s.reportResultFilterPlan(ctx, compiled, settings); err != nil {
+	if _, err := s.reportResultFilterPlan(ctx, compiled, settings, rep); err != nil {
 		return nil, nil, newReportExportError(http.StatusBadRequest, "report filter", err)
 	}
 	maskPlan := s.reportOutputMaskPlan(ctx, compiled)
@@ -781,7 +783,7 @@ func (s *Server) reportExportRows(ctx context.Context, r *http.Request, rep *rep
 	if stats != nil {
 		stats.attrs = []slog.Attr{slog.String("sql_hash", sqlHash(compiled.SQL))}
 	}
-	data, cols, truncated, err := s.runReportResultRows(ctx, &compiled, settings, s.cfg.Limits.ExportMaxRows)
+	data, cols, truncated, err := s.runReportResultRows(ctx, &compiled, settings, s.cfg.Limits.ExportMaxRows, rep)
 	if stats != nil {
 		stats.rows = len(data)
 		stats.truncated = truncated

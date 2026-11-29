@@ -101,7 +101,7 @@ func (s *Server) reportTabularExportDocument(r *http.Request, rep *reportpkg.Rep
 			return nil, newReportExportError(http.StatusForbidden, "masked field", fmt.Errorf("отчёт содержит защищённое поле: %s", mask.Denied))
 		}
 		stats.attrs = []slog.Attr{slog.String("sql_hash", sqlHash(compiled.SQL))}
-		rows, _, stats.truncated, err = s.runReportResultRows(ctx, &compiled, settings, s.cfg.Limits.ExportMaxRows)
+		rows, _, stats.truncated, err = s.runReportResultRows(ctx, &compiled, settings, s.cfg.Limits.ExportMaxRows, nil)
 		stats.rows = len(rows)
 		if err != nil {
 			return nil, newReportExportError(http.StatusInternalServerError, "query error", err)

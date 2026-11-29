@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -31,7 +32,7 @@ func TestReportResultQueryAccessStatusMatrix(t *testing.T) {
 		if err := db.Upsert(ctx, source.Name, uuid.New(), map[string]any{"Name": "SECRET_SOURCE_MARKER"}, source); err != nil {
 			t.Fatal(err)
 		}
-		text := `ВЫБРАТЬ Name ИЗ Справочник.ResultAccessSource`
+		text := `ВЫБРАТЬ S.Name КАК ReportName ИЗ Справочник.ResultAccessSource КАК S`
 		body := func(queryText string, rethrow bool) string {
 			call := `Строки=З.Выполнить();`
 			if rethrow {
@@ -44,6 +45,8 @@ func TestReportResultQueryAccessStatusMatrix(t *testing.T) {
 		}
 		reports := []*reportpkg.Report{
 			{Name: "AccessDirect", Query: text},
+			{Name: "AccessFixed", Query: text, FixedQuerySourceRead: map[string][]string{"Ads": {"catalog:" + source.Name}}},
+			{Name: "AccessFixedExternal", Query: text, External: true, FixedQuerySourceRead: map[string][]string{"Ads": {"catalog:" + source.Name}}},
 			{Name: "AccessScoped", ResultProc: "Build", SourceRead: map[string][]string{"Ads": {"catalog:" + source.Name}}},
 			{Name: "AccessScopedExternal", ResultProc: "Build", External: true, SourceRead: map[string][]string{"Ads": {"catalog:" + source.Name}}},
 			{Name: "AccessWithQuery", Query: `ВЫБРАТЬ 1 КАК Marker`, ResultProc: "Build"},
@@ -103,6 +106,27 @@ func TestReportResultQueryAccessStatusMatrix(t *testing.T) {
 			})
 		}
 		ads := &auth.User{ID: uuid.NewString(), Roles: []*auth.Role{{Name: "Ads", Permissions: auth.Permission{Reports: runs}}}}
+		fixed := tabularHTTP(s, ads, "session", "POST", "/ui/report/AccessFixed", nil)
+		if fixed.Code != http.StatusOK || !strings.Contains(fixed.Body.String(), "SECRET_SOURCE_MARKER") {
+			t.Fatalf("fixed project query must use its own scope, HTTP%d", fixed.Code)
+		}
+		form := tabularHTTP(s, ads, "session", "GET", "/ui/report/AccessFixed?__ob_report_form=1", nil)
+		if form.Code != http.StatusOK || !strings.Contains(strings.ToLower(form.Body.String()), `"name":"reportname"`) {
+			t.Fatalf("fixed query filter field must be present in report form: HTTP%d", form.Code)
+		}
+		formFilter := url.Values{"__settings": {`{"filters":[{"field":"ReportName","op":"eq","value":"different"}]}`}}
+		filtered := tabularHTTP(s, ads, "session", "POST", "/ui/report/AccessFixed", formFilter)
+		if filtered.Code != http.StatusOK || strings.Contains(filtered.Body.String(), "SECRET_SOURCE_MARKER") {
+			t.Fatalf("fixed query filter must actually filter the result: HTTP%d", filtered.Code)
+		}
+		for _, name := range []string{"AccessFixed", "AccessFixedExternal"} {
+			if w := tabularHTTP(s, denied, "session", "POST", "/ui/report/"+name, nil); w.Code != http.StatusForbidden {
+				t.Fatalf("fixed scope crossed role on %s: HTTP%d", name, w.Code)
+			}
+		}
+		if w := tabularHTTP(s, ads, "session", "POST", "/ui/report/AccessFixedExternal", nil); w.Code != http.StatusForbidden {
+			t.Fatalf("fixed scope trusted external query: HTTP%d", w.Code)
+		}
 		wScoped := tabularHTTP(s, ads, "session", "POST", "/ui/report/AccessScoped", nil)
 		if wScoped.Code != http.StatusSeeOther {
 			t.Fatalf("scope changed report: HTTP%d %s", wScoped.Code, wScoped.Body.String())
