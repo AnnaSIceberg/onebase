@@ -108,19 +108,20 @@ type FormActions struct {
 // наследует основной запрос; Filters задают постоянный отбор до лимита строк.
 // Пустой выбор соответствует основному запросу и блоку composition.
 type ReportVariant struct {
-	Name        string          `yaml:"name"`
-	Composition *Composition    `yaml:"composition"`
-	Query       string          `yaml:"query,omitempty"`
-	ResultProc  string          `yaml:"result_proc,omitempty"`
-	Filters     []VariantFilter `yaml:"filters,omitempty"`
+	Name        string       `yaml:"name"`
+	Composition *Composition `yaml:"composition"`
+	Query       string       `yaml:"query,omitempty"`
+	// An omitted ResultProc inherits the report's renderer; an empty one uses ordinary composition.
+	ResultProc *string         `yaml:"result_proc,omitempty"`
+	Filters    []VariantFilter `yaml:"filters,omitempty"`
 }
 
 // WithVariantRenderer selects a configured procedure without changing the shared report.
 func (r *Report) WithVariantRenderer(name string) *Report {
 	for _, variant := range r.Variants {
-		if name != "" && variant.Name == name && variant.ResultProc != "" {
+		if name != "" && variant.Name == name && variant.ResultProc != nil {
 			selected := *r
-			selected.ResultProc = variant.ResultProc
+			selected.ResultProc = *variant.ResultProc
 			return &selected
 		}
 	}
