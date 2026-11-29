@@ -286,8 +286,8 @@ func lintFormHotkeyElements(label string, node *yaml.Node, seen map[string]formH
 					Code:         "form.unsupported-hotkey",
 					Line:         hotkeyNode.Line,
 					Column:       hotkeyNode.Column,
-					Message:      fmt.Sprintf("hotkey %q у кнопки %q не поддержан runtime: доступны F2, F4, F7, F8, F9, F10", hotkey, name),
-					SuggestedFix: "Выберите одну из поддержанных F-клавиш: F2, F4, F7, F8, F9, F10.",
+					Message:      fmt.Sprintf("hotkey %q у кнопки %q не поддержан runtime: доступны F2, F4, F5, F7, F8, F9, F10, F11 и Ctrl+Shift+F4", hotkey, name),
+					SuggestedFix: "Выберите поддержанную клавишу или Ctrl+Shift+F4.",
 				})
 			} else if prev, ok := seen[normalized]; ok {
 				*issues = append(*issues, Issue{
@@ -309,7 +309,7 @@ func lintFormHotkeyElements(label string, node *yaml.Node, seen map[string]formH
 
 func normalizeFormHotkey(value string) string {
 	switch strings.ToUpper(strings.TrimSpace(value)) {
-	case "F2", "F4", "F7", "F8", "F9", "F10":
+	case "F2", "F4", "F5", "F7", "F8", "F9", "F10", "F11", "CTRL+SHIFT+F4":
 		return strings.ToUpper(strings.TrimSpace(value))
 	default:
 		return ""
@@ -502,20 +502,23 @@ func widgetYAMLSchema() *yamlLintSchema {
 }
 
 func reportYAMLSchema() *yamlLintSchema {
-	measure := with(obj("field", "agg", "title", "align", "format", "expr", "null_when_empty"), map[string]*yamlLintSchema{"scope": seq(nil), "calculations": seq(obj("level", "agg", "expr", "group_by", "inner_agg"))})
+	measure := with(obj("field", "agg", "title", "align", "format", "expr", "null_when_empty"), map[string]*yamlLintSchema{"scope": seq(nil), "calculations": seq(obj("level", "agg", "expr", "group_by", "inner_agg", "source_field"))})
 	sortKey := obj("field", "dir")
 	style := obj("color", "background", "bold", "italic")
 	conditional := with(obj("when", "field"), map[string]*yamlLintSchema{"style": style})
 	composition := with(obj("groupings", "columns", "detail", "detail_link", "detail_entity"), map[string]*yamlLintSchema{
-		"reference_groupings": seq(nil),
-		"measures":            seq(measure),
-		"totals":              obj("grand", "subtotals"),
-		"sort":                seq(sortKey),
-		"conditional":         seq(conditional),
-		"appearance":          obj("lines", "zebra", "collapse_to"),
-		"chart":               obj("type", "category", "series"),
+		"reference_groupings":   seq(nil),
+		"distinct_measure_keys": freeMap(),
+		"internal_fields":       seq(nil),
+		"measures":              seq(measure),
+		"totals":                obj("grand", "subtotals"),
+		"sort":                  seq(sortKey),
+		"conditional":           seq(conditional),
+		"appearance":            obj("lines", "zebra", "collapse_to"),
+		"chart":                 obj("type", "category", "series"),
 		// detail_fields — поля детальной записи (аналог «Выбранных полей» 1С).
-		"detail_fields": seq(obj("field", "title")),
+		"detail_fields":         seq(obj("field", "title")),
+		"detail_required_field": nil,
 	})
 	return with(obj("name", "title", "query", "chart_proc", "result_proc", "compare_phone_field", "compare_request_phones", "output_format"), map[string]*yamlLintSchema{
 		"form_actions": obj("primary_background", "cancel"),
@@ -530,7 +533,7 @@ func reportYAMLSchema() *yamlLintSchema {
 		// ключ разрешён: иначе линт ругался бы на работающую возможность.
 		"params":      seq(with(obj("name", "type", "label", "options", "default", "period_end", "choice_show_deleted", "choice_label_suffix"), map[string]*yamlLintSchema{"labels": freeMap(), "visible_when": obj("param", "equals"), "choice_filter": seq(obj("field", "param")), "enhanced": obj("date_only"), "context": with(obj("user"), map[string]*yamlLintSchema{"user_card": obj("catalog", "account_field", "field", "table_part", "column"), "catalog_name": obj("catalog", "name", "allow_missing")})})),
 		"composition": composition,
-		"variants":    seq(with(obj("name", "query"), map[string]*yamlLintSchema{"composition": composition, "filters": seq(obj("field", "op", "value"))})),
+		"variants":    seq(with(obj("name", "query", "result_proc"), map[string]*yamlLintSchema{"composition": composition, "filters": seq(obj("field", "op", "value"))})),
 	})
 }
 

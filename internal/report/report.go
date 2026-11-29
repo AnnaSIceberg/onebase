@@ -65,9 +65,12 @@ type Report struct {
 	Query       string            `yaml:"query"`
 	ChartProc   string            `yaml:"chart_proc"`
 	ResultProc  string            `yaml:"result_proc,omitempty"`
-	Composition *Composition      `yaml:"composition"`          // nil = плоская таблица (старое поведение)
-	Variants    []ReportVariant   `yaml:"variants"`             // именованные компоновки и источники данных
-	Drilldowns  []Drilldown       `yaml:"drilldowns,omitempty"` // trusted root metadata, shared by variants
+	// SourceRead permits a built-in result procedure to query its listed sources
+	// for the named roles. It grants no direct object permission.
+	SourceRead  map[string][]string `yaml:"source_read,omitempty"`
+	Composition *Composition        `yaml:"composition"`          // nil = плоская таблица (старое поведение)
+	Variants    []ReportVariant     `yaml:"variants"`             // именованные компоновки и источники данных
+	Drilldowns  []Drilldown         `yaml:"drilldowns,omitempty"` // trusted root metadata, shared by variants
 
 	// ComparePhoneField opts a project report's result procedure into request-local comparison.
 	ComparePhoneField string `yaml:"compare_phone_field,omitempty"`
@@ -105,28 +108,48 @@ type ReportVariant struct {
 	Name        string          `yaml:"name"`
 	Composition *Composition    `yaml:"composition"`
 	Query       string          `yaml:"query,omitempty"`
+	ResultProc  string          `yaml:"result_proc,omitempty"`
 	Filters     []VariantFilter `yaml:"filters,omitempty"`
+}
+
+// WithVariantRenderer selects a configured procedure without changing the shared report.
+func (r *Report) WithVariantRenderer(name string) *Report {
+	for _, variant := range r.Variants {
+		if name != "" && variant.Name == name && variant.ResultProc != "" {
+			selected := *r
+			selected.ResultProc = variant.ResultProc
+			return &selected
+		}
+	}
+	return r
 }
 
 // Composition описывает настройки компоновки данных отчёта.
 type Composition struct {
 	Groupings []string `yaml:"groupings"`
 	// ReferenceGroupings groups these projected references by UUID and displays their authorized labels.
-	ReferenceGroupings []string   `yaml:"reference_groupings,omitempty" json:",omitempty"`
-	Columns            []string   `yaml:"columns"` // непусто = режим кросс-таблицы: измерения в колонки
-	Measures           []Measure  `yaml:"measures"`
-	Totals             Totals     `yaml:"totals"`
-	Detail             bool       `yaml:"detail"`
-	Sort               []SortKey  `yaml:"sort"`
-	Conditional        []CondRule `yaml:"conditional"`
-	Appearance         Appearance `yaml:"appearance"` // общее оформление вывода (линии, зебра)
-	Chart              *ChartSpec `yaml:"chart"`
-	DetailLink         string     `yaml:"detail_link"`   // поле строки с UUID регистратора/ссылки
-	DetailEntity       string     `yaml:"detail_entity"` // имя сущности для перехода по ссылке
+	ReferenceGroupings []string  `yaml:"reference_groupings,omitempty" json:",omitempty"`
+	Columns            []string  `yaml:"columns"` // непусто = режим кросс-таблицы: измерения в колонки
+	Measures           []Measure `yaml:"measures"`
+	// DistinctMeasureKeys maps a measure to a projected identity. Only trusted
+	// metadata sets it, including for measures selected by older presets.
+	DistinctMeasureKeys map[string]string `yaml:"distinct_measure_keys,omitempty" json:"-"`
+	// InternalFields are query projections reserved for computing the report.
+	InternalFields []string   `yaml:"internal_fields,omitempty" json:"-"`
+	Totals         Totals     `yaml:"totals"`
+	Detail         bool       `yaml:"detail"`
+	Sort           []SortKey  `yaml:"sort"`
+	Conditional    []CondRule `yaml:"conditional"`
+	Appearance     Appearance `yaml:"appearance"` // общее оформление вывода (линии, зебра)
+	Chart          *ChartSpec `yaml:"chart"`
+	DetailLink     string     `yaml:"detail_link"`   // поле строки с UUID регистратора/ссылки
+	DetailEntity   string     `yaml:"detail_entity"` // имя сущности для перехода по ссылке
 	// DetailFields — поля детальной записи (аналог «Выбранных полей» 1С):
 	// колонки, которые в строке детализации показывают значения записи
 	// (номер, наименование, даты), а в строках групп и итогов пусты.
 	DetailFields []DetailField `yaml:"detail_fields,omitempty"`
+	// DetailRequiredField skips placeholder detail rows while retaining them in totals.
+	DetailRequiredField string `yaml:"detail_required_field,omitempty" json:"-"`
 	// Formats — формат подписи значения группировки или колонки кросс-таблицы,
 	// строкой Формат() 1С (как «Формат» поля схемы СКД): {Месяц: "ДФ='ММММ гг'"}
 	// → «Сентябрь 26». Меняет только подпись: группировка и сортировка — по
@@ -139,6 +162,18 @@ type Composition struct {
 	// RowTotals — общий итог строки справа в кросс-таблице; nil = выводится,
 	// false = нет (1С: ГоризонтальноеРасположениеОбщихИтогов = Нет).
 	RowTotals *bool `yaml:"row_totals,omitempty"`
+}
+
+// InternalField reports whether the runtime settings should offer the field.
+func (c *Composition) InternalField(field string) bool {
+	if c != nil {
+		for _, name := range c.InternalFields {
+			if strings.EqualFold(name, field) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // ShowRowTotals — выводить ли общий итог строки справа в кросс-таблице.
@@ -165,6 +200,7 @@ type Measure struct {
 	// NullWhenEmpty keeps SUM empty if there are no numeric inputs.
 	NullWhenEmpty bool                 `yaml:"null_when_empty,omitempty" json:",omitempty"`
 	Calculations  []MeasureCalculation `yaml:"calculations,omitempty" json:",omitempty"`
+	DistinctKey   string               `yaml:"-" json:"-"` // resolved by the composer from DistinctMeasureKeys
 }
 
 // Totals управляет выводом итогов в отчёте.

@@ -47,6 +47,7 @@ import (
 
 // formEventResponse — структура ответа JSON.
 type formEventResponse struct {
+	ActivePage            string                      `json:"activePage,omitempty"`
 	CallFormBusinessProof string                      `json:"callFormBusinessProof,omitempty"`
 	SavedPhoneLink        *savedPhoneLinkPayload      `json:"savedPhoneLink,omitempty"`
 	WorkbookDownloadURL   string                      `json:"workbookDownloadUrl,omitempty"`
@@ -1364,6 +1365,10 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 	instanceSchema := func() string { return entityFormCloseSchema(entity, form) }
 	instanceFn := s.managedFormInstanceBuiltin(r, form, existingFormID, instanceSchema)
 	vars["ИдЭкземпляраФормы"], vars["ManagedFormInstanceID"] = instanceFn, instanceFn
+	if closeInv == nil && eventName == string(metadata.FormEventOnAnswer) {
+		revealFn := s.managedFormDisclosureBuiltin(r, entity, form)
+		vars["РаскрытьПоляТекущейКарточки"], vars["DiscloseCurrentFormFields"] = revealFn, revealFn
+	}
 	openContextFn := s.formOpenContextBuiltin(r, entity, form, existingFormID, instanceSchema)
 	vars["КонтекстОткрытияФормы"], vars["FormOpeningContext"] = openContextFn, openContextFn
 	rebindInstance := func(savedID string) string {
@@ -1400,6 +1405,10 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 	resultFn := newResultFormBuiltin(&requestedResult, closeInv == nil)
 	vars["ОткрытьФормуРезультата"], vars["OpenResultForm"] = resultFn, resultFn
 	var navigation *navigationPayload
+	var activePage string
+	if closeInv == nil {
+		installFormPageCommand(form, vars, &activePage)
+	}
 	var savedPhoneLink *savedPhoneLinkPayload
 	phoneLink.install(s, r, dslCtx, vars, &savedPhoneLink, &navigation)
 	if !savedPhoneClick {
@@ -1753,6 +1762,9 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 				resp.Dirty = boolPtr(false) // explicit handoff consumed only transient scalar view state
 			}
 		}
+	}
+	if resp.OK && !resp.Cancel && resp.Navigation == nil && resp.Question == nil && resp.ResultForm == nil {
+		resp.ActivePage = activePage
 	}
 	filterDeferredResponse(deferredBaseline, &resp)
 	if closeInv == nil && resp.OK {
@@ -2489,6 +2501,7 @@ func (s *Server) serializeManagedFormEventValues(ctx context.Context, form *meta
 	values := normalizeFormAttrKeys(fields, form, entity)
 	// conceal: true — выдача требует действующего серверного разрешения.
 	revealed := s.concealEventValues(ctx, form, values)
+	s.restoreAuditedFormFields(ctx, form, entity, obj.ID, values, revealed)
 	// Псевдо-реквизит «Ссылка» — контекст обработчика, а не значение формы:
 	// в ответ он не едет, чтобы applyValues не искал под него элемент.
 	for _, k := range []string{"ссылка", "reference", "_version"} {
@@ -3296,6 +3309,10 @@ func (s *Server) handleProcessorFormEventMode(w http.ResponseWriter, r *http.Req
 		capabilityFn := s.resultCapabilityBuiltin(r, proc, txState, closeInv == nil && capabilityEvent)
 		vars["ВозможностьФормыРезультата"], vars["ResultFormCapability"] = capabilityFn, capabilityFn
 		var navigation *navigationPayload
+		var activePage string
+		if closeInv == nil {
+			installFormPageCommand(form, vars, &activePage)
+		}
 		if closeInv == nil {
 			navFn := newNavigationBuiltin(&navigation, s.reg, s.store, auth.UserFromContext(r.Context()))
 			vars["ОткрытьФорму"] = navFn
@@ -3436,6 +3453,9 @@ func (s *Server) handleProcessorFormEventMode(w http.ResponseWriter, r *http.Req
 		resp.CloseResultForm = closeResult && resp.OK
 		resp.ChoiceList = choiceItems
 		resp.Dirty = boolPtr(!formOpenEvent(elementName, eventName) && transientManagedFormDirty(obj, fieldsBefore, tablesBefore, audioViewFields))
+		if resp.OK && !resp.Cancel && resp.Navigation == nil && resp.Question == nil && resp.ResultForm == nil {
+			resp.ActivePage = activePage
+		}
 		filterDeferredResponse(deferredBaseline, &resp)
 		if closeInv == nil && resp.OK {
 			scope := tabularScope{Kind: "processor", Name: proc.Name, Form: form.Name}

@@ -28,6 +28,8 @@ type CompileOpts struct {
 	RowFilters           map[SourceRef]*storage.Predicate
 	SavedPhoneMatch      *SavedPhoneMatch
 	CompareRequestPhones bool
+	// CanReadReferenceLabel checks catalog read for an opt-in label.
+	CanReadReferenceLabel func(catalog string) bool
 	// Dialect selects the SQL flavour. nil = PgDialect (default).
 	Dialect storage.Dialect
 
@@ -127,6 +129,9 @@ type Result struct {
 type SourceOccurrence struct {
 	SourceRef
 	Qualifier string
+	// SelectScope is the compiler scope of an explicit FROM/JOIN source.
+	// Zero is the outer SELECT; implicit sources have no scope (-1).
+	SelectScope int
 	// Virtual distinguishes a generated SQL source from a physical table.
 	// OutputColumns preserves its actual projection, including derived names
 	// and duplicates. nil means the output schema could not be proved; callers
@@ -176,6 +181,10 @@ func Compile(src string, opts CompileOpts) (Result, error) {
 		return Result{}, err
 	}
 	if err := validateISODateTimeCalls(tokens); err != nil {
+		return Result{}, err
+	}
+	tokens, err = rewriteOptionalReferenceLabels(tokens, opts)
+	if err != nil {
 		return Result{}, err
 	}
 	tokens, opts = rewriteTablePartSources(tokens, opts)
@@ -1578,7 +1587,7 @@ type pendingRowFilter struct {
 // addSource фиксирует объект-источник запроса для последующей проверки прав.
 func (tr *translator) addSource(typeUpper, name string) {
 	kind := sourcePermKind(typeUpper)
-	tr.sourceRefs = append(tr.sourceRefs, SourceOccurrence{SourceRef: SourceRef{Kind: kind, Name: name}, Qualifier: sourceToTable(typeUpper, name)})
+	tr.sourceRefs = append(tr.sourceRefs, SourceOccurrence{SourceRef: SourceRef{Kind: kind, Name: name}, Qualifier: sourceToTable(typeUpper, name), SelectScope: -1})
 	for _, s := range tr.sources {
 		if s.Kind == kind && s.Name == name && s.TablePart == "" {
 			return // уже зафиксирован (напр. та же сущность и в FROM, и через ссылку)
@@ -1593,7 +1602,7 @@ func (tr *translator) addTablePartSource(typeUpper, name string, tps tablePartSo
 	kind := sourcePermKind(typeUpper)
 	ref := SourceRef{Kind: kind, Name: tps.owner.Name, TablePart: tps.tp.Name}
 	tr.sourceRefs = append(tr.sourceRefs, SourceOccurrence{
-		SourceRef: ref, Qualifier: sourceToTable(typeUpper, name),
+		SourceRef: ref, Qualifier: sourceToTable(typeUpper, name), SelectScope: -1,
 		Virtual: true, OutputColumns: tablePartSourceColumns(tps),
 	})
 	for _, s := range tr.sources {
@@ -3620,10 +3629,17 @@ func filterUsedRefDims(dims []refDimInfo, tokens []tok) []refDimInfo {
 		return nil
 	}
 	used := make(map[string]bool, len(tokens))
-	for _, t := range tokens {
-		if t.kind == tIdent {
-			used[lowerFast(t.val)] = true
+	for i, t := range tokens {
+		if t.kind != tIdent {
+			continue
 		}
+		if i > 0 && tokens[i-1].kind == tIdent {
+			keyword, _ := sqlKW(tokens[i-1].val)
+			if keyword == "AS" {
+				continue // a declaration is not a read of the field it names
+			}
+		}
+		used[lowerFast(t.val)] = true
 	}
 	var out []refDimInfo
 	for _, rd := range dims {
@@ -6452,7 +6468,11 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 					tr.onSourceAliases[scopeID] = sourceAlias
 				}
 			}
-			tr.sourceRefs[len(tr.sourceRefs)-1].Qualifier = sourceAlias
+			occurrence := &tr.sourceRefs[len(tr.sourceRefs)-1]
+			occurrence.Qualifier = sourceAlias
+			if scopeID, ok := tr.sourceCtx.scopeIDAt(sourcePos); ok {
+				occurrence.SelectScope = scopeID
+			}
 			if isTablePart {
 				sql, err := tr.tablePartSourceSQL(upper, tps, sourceAlias)
 				if err != nil {

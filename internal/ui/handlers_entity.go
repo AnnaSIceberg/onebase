@@ -69,7 +69,8 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	entity, hasFormOrder := entityForListQuery(r.Context(), entity)
-	chronological := entity.Kind == metadata.KindDocument && !s.legacyEntityUI(r)
+	legacy := s.legacyEntityUI(r)
+	chronological := entity.Kind == metadata.KindDocument && !legacy
 	pageSize := storage.DefaultListPageSize
 	if chronological {
 		pageSize = 50
@@ -104,6 +105,7 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 	}
 	treeView := entity.Hierarchical && view == "tree"
 	tilesView := view == "tiles"
+	params.ExcludeMarked = tilesView && !legacy
 	stream := !treeView && s.continuousLists(r)
 	feed := !stream && !treeView && s.resolveListMode(w, r, entity)
 	chronological = chronological && !feed && !treeView
@@ -169,6 +171,18 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// In a flat legacy table only configured list columns are used for the
+	// cell display, its filters and its row actions. Keep full records for
+	// tiles, hierarchical/activity lists and data-dependent row styling.
+	if legacy && !feed && !stream && !treeView && !tilesView && entity.Kind == metadata.KindDocument &&
+		!entity.Hierarchical && entity.Activity == nil {
+		form := pickManagedFormCtx(r.Context(), entity, "list")
+		if form == nil || form.ListRowStyle == nil {
+			if columns := resolveListColumns(entity); len(columns) > 0 && len(columns) < len(entity.Fields) {
+				params.OutputFields = columns
+			}
+		}
+	}
 	rows, err := s.store.List(r.Context(), entity.Name, entity, params)
 	if err != nil {
 		s.serverError(w, r, err)
@@ -1341,7 +1355,8 @@ func (s *Server) canInteractiveCreate(r *http.Request, ent *metadata.Entity) boo
 	if !s.can(r, kind, ent.Name, "write") {
 		return false
 	}
-	return !ent.NoInteractiveCreate || s.can(r, kind, ent.Name, "create")
+	return (!ent.NoInteractiveCreate || s.can(r, kind, ent.Name, "create")) &&
+		!auth.UserFromContext(r.Context()).UpdateOnly(kind, ent.Name)
 }
 
 // refuseInteractiveCreate отклоняет создание объекта из интерфейса, если у
@@ -1349,8 +1364,17 @@ func (s *Server) canInteractiveCreate(r *http.Request, ent *metadata.Entity) boo
 // кнопки скрыты, но адрес /new можно набрать руками или открыть старой
 // закладкой. Программное создание (DSL, REST) этот путь не проходит.
 func (s *Server) refuseInteractiveCreate(w http.ResponseWriter, r *http.Request, ent *metadata.Entity) bool {
-	if ent == nil || !ent.NoInteractiveCreate || s.can(r, string(ent.Kind), ent.Name, "create") {
+	if ent == nil {
 		return false
+	}
+	kind := string(ent.Kind)
+	updateOnly := auth.UserFromContext(r.Context()).UpdateOnly(kind, ent.Name)
+	if !updateOnly && (!ent.NoInteractiveCreate || s.can(r, kind, ent.Name, "create")) {
+		return false
+	}
+	if updateOnly {
+		s.renderForbidden(w, r)
+		return true
 	}
 	lang := s.resolveLang(r)
 	w.WriteHeader(http.StatusForbidden)

@@ -226,7 +226,7 @@ func (f *formObjectThis) CallMethod(method string, args []any) any {
 		}
 		return f.selfRef()
 	case "этоновый", "isnew":
-		return f.isNew && !f.saved
+		return !f.saved && (f.isNew || f.xdtoState != nil && !f.xdtoState.loaded)
 	}
 	return f.obj.CallMethod(method, args)
 }
@@ -570,6 +570,11 @@ func (t *formTpProxy) CallMethod(method string, args []any) any {
 	}
 	rows := t.IterateRows()
 	switch strings.ToLower(method) {
+	case "заданавобъекте", "ispresent":
+		// An omitted part is preserved on a partial write. A supplied empty
+		// part has a map key and requests replacement with zero rows.
+		_, present := t.obj.TablePartRows[t.tpName]
+		return present
 	case "добавить", "add":
 		if t.obj.TablePartRows == nil {
 			t.obj.TablePartRows = map[string][]map[string]any{}

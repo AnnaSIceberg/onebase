@@ -5,8 +5,8 @@ import (
 	"time"
 
 	"github.com/ivantit66/onebase/internal/access"
-
 	"github.com/ivantit66/onebase/internal/metadata"
+	"github.com/shopspring/decimal"
 )
 
 type tileViewRender struct {
@@ -20,6 +20,12 @@ func resolveTileView(entity *metadata.Entity) tileViewRender {
 	var out tileViewRender
 	if entity == nil {
 		return out
+	}
+	fields := listVisibleFields(entity.Fields)
+	if len(fields) != len(entity.Fields) {
+		visibleEntity := *entity
+		visibleEntity.Fields = fields
+		entity = &visibleEntity
 	}
 	cfg := entity.TileView
 	if cfg == nil {
@@ -98,9 +104,14 @@ func resolveDisplayTileView(entity *metadata.Entity, lang string) tileViewRender
 
 // tileValue receives the row after list field masking. Never render a mask,
 // including one which retains a prefix or tail.
-func tileValue(field metadata.Field, value any, labels map[string]map[string]string) string {
+func tileValue(field metadata.Field, value any, labels map[string]map[string]string, hideZero bool) string {
 	if value == nil || access.LooksMasked(value) {
 		return ""
+	}
+	if hideZero && field.Type == metadata.FieldTypeNumber {
+		if number, ok := value.(decimal.Decimal); ok && number.IsZero() {
+			return ""
+		}
 	}
 	if field.Type == metadata.FieldTypeDate {
 		if date, ok := value.(time.Time); ok && date.IsZero() {
@@ -124,6 +135,26 @@ func tileValue(field metadata.Field, value any, labels map[string]map[string]str
 // tile_view.fields, затем все поля. Так обычный конфигуратор и редактор
 // управляемой формы задают один и тот же состав и порядок колонок (#386).
 func resolveListColumns(entity *metadata.Entity) []metadata.Field {
+	return listVisibleFields(resolveConfiguredListColumns(entity))
+}
+
+func listVisibleFields(fields []metadata.Field) []metadata.Field {
+	for i, field := range fields {
+		if !field.ListHidden {
+			continue
+		}
+		visible := append([]metadata.Field(nil), fields[:i]...)
+		for _, remaining := range fields[i+1:] {
+			if !remaining.ListHidden {
+				visible = append(visible, remaining)
+			}
+		}
+		return visible
+	}
+	return fields
+}
+
+func resolveConfiguredListColumns(entity *metadata.Entity) []metadata.Field {
 	if entity == nil {
 		return nil
 	}

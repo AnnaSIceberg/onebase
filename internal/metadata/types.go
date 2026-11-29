@@ -117,6 +117,8 @@ type Field struct {
 	// там же, где значения перечислений, — чтобы гарантия не зависела от того,
 	// какой дверью пришли данные.
 	Required bool
+	// ListHidden excludes a technical field from standard list columns and filter controls.
+	ListHidden bool
 }
 
 // InlineCreateEnabled — итоговое значение «показывать ли «+»» для поля.
@@ -295,6 +297,10 @@ type IndexSpec struct {
 	Unique     bool
 	Normalizer string
 }
+
+// ExplicitMovementPeriodKey carries the optional typed date passed to
+// Movements.<accumulation register>.Add(date), outside register field names.
+const ExplicitMovementPeriodKey = "$movement_period"
 
 type Entity struct {
 	// AudioPlayer opts the object form into the audio-only attachment renderer.

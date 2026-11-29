@@ -642,6 +642,9 @@ func (s *Server) queryCompileOptionsWithAccess(ctx context.Context, text string,
 		RowFilters:      rowFilters,
 		Dialect:         s.store.Dialect(),
 		SavedPhoneMatch: match,
+		CanReadReferenceLabel: func(catalog string) bool {
+			return s.canCtx(ctx, "catalog", catalog, "read")
+		},
 	}, nil
 }
 
@@ -689,10 +692,27 @@ func (s *Server) compileDSLQueryWithRowAccess(ctx context.Context, text string, 
 			}
 		}
 	}
-	if denied := s.deniedQuerySource(ctx, sources); denied != "" {
+	if denied := deniedDSLQuerySource(ctx, sources); denied != "" {
 		return query.Result{}, &querySourceAccessDenied{source: denied}
 	}
 	return res, nil
+}
+
+func deniedDSLQuerySource(ctx context.Context, sources []query.SourceRef) string {
+	user := auth.UserFromContext(ctx)
+	reads, _ := ctx.Value(reportDSLQueryReadsKey{}).(map[string]bool)
+	if len(reads) == 0 {
+		return access.DeniedReadSource(user, sources)
+	}
+	for _, src := range sources {
+		if src.TablePart == "" && reads[strings.ToLower(src.Kind+":"+src.Name)] {
+			continue
+		}
+		if denied := access.DeniedReadSource(user, []query.SourceRef{src}); denied != "" {
+			return denied
+		}
+	}
+	return ""
 }
 
 func (s *Server) deniedQuerySource(ctx context.Context, sources []query.SourceRef) string {
