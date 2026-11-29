@@ -752,7 +752,12 @@ body.ob-side-dragging iframe{pointer-events:none}
         if(!!current!==!!next)throw new Error('shell navigation differs');
         return {current:current,next:next};
       });
-      if(bar)bar.replaceWith(document.importNode(nextBar,true));
+      if(bar){
+        var scrollLeft=bar.hasAttribute('data-ob-section-scroll')?bar.scrollLeft:0;
+        var replacement=document.importNode(nextBar,true);
+        bar.replaceWith(replacement);
+        if(scrollLeft&&replacement.hasAttribute('data-ob-section-scroll'))replacement.scrollLeft=scrollLeft;
+      }
       if(nav)nav.replaceWith(document.importNode(nextNav,true));
       while(home.firstChild)home.removeChild(home.firstChild);
       Array.prototype.forEach.call(nextHome.childNodes,function(n){ home.appendChild(document.importNode(n,true)); });

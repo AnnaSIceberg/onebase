@@ -135,8 +135,12 @@ class Element {
     this.attributes.set(String(name), String(value));
   }
 
+  hasAttribute(name) {
+    return this.attributes.has(String(name));
+  }
+
   getAttribute(name) {
-    return this.attributes.has(String(name)) ? this.attributes.get(String(name)) : null;
+    return this.hasAttribute(name) ? this.attributes.get(String(name)) : null;
   }
 
   scrollIntoView() {}
@@ -1155,6 +1159,20 @@ test('раздел меняется без перезагрузки: незап�
   app.popstate('/ui/app?home=1&w.Ордера.Филиал=1');
   await app.settle();
   assert.equal(app.fetched.length, 2);
+});
+
+test('смена раздела сохраняет прокрутку новой полосы разделов', async () => {
+  const app = sectionShell();
+  app.bar().setAttribute('data-ob-section-scroll', '');
+  app.bar().scrollLeft = 450;
+  app.next.bar.setAttribute('data-ob-section-scroll', '');
+  app.next.bar.scrollLeft = 0;
+
+  app.clickSection('/ui/?subsystem=Склад');
+  await app.settle();
+
+  assert.equal(app.bar(), app.next.bar);
+  assert.equal(app.bar().scrollLeft, 450);
 });
 
 test('раздел не загрузился — прежний переход', async () => {

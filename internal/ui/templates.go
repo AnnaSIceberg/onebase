@@ -2339,6 +2339,11 @@ details[open] > summary::before{content:"▼ "}
 .tp-table .tp-footer td{font-weight:600;border-top:2px solid #e2e8f0;background:#f8fafc;font-variant-numeric:tabular-nums}
 .subsys-bar{display:flex;align-self:stretch;flex:1 1 auto;min-width:0;padding:0 0 0 16px;gap:2px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;white-space:nowrap}
 .subsys-bar::-webkit-scrollbar{display:none}
+.subsys-bar[data-ob-section-scroll]{scrollbar-width:auto}
+.subsys-bar[data-ob-section-scroll]::-webkit-scrollbar{display:block;height:8px}
+.subsys-bar[data-ob-section-scroll]::-webkit-scrollbar-track{background:#334155}
+.subsys-bar[data-ob-section-scroll]::-webkit-scrollbar-thumb{background:#94a3b8;border:1px solid #334155;border-radius:4px}
+.subsys-bar[data-ob-section-scroll]:focus-visible,.subsys-bar[data-ob-section-scroll] a:focus-visible{outline:2px solid #7dd3fc;outline-offset:-2px}
 .topbar:has(.subsys-bar) .topbar-title{flex:0 0 auto}
 .subsys-bar a{display:inline-flex;align-items:center;flex-shrink:0;padding:0 16px;color:#94a3b8;text-decoration:none;font-size:13px;font-weight:500;border-bottom:3px solid transparent;border-top:3px solid transparent;transition:color .15s}
 .subsys-bar a:hover{color:#e2e8f0;background:rgba(255,255,255,.04)}
@@ -2483,7 +2488,7 @@ const tplNav = `
        названия, а не отдельной строкой под ней: строка съедала ~34px высоты
        рабочей области. Не помещаются — прокручиваются внутри полосы. */}}
   {{if .Subsystems}}
-  <nav class="subsys-bar">
+  <nav class="subsys-bar"{{if not .LegacyEntityUI}} data-ob-section-scroll tabindex="0" aria-label="{{t $.Lang "Разделы"}}"{{end}}>
     {{$home := t $.Lang "Главная"}}
     {{/* #304: home_page.hidden прячет ведущую «Главную» — навигация только по разделам. */}}
     {{if not .HideHome}}<a href="/ui/" class="{{if not .CurrentSubsystem}}active{{end}}">{{$home}}</a>{{end}}
