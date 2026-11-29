@@ -358,6 +358,7 @@ func TestTabularDrilldownHTTPMatrix(t *testing.T) {
 func TestTabularResultProcedureForReportVariant(t *testing.T) {
 	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
 		server, user, report := tabularFixture(t, db)
+		originalResultProc := report.ResultProc
 		report.Query = "ВЫБРАТЬ 5 КАК Ordinary"
 		native, composed := "Build", ""
 		report.Variants = []reportpkg.ReportVariant{
@@ -421,7 +422,7 @@ func TestTabularResultProcedureForReportVariant(t *testing.T) {
 			time.Sleep(10 * time.Millisecond)
 		}
 		checkWorkbook(location+"/download", nativeCell)
-		if report.ResultProc != "" {
+		if report.ResultProc != originalResultProc {
 			t.Fatal("variant modified the shared report")
 		}
 	})
