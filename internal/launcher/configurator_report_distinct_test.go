@@ -29,6 +29,7 @@ query: SELECT 'region' AS Region, 1 AS Requests, 'request' AS CalcKey UNION ALL 
 composition:
   groupings: [Region]
   distinct_measure_keys: {Requests: CalcKey}
+  grouping_keys: {Region: CalcKey}
   internal_fields: [CalcKey]
   measures: [{field: Requests, agg: sum}]
   totals: {grand: true, subtotals: true}
@@ -91,6 +92,7 @@ composition:
 			form.Set("title", "Edited")
 			form.Set("comp.distinct_measure_keys", "Requests: Region")
 			form.Set("comp.internal_fields", "Region")
+			form.Set("comp.grouping_keys", "Region: Requests")
 			req := httptest.NewRequest(http.MethodPost, "/bases/test/configurator/report", strings.NewReader(form.Encode()))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			req.Header.Set("X-Onebase-Ajax", "1")
@@ -109,7 +111,8 @@ composition:
 			}
 			if rep.Title != "Edited" || rep.Composition == nil ||
 				!reflect.DeepEqual(rep.Composition.DistinctMeasureKeys, map[string]string{"Requests": "CalcKey"}) ||
-				!reflect.DeepEqual(rep.Composition.InternalFields, []string{"CalcKey"}) {
+				!reflect.DeepEqual(rep.Composition.InternalFields, []string{"CalcKey"}) ||
+				!reflect.DeepEqual(rep.Composition.GroupingKeys, map[string]string{"Region": "CalcKey"}) {
 				t.Fatalf("saved report lost trusted composition: %s", data)
 			}
 			checkDistinctReportOutputs(t, ctx, rep)

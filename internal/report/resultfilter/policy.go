@@ -7,14 +7,17 @@ import (
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/query"
+	"github.com/ivantit66/onebase/internal/report"
 )
 
-// ReportAllowed combines the mandatory report gate with ordinary object and
-// field permissions. A reference UUID never overrides pii on its owner field.
-func ReportAllowed(user *auth.User) Allowed {
+// ReportAllowed combines the mandatory report gate with ordinary field
+// permissions. A fixed report may also authorize an exact source for this query.
+func ReportAllowed(user *auth.User, fixed *report.Report) Allowed {
 	return func(src query.SourceRef, meta *metadata.Entity, field string, isUUID bool) bool {
 		if user != nil && !user.Has(src.Kind, src.Name, "read") {
-			return false
+			if fixed == nil || fixed.DeniedFixedQuerySource(user, []query.SourceRef{src}) != "" {
+				return false
+			}
 		}
 		if !access.ReportOutputFilterAllowed(meta, field) {
 			return false

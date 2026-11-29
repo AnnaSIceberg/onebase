@@ -571,3 +571,40 @@ func TestComposeDetailRequiredFieldRetainsGroupAndTotals(t *testing.T) {
 	decEq(t, result.Groups[1].Subtotals["Count"], "5")
 	decEq(t, result.Grand["Count"], "6")
 }
+
+func TestProjectedGroupKeysSeparateEqualCaptions(t *testing.T) {
+	rows := []Row{
+		{"Brigade": "Одно имя", "brigadeID": "b1", "Master": "Одно имя", "MasterID": "m1", "Count": 2},
+		{"Brigade": "Одно имя", "BrigadeID": "b1", "Master": "Одно имя", "MasterID": "m2", "Count": 3},
+		{"Brigade": "Одно имя", "BrigadeID": "b2", "Master": "Одно имя", "MasterID": "m3", "Count": 5},
+	}
+	spec := report.Composition{
+		Groupings:      []string{"Brigade", "Master"},
+		GroupingKeys:   map[string]string{"Brigade": "BrigadeID", "Master": "MasterID"},
+		InternalFields: []string{"BrigadeID", "MasterID"},
+		Measures:       []report.Measure{{Field: "Count", Agg: "sum"}},
+		Totals:         report.Totals{Grand: true, Subtotals: true},
+		Detail:         true,
+	}
+	result, err := Compose(rows, spec, noEval{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Groups) != 2 || len(result.Groups[0].Children) != 2 || len(result.Groups[1].Children) != 1 {
+		t.Fatal("equal names must have separate groups at both levels")
+	}
+	for _, group := range result.Groups {
+		if group.Key != "Одно имя" || group.ReferenceID != "" {
+			t.Fatalf("group has unexpected caption or exposes identity: %+v", group)
+		}
+		for _, master := range group.Children {
+			for field := range master.Details[0].Values {
+				if spec.IsGroupingKeyColumn(field) {
+					t.Fatalf("identity %q leaked to detail output", field)
+				}
+			}
+		}
+	}
+	decEq(t, result.Groups[0].Subtotals["Count"], "5")
+	decEq(t, result.Groups[1].Subtotals["Count"], "5")
+}

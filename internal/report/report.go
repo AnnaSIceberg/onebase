@@ -67,10 +67,13 @@ type Report struct {
 	ResultProc  string            `yaml:"result_proc,omitempty"`
 	// SourceRead permits a built-in result procedure to query its listed sources
 	// for the named roles. It grants no direct object permission.
-	SourceRead  map[string][]string `yaml:"source_read,omitempty"`
-	Composition *Composition        `yaml:"composition"`          // nil = плоская таблица (старое поведение)
-	Variants    []ReportVariant     `yaml:"variants"`             // именованные компоновки и источники данных
-	Drilldowns  []Drilldown         `yaml:"drilldowns,omitempty"` // trusted root metadata, shared by variants
+	SourceRead map[string][]string `yaml:"source_read,omitempty"`
+	// FixedQuerySourceRead grants access to explicitly named sources of the
+	// built-in report query, including separately named table parts.
+	FixedQuerySourceRead map[string][]string `yaml:"fixed_query_source_read,omitempty"`
+	Composition          *Composition        `yaml:"composition"`          // nil = плоская таблица (старое поведение)
+	Variants             []ReportVariant     `yaml:"variants"`             // именованные компоновки и источники данных
+	Drilldowns           []Drilldown         `yaml:"drilldowns,omitempty"` // trusted root metadata, shared by variants
 
 	// ComparePhoneField opts a project report's result procedure into request-local comparison.
 	ComparePhoneField string `yaml:"compare_phone_field,omitempty"`
@@ -127,6 +130,8 @@ func (r *Report) WithVariantRenderer(name string) *Report {
 // Composition описывает настройки компоновки данных отчёта.
 type Composition struct {
 	Groupings []string `yaml:"groupings"`
+	// GroupingKeys contains internal projections used solely as row group identities.
+	GroupingKeys map[string]string `yaml:"grouping_keys,omitempty" json:"-"`
 	// ReferenceGroupings groups these projected references by UUID and displays their authorized labels.
 	ReferenceGroupings []string  `yaml:"reference_groupings,omitempty" json:",omitempty"`
 	Columns            []string  `yaml:"columns"` // непусто = режим кросс-таблицы: измерения в колонки
@@ -169,6 +174,18 @@ func (c *Composition) InternalField(field string) bool {
 	if c != nil {
 		for _, name := range c.InternalFields {
 			if strings.EqualFold(name, field) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// IsGroupingKeyColumn marks a projection that only identifies a displayed group.
+func (c *Composition) IsGroupingKeyColumn(column string) bool {
+	if c != nil {
+		for _, name := range c.GroupingKeys {
+			if strings.EqualFold(name, column) {
 				return true
 			}
 		}

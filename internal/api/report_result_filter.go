@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/ivantit66/onebase/internal/access"
 	"github.com/ivantit66/onebase/internal/auth"
@@ -26,8 +27,12 @@ func (h *handler) loadReportResultSettingsV2(r *http.Request, rep *reportpkg.Rep
 	return loaded.Settings, nil
 }
 
-func (h *handler) reportResultFilterPlanV2(r *http.Request, res query.Result, settings *reportpkg.UserReportSettings) (*resultfilter.Plan, error) {
-	fields := resultfilter.Schema(res, h.sourceMeta, resultfilter.ReportAllowed(auth.UserFromContext(r.Context())))
+func (h *handler) reportResultFilterPlanV2(r *http.Request, res query.Result, settings *reportpkg.UserReportSettings, rep *reportpkg.Report, variant string) (*resultfilter.Plan, error) {
+	fields := resultfilter.Schema(res, h.sourceMeta, resultfilter.ReportAllowed(auth.UserFromContext(r.Context()), rep.WithVariantRenderer(variant)))
+	composition := rep.ActiveComposition(variant)
+	fields = slices.DeleteFunc(fields, func(field resultfilter.Field) bool {
+		return composition.InternalField(field.Name)
+	})
 	var filters []reportpkg.Filter
 	if settings != nil {
 		filters = settings.Filters
@@ -77,23 +82,38 @@ func (h *handler) runReportResultFilteredV2(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusForbidden, "masked field: "+err.Error(), "", 0)
 		return
 	}
+	composition := rep.ActiveComposition(variant)
 	if composed {
 		if result.Truncated {
 			writeError(w, http.StatusRequestEntityTooLarge, "filtered composition exceeds REST row budget", "", 0)
 			return
 		}
-		comp := rep.ActiveComposition(variant)
-		if comp == nil {
+		if composition == nil {
 			writeError(w, http.StatusBadRequest, "report has no composition", "", 0)
 			return
 		}
-		kind, data, err := h.composeReportV2(result.Rows, comp)
+		kind, data, err := h.composeReportV2(result.Rows, composition)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "report composition error: "+err.Error(), "", 0)
 			return
 		}
-		writeJSONV2(w, http.StatusOK, restV2Envelope{Data: data, Meta: &restV2Meta{Total: result.Total, Page: 1, Limit: result.Total, TotalPages: totalPages(result.Total, result.Total), Columns: result.Columns, Composed: true, Variant: variant, Kind: kind}})
+		writeJSONV2(w, http.StatusOK, restV2Envelope{Data: data, Meta: &restV2Meta{Total: result.Total, Page: 1, Limit: result.Total, TotalPages: totalPages(result.Total, result.Total), Columns: reportPublicColumns(composition, result.Columns, nil), Composed: true, Variant: variant, Kind: kind}})
 		return
 	}
-	writeJSONV2(w, http.StatusOK, restV2Envelope{Data: result.Rows, Meta: &restV2Meta{Total: result.Total, Page: page, Limit: limit, TotalPages: totalPages(result.Total, limit), Columns: result.Columns, Truncated: result.Truncated}})
+	columns := reportPublicColumns(composition, result.Columns, result.Rows)
+	writeJSONV2(w, http.StatusOK, restV2Envelope{Data: result.Rows, Meta: &restV2Meta{Total: result.Total, Page: page, Limit: limit, TotalPages: totalPages(result.Total, limit), Columns: columns, Truncated: result.Truncated}})
+}
+
+func reportPublicColumns(comp *reportpkg.Composition, columns []string, rows []map[string]any) []string {
+	if comp == nil || len(comp.GroupingKeys) == 0 {
+		return columns
+	}
+	for _, row := range rows {
+		for key := range row {
+			if comp.IsGroupingKeyColumn(key) {
+				delete(row, key)
+			}
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(columns), comp.IsGroupingKeyColumn)
 }

@@ -26,7 +26,7 @@ func (s *Server) withReportSourceFilters(ctx context.Context, compiled query.Res
 	if settings == nil || len(settings.Filters) == 0 {
 		return ctx
 	}
-	state := &reportSourceFilterState{fields: s.reportResultFilterFields(ctx, compiled), filters: append([]reportpkg.Filter(nil), settings.Filters...)}
+	state := &reportSourceFilterState{fields: s.reportResultFilterFields(ctx, compiled, nil), filters: append([]reportpkg.Filter(nil), settings.Filters...)}
 	return context.WithValue(ctx, reportSourceFilterKey{}, state)
 }
 
@@ -43,7 +43,7 @@ func (s *Server) reportFilteredVars(ctx context.Context, tx *interpreter.TxState
 		if mask.Denied != "" {
 			return nil, fmt.Errorf("дополнительный запрос использует защищённое поле: %s", mask.Denied)
 		}
-		fields := s.reportResultFilterFields(ctx, res)
+		fields := s.reportResultFilterFields(ctx, res, nil)
 		filters, err := resultfilter.Rebind(state.fields, fields, state.filters)
 		if err != nil {
 			return nil, err
