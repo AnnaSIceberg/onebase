@@ -19,19 +19,20 @@ func (ra RowAccess) IsZero() bool {
 type RowPolicies map[string]RowPolicy
 
 type RowPolicy struct {
-	ReferenceAncestors bool               `yaml:"reference_ancestors,omitempty" json:"reference_ancestors,omitempty"`
-	ReferenceWhere     *RowPolicy         `yaml:"reference_where,omitempty" json:"reference_where,omitempty"`
-	TablePart          *RowTablePart      `yaml:"table_part_exists,omitempty" json:"table_part_exists,omitempty"`
-	LinkedDocument     *RowLinkedDocument `yaml:"linked_document,omitempty" json:"linked_document,omitempty"`
-	All                []RowPolicy        `yaml:"all,omitempty" json:"all,omitempty"`
-	Any                []RowPolicy        `yaml:"any,omitempty" json:"any,omitempty"`
-	Not                *RowPolicy         `yaml:"not,omitempty" json:"not,omitempty"`
-	Field              string             `yaml:"field,omitempty" json:"field,omitempty"`
-	TextReference      string             `yaml:"text_reference,omitempty" json:"text_reference,omitempty"`
-	Op                 string             `yaml:"op,omitempty" json:"op,omitempty"`
-	Value              RowValue           `yaml:"value,omitempty" json:"value,omitempty"`
-	SoleRoleRead       *RowPolicy         `yaml:"sole_role_read,omitempty" json:"sole_role_read,omitempty"`
-	SameAs             string             `yaml:"same_as,omitempty" json:"same_as,omitempty"`
+	ReferenceAncestors bool                   `yaml:"reference_ancestors,omitempty" json:"reference_ancestors,omitempty"`
+	ReferenceWhere     *RowPolicy             `yaml:"reference_where,omitempty" json:"reference_where,omitempty"`
+	TablePart          *RowTablePart          `yaml:"table_part_exists,omitempty" json:"table_part_exists,omitempty"`
+	LinkedDocument     *RowLinkedDocument     `yaml:"linked_document,omitempty" json:"linked_document,omitempty"`
+	All                []RowPolicy            `yaml:"all,omitempty" json:"all,omitempty"`
+	Any                []RowPolicy            `yaml:"any,omitempty" json:"any,omitempty"`
+	Not                *RowPolicy             `yaml:"not,omitempty" json:"not,omitempty"`
+	Field              string                 `yaml:"field,omitempty" json:"field,omitempty"`
+	TextReference      string                 `yaml:"text_reference,omitempty" json:"text_reference,omitempty"`
+	Op                 string                 `yaml:"op,omitempty" json:"op,omitempty"`
+	Value              RowValue               `yaml:"value,omitempty" json:"value,omitempty"`
+	SoleRoleRead       *RowPolicy             `yaml:"sole_role_read,omitempty" json:"sole_role_read,omitempty"`
+	SameAs             string                 `yaml:"same_as,omitempty" json:"same_as,omitempty"`
+	LinkedInfoRegister *RowLinkedInfoRegister `yaml:"linked_inforeg,omitempty" json:"linked_inforeg,omitempty"`
 }
 
 // RowLinkedDocument requires a visible, live document to reference the same
@@ -45,6 +46,12 @@ type RowLinkedDocument struct {
 type RowTablePart struct {
 	Name  string     `yaml:"name" json:"name"`
 	Where *RowPolicy `yaml:"where" json:"where"`
+}
+
+// RowLinkedInfoRegister binds a string UUID to a typed reference in a readable register.
+type RowLinkedInfoRegister struct {
+	Name  string `yaml:"name" json:"name"`
+	Field string `yaml:"field" json:"field"`
 }
 
 type RowValue struct {

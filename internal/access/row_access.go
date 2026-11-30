@@ -75,7 +75,7 @@ func decideRoleAccess(ctx context.Context, u *auth.User, kind, entity, op string
 			predicates = append(predicates, storage.Predicate{Deny: true})
 			continue
 		}
-		pred, err := compilePolicy(prepared, u, meta, lookup, linkedDocumentCompiler(ctx, u, dc, meta, op, false))
+		pred, err := compilePolicy(prepared, u, meta, lookup, rowLinkCompiler(ctx, u, dc, meta, op, false))
 		if err != nil {
 			return Decision{}, err
 		}
@@ -148,7 +148,7 @@ func ValidatePolicyWithLookup(p auth.RowPolicy, meta *metadata.Entity, lookup En
 	if err != nil {
 		return err
 	}
-	pred, err := compilePolicy(prepared, lintUser(), meta, lookup, linkedDocumentCompiler(context.Background(), lintUser(), DecisionContext{Lookup: lookup}, meta, "read", true))
+	pred, err := compilePolicy(prepared, lintUser(), meta, lookup, rowLinkCompiler(context.Background(), lintUser(), DecisionContext{Lookup: lookup}, meta, "read", true))
 	if err != nil {
 		return err
 	}
@@ -169,7 +169,7 @@ func lintUser() *auth.User {
 	}
 }
 
-func compilePolicy(p auth.RowPolicy, u *auth.User, meta *metadata.Entity, lookup EntityLookup, relate compileLinkedDocument) (storage.Predicate, error) {
+func compilePolicy(p auth.RowPolicy, u *auth.User, meta *metadata.Entity, lookup EntityLookup, relate compileRowLink) (storage.Predicate, error) {
 	if p.ReferenceAncestors && p.ReferenceWhere == nil {
 		return storage.Predicate{}, fmt.Errorf("reference_ancestors requires reference_where")
 	}
@@ -185,10 +185,10 @@ func compilePolicy(p auth.RowPolicy, u *auth.User, meta *metadata.Entity, lookup
 		reference.RefPredicate = &inner
 		return reference, nil
 	}
-	if p.TextReference != "" && (p.LinkedDocument != nil || p.TablePart != nil || len(p.All) > 0 || len(p.Any) > 0 || p.Not != nil || !strings.Contains(p.Field, ".")) {
+	if p.TextReference != "" && (p.LinkedDocument != nil || p.LinkedInfoRegister != nil || p.TablePart != nil || len(p.All) > 0 || len(p.Any) > 0 || p.Not != nil || !strings.Contains(p.Field, ".")) {
 		return storage.Predicate{}, fmt.Errorf("text_reference requires a field path on one predicate")
 	}
-	if p.LinkedDocument != nil || p.TablePart != nil {
+	if p.LinkedDocument != nil || p.LinkedInfoRegister != nil || p.TablePart != nil {
 		return relate(p, meta)
 	}
 	if len(p.All) > 0 {
@@ -274,7 +274,7 @@ func validatePolicyNumberValues(field *metadata.Field, op string, value any, val
 	}
 }
 
-func compileReferencePolicy(p auth.RowPolicy, u *auth.User, meta *metadata.Entity, lookup EntityLookup, fieldPath string, relate compileLinkedDocument) (storage.Predicate, error) {
+func compileReferencePolicy(p auth.RowPolicy, u *auth.User, meta *metadata.Entity, lookup EntityLookup, fieldPath string, relate compileRowLink) (storage.Predicate, error) {
 	refFieldName, rest, _ := strings.Cut(fieldPath, ".")
 	refFieldName, rest = strings.TrimSpace(refFieldName), strings.TrimSpace(rest)
 	if refFieldName == "" || rest == "" {
@@ -298,7 +298,7 @@ func compileReferencePolicy(p auth.RowPolicy, u *auth.User, meta *metadata.Entit
 func referenceWhereTarget(p auth.RowPolicy, meta *metadata.Entity, lookup EntityLookup) (storage.Predicate, error) {
 	field := strings.TrimSpace(p.Field)
 	if p.ReferenceWhere == nil || meta == nil || field == "" || strings.Contains(field, ".") ||
-		p.TablePart != nil || p.LinkedDocument != nil || p.Not != nil || len(p.All) != 0 || len(p.Any) != 0 ||
+		p.TablePart != nil || p.LinkedDocument != nil || p.LinkedInfoRegister != nil || p.Not != nil || len(p.All) != 0 || len(p.Any) != 0 ||
 		p.Op != "" || p.SameAs != "" || p.SoleRoleRead != nil || p.Value.User != "" || p.Value.UserAttr != "" ||
 		p.Value.UserCard != nil || p.Value.LiteralSet || p.Value.Literal != nil || p.Value.List != nil {
 		return storage.Predicate{}, fmt.Errorf("reference_where requires one reference field and a nested policy")

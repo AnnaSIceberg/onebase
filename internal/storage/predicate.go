@@ -16,22 +16,23 @@ import (
 // It is intentionally not SQL text: callers provide field/op/value and storage
 // renders placeholders for the active dialect.
 type Predicate struct {
-	Deny            bool
-	Any             []Predicate
-	All             []Predicate
-	Not             *Predicate
-	Field           string
-	Op              string
-	Value           any
-	Values          []any
-	NumberField     *metadata.Field `json:"-" yaml:"-"`
-	RefEntity       *metadata.Entity
-	RefPredicate    *Predicate
-	TextReference   bool
-	TextDocumentKey bool
-	RefAncestors    bool
-	TablePartExists *TablePartExists `json:"-" yaml:"-"`
-	LinkedDocument  *LinkedDocument  `json:"-" yaml:"-"`
+	Deny               bool
+	Any                []Predicate
+	All                []Predicate
+	Not                *Predicate
+	Field              string
+	Op                 string
+	Value              any
+	Values             []any
+	NumberField        *metadata.Field `json:"-" yaml:"-"`
+	RefEntity          *metadata.Entity
+	RefPredicate       *Predicate
+	TextReference      bool
+	TextDocumentKey    bool
+	RefAncestors       bool
+	TablePartExists    *TablePartExists    `json:"-" yaml:"-"`
+	LinkedDocument     *LinkedDocument     `json:"-" yaml:"-"`
+	LinkedInfoRegister *LinkedInfoRegister `json:"-" yaml:"-"`
 }
 
 // PredicateSQL compiles p to a SQL WHERE fragment and arguments. nextArg is
@@ -81,6 +82,13 @@ func predicateSQL(d Dialect, entity *metadata.Entity, p Predicate, nextArg int, 
 			return "", nil, nextArg, fmt.Errorf("linked_document requires a reference field %q", p.Field)
 		}
 		return p.LinkedDocument.predicateSQL(d, qualifyPredicateColumn(qualifier, col), nil, nextArg)
+	}
+	if p.LinkedInfoRegister != nil {
+		col, field, ok := predicateColumn(entity, p.Field)
+		if !ok || field == nil || field.Type != metadata.FieldTypeString || field.RefEntity != "" {
+			return "", nil, nextArg, fmt.Errorf("linked_inforeg requires a string field %q", p.Field)
+		}
+		return p.LinkedInfoRegister.predicateSQL(d, qualifyPredicateColumn(qualifier, col), nil, nextArg)
 	}
 	if p.RefPredicate != nil {
 		return referencePredicateSQL(d, entity, p, nextArg, qualifier)
@@ -630,6 +638,26 @@ func matchPredicateTruth(row map[string]any, p Predicate, resolver PredicateRefR
 			return predicateUnknown
 		}
 		matches, err := p.LinkedDocument.Match(id)
+		if err != nil {
+			return predicateUnknown
+		}
+		return predicateTruthFromBool(matches)
+	}
+	if p.LinkedInfoRegister != nil {
+		value, _ := rowValue(row, p.Field)
+		key, ok := value.(string)
+		if !ok {
+			return predicateFalse
+		}
+		key = strings.ToLower(strings.Trim(key, " "))
+		id, err := uuid.Parse(key)
+		if err != nil || key != id.String() {
+			return predicateFalse
+		}
+		if p.LinkedInfoRegister.Match == nil {
+			return predicateUnknown
+		}
+		matches, err := p.LinkedInfoRegister.Match(id)
 		if err != nil {
 			return predicateUnknown
 		}

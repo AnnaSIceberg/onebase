@@ -24,10 +24,11 @@ func (e rowSourceError) Error() string { return "row access source is temporaril
 func (e rowSourceError) Unwrap() error { return e.cause }
 
 type DecisionContext struct {
-	Lookup          EntityLookup
-	Resolver        UserCardResolver
-	LinkedDocuments linkedDocumentResolver
-	TableParts      tablePartResolver
+	Lookup              EntityLookup
+	Resolver            UserCardResolver
+	LinkedDocuments     linkedDocumentResolver
+	TableParts          tablePartResolver
+	LinkedInfoRegisters linkedInfoRegisterResolver
 }
 
 // RuntimeContext also supports storage ports without the optional reader;
@@ -36,7 +37,8 @@ func RuntimeContext(lookup EntityLookup, store any) DecisionContext {
 	resolver, _ := store.(UserCardResolver)
 	links, _ := store.(linkedDocumentResolver)
 	tableParts, _ := store.(tablePartResolver)
-	return DecisionContext{Lookup: lookup, Resolver: resolver, LinkedDocuments: links, TableParts: tableParts}
+	registerLinks, _ := store.(linkedInfoRegisterResolver)
+	return DecisionContext{Lookup: lookup, Resolver: resolver, LinkedDocuments: links, TableParts: tableParts, LinkedInfoRegisters: registerLinks}
 }
 
 func userCardDescriptor(src *auth.UserCardSource, target *metadata.Entity, field string, lookup EntityLookup, op, textReference string) (storage.UserCardDescriptor, error) {
