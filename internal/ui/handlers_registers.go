@@ -584,17 +584,18 @@ func (s *Server) infoRegSubmit(w http.ResponseWriter, r *http.Request) {
 	// существующей и по новой записи, upsert и регистрация в планах обмена в
 	// одной транзакции. DSL идёт туда же — копия разошлась бы именно в
 	// проверке, которую легче всего забыть.
-	denied := false
+	policyEntity := storage.InfoRegisterPredicateEntity(ir)
 	allow := func(ctx context.Context, row map[string]any) error {
-		if !s.rowAllowedFor(w, r, "inforeg", ir.Name, "write", storage.InfoRegisterPredicateEntity(ir), row) {
-			denied = true
+		if !s.rowAllowedContext(ctx, policyEntity, "write", row) {
 			return errRowPolicyDenied
 		}
 		return nil
 	}
 	if err := s.infoRegWrite(r.Context(), ir, dims, resources, periodPtr, allow); err != nil {
-		if denied {
-			return // rowAllowedFor уже отправил ответ
+		if errors.Is(err, errRowPolicyDenied) {
+			// The forbidden page can load navigation from the database.
+			s.renderForbidden(w, r)
+			return
 		}
 		s.render(w, r, "page-inforeg-form", map[string]any{
 			"InfoReg": ir,
