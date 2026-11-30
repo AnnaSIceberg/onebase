@@ -15,12 +15,15 @@ type linkedDocumentResolver interface {
 	HasLinkedDocument(context.Context, *storage.LinkedDocument, uuid.UUID) (bool, error)
 }
 
-type compileLinkedDocument func(auth.RowPolicy, *metadata.Entity) (storage.Predicate, error)
+type compileRowLink func(auth.RowPolicy, *metadata.Entity) (storage.Predicate, error)
 
 type linkedDocumentScopeKey struct{}
 
-func linkedDocumentCompiler(ctx context.Context, user *auth.User, dc DecisionContext, op string, lint bool) compileLinkedDocument {
+func rowLinkCompiler(ctx context.Context, user *auth.User, dc DecisionContext, op string, lint bool) compileRowLink {
 	return func(p auth.RowPolicy, source *metadata.Entity) (storage.Predicate, error) {
+		if p.LinkedInfoRegister != nil {
+			return compileInfoRegisterLink(ctx, user, dc, op, lint, p, source)
+		}
 		deny := storage.Predicate{Deny: true}
 		src := p.LinkedDocument
 		if op != "read" || dc.Lookup == nil || len(p.All) != 0 || len(p.Any) != 0 || p.Not != nil ||

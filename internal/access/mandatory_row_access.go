@@ -67,7 +67,7 @@ func applyMandatoryRowAccess(ctx context.Context, u *auth.User, kind, entity, op
 	}
 	predicate := storage.Predicate{Deny: true}
 	if !missing {
-		predicate, err = compilePolicy(prepared, u, meta, dc.Lookup, linkedDocumentCompiler(ctx, u, dc, op, false))
+		predicate, err = compilePolicy(prepared, u, meta, dc.Lookup, rowLinkCompiler(ctx, u, dc, op, false))
 		if err != nil {
 			return Decision{}, err
 		}

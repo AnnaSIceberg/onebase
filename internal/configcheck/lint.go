@@ -2230,6 +2230,18 @@ func (p *projectEntityLookup) GetEntity(name string) *metadata.Entity {
 	return nil
 }
 
+func (p *projectEntityLookup) GetInfoRegister(name string) *metadata.InfoRegister {
+	if p == nil {
+		return nil
+	}
+	for _, reg := range p.InfoRegisters {
+		if reg != nil && strings.EqualFold(reg.Name, name) {
+			return reg
+		}
+	}
+	return nil
+}
+
 func validateRowPolicySameAs(policies auth.RowPolicies, op string) error {
 	seen := map[string]bool{}
 	cur := strings.ToLower(strings.TrimSpace(op))
