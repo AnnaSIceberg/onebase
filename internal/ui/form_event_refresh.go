@@ -544,11 +544,11 @@ func boolCanon(b bool) string {
 // версию из БД, клиент кладёт её в _version, и последующая проверка версии всегда
 // совпадает, молча затирая правки того, кто сохранил запись параллельно.
 func versionWrittenByHandler(this *formObjectThis) int64 {
-	if this == nil || !this.saved || this.expectedVersion == nil {
+	if this == nil || (!this.saved && !this.adopted) || this.expectedVersion == nil {
 		return 0
 	}
-	// expectedVersion is advanced from entityservice.SaveResult at the exact
-	// successful write boundary. Re-reading here could observe a later
+	// expectedVersion comes from a successful write or an explicitly verified
+	// persisted form snapshot. Re-reading here could observe a later
 	// concurrent writer and hand its token to stale form state.
 	return *this.expectedVersion
 }

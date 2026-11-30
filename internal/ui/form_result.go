@@ -96,6 +96,41 @@ func newResultFormBuiltin(sink **resultFormRequest, allowed bool) interpreter.Bu
 	}
 }
 
+// adoptPersistedFormBuiltin is for a signed idle handler observing a completed
+// background write. Adopting a version cannot replace unsaved fields or table
+// parts. The existing result handoff checks the same state again before closing.
+func (s *Server) adoptPersistedFormBuiltin(source *formObjectThis) interpreter.BuiltinFunc {
+	return func(args []any, _ string, _ int) (any, error) {
+		if len(args) != 0 || source.isNew || source.saved {
+			return false, nil
+		}
+		ctx := source.liveCtx()
+		record, err := s.recordForRequest(ctx, source.entity, source.obj.ID)
+		if err != nil {
+			return false, nil
+		}
+		readable, err := s.rowAllowedContextResult(ctx, source.entity, "read", record)
+		version := persistedEntityVersion(record)
+		if err != nil || !readable || version < 1 {
+			return false, nil
+		}
+		view := resultHandoffForm(source.entity, source.form)
+		if s.managedCloseStateDirtyReason(ctx, source.entity, view, source.obj,
+			snapshotFieldValues(source.obj.Fields), source.obj.TablePartRows, nil) != "" {
+			return false, nil
+		}
+		// Never publish a later revision that was not part of the comparison.
+		current, err := s.recordForRequest(ctx, source.entity, source.obj.ID)
+		if err != nil || persistedEntityVersion(current) != version {
+			return false, nil
+		}
+		source.expectedVersion = &version
+		source.obj.Fields["_version"] = version
+		source.adopted = true
+		return true, nil
+	}
+}
+
 func (s *Server) resultFormAllowed(r *http.Request, request resultFormRequest) (*processor.Processor, error) {
 	proc := s.reg.GetProcessor(request.processor)
 	entity := s.reg.GetEntity(request.reference.Type)
@@ -121,7 +156,7 @@ func (s *Server) prepareResultForm(r *http.Request, request *resultFormRequest, 
 	if request == nil {
 		return nil, nil
 	}
-	if source == nil || !source.saved || dirty || source.obj == nil || source.obj.ID.String() != request.reference.UUID ||
+	if source == nil || (!source.saved && !source.adopted) || dirty || source.obj == nil || source.obj.ID.String() != request.reference.UUID ||
 		!strings.EqualFold(source.entity.Name, request.reference.Type) {
 		logResultFormRefusal(r, request, source, dirty, dirtyReason)
 		return nil, fmt.Errorf("ОткрытьФормуРезультата: исходная карточка должна быть успешно записана без несохранённых изменений")

@@ -53,6 +53,7 @@ type formObjectThis struct {
 	ctxSrc              docsCtxSource
 	isNew               bool
 	saved               bool
+	adopted             bool // existing row verified against the complete browser state
 	expectedVersion     *int64
 	lastSavedFields     map[string]string
 	lastSavedTableParts map[string][]map[string]any

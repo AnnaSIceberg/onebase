@@ -210,3 +210,53 @@ func TestResultFormConsumesOnlyTransientDisplayAfterSave(t *testing.T) {
 		}
 	}
 }
+
+func TestFormIdleAdoptsOnlyMatchingPersistedResult(t *testing.T) {
+	s, ent, _ := resultTestServer(t)
+	form := ent.Forms[0]
+	form.Handlers = map[metadata.FormEventType]string{metadata.FormEventOnOpen: "ПриОткрытии"}
+	form.ProgramAST = mustParse(t, `
+Процедура ПриОткрытии()
+    ПодключитьОбработчикОжидания("Квитанция", 2);
+КонецПроцедуры
+Процедура Квитанция()
+    Если ПодтвердитьЗаписанноеСостояниеФормы() Тогда
+        ОткрытьФормуРезультата("Результат", Объект.Ссылка, "Документ");
+    КонецЕсли;
+КонецПроцедуры
+`)
+	actor := &auth.User{ID: "receipt-actor", Login: "operator", IsAdmin: true}
+	id := uuid.New()
+	ctx := context.Background()
+	if err := s.store.Upsert(ctx, ent.Name, id, map[string]any{"Наименование": "до ответа"}, ent); err != nil {
+		t.Fatal(err)
+	}
+	open := idleFormEvent(t, s, ent, actor, url.Values{
+		"_id": {id.String()}, "_event": {"ПриОткрытии"},
+	})
+	if !open.OK || len(open.Idle) != 1 {
+		t.Fatalf("signed handler was not attached: %+v", open)
+	}
+	if err := s.store.Upsert(ctx, ent.Name, id, map[string]any{"Наименование": "квитанция"}, ent); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		want bool
+	}{
+		{"несохранённая правка", false},
+		{"квитанция", true},
+	} {
+		poll := idleTick(open.Idle[0].Proc, open.Idle[0].Token, tc.name)
+		poll.Set("_id", id.String())
+		poll.Set("_version", "1")
+		resp := idleFormEvent(t, s, ent, actor, poll)
+		if !resp.OK || (resp.ResultForm != nil) != tc.want || (resp.Version == 2) != tc.want {
+			t.Fatalf("unexpected adoption for %q: %+v", tc.name, resp)
+		}
+	}
+	record, err := s.recordForRequest(ctx, ent, id)
+	if err != nil || persistedEntityVersion(record) != 2 || record["Наименование"] != "квитанция" {
+		t.Fatalf("observing the receipt changed the record: %v, %v", record, err)
+	}
+}

@@ -1404,6 +1404,9 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 	var requestedResult *resultFormRequest
 	resultFn := newResultFormBuiltin(&requestedResult, closeInv == nil)
 	vars["ОткрытьФормуРезультата"], vars["OpenResultForm"] = resultFn, resultFn
+	if closeInv == nil && eventName == formIdleEvent && existingFormID != "" {
+		vars["ПодтвердитьЗаписанноеСостояниеФормы"] = s.adoptPersistedFormBuiltin(thisObj)
+	}
 	var navigation *navigationPayload
 	var activePage string
 	if closeInv == nil {
