@@ -32,12 +32,12 @@ func TestReportGroupDateLabel(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := string(renderComposedTable(res, &spec))
-	for _, want := range []string{"> 01.09.2026</td>", "> 01.09.2026 12:00:00</td>", "> 02.09.2026 13:00:00</td>", "Обычный", `data-group="/2026-09-01/2026-09-01 12:00:00"`} {
+	for _, want := range []string{">01.09.2026</td>", ">01.09.2026 12:00:00</td>", ">02.09.2026 13:00:00</td>", "Обычный", `data-group="/2026-09-01/2026-09-01 12:00:00"`} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("HTML без %q:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "> 2026-09-01") || strings.Contains(out, `aria-label="2026-`) {
+	if strings.Contains(out, ">2026-09-01") || strings.Contains(out, `aria-label="2026-`) {
 		t.Fatalf("сырая дата в подписи группы:\n%s", out)
 	}
 	_, sheet := composedRows(res, &spec)
@@ -82,7 +82,7 @@ func TestReportGroupPeriodCallLabel(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := string(renderComposedTablePresented(res, &spec, presentation))
-	if strings.Count(out, "> 01.09.2026 0:00:00</td>") != 2 || !strings.Contains(out, "> 01.09.2026</td>") {
+	if strings.Count(out, ">01.09.2026 0:00:00</td>") != 2 || !strings.Contains(out, ">01.09.2026</td>") {
 		t.Fatalf("подписи групп-периодов:\n%s", out)
 	}
 	// Та же подпись — у колонки кросс-таблицы (HTML/Excel) и на оси диаграммы.
