@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/ivantit66/onebase/internal/access"
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
 	"github.com/ivantit66/onebase/internal/metadata"
@@ -30,6 +31,7 @@ type tabularScope struct {
 	CustomDrilldown             bool
 	PlainRows, Compact          bool
 	Period                      string
+	MandatoryRowSnapshot        [32]byte
 }
 type tabularResult struct {
 	doc        *sheet.Document
@@ -228,6 +230,11 @@ func (s *Server) readableTabular(r *http.Request, token string) (*tabularResult,
 	case "report":
 		if s.reg.GetReport(scope.Name) == nil || !s.can(r, "report", scope.Name, "run") {
 			tabularLookupLog(r, token, "access_denied")
+			return nil, false
+		}
+		snapshot, err := access.MandatoryRowSnapshot(r.Context(), auth.UserFromContext(r.Context()), s.reg, s.store)
+		if err != nil || snapshot != scope.MandatoryRowSnapshot {
+			tabularLookupLog(r, token, "row_scope_changed")
 			return nil, false
 		}
 	case "processor":
@@ -524,12 +531,12 @@ func (s *Server) buildTabularReportDocument(r *http.Request, rep *reportpkg.Repo
 	return doc.Doc, nil
 }
 
-func (s *Server) runTabularReport(w http.ResponseWriter, r *http.Request, rep *reportpkg.Report, params map[string]any, rows []map[string]any) error {
+func (s *Server) runTabularReport(w http.ResponseWriter, r *http.Request, rep *reportpkg.Report, params map[string]any, rows []map[string]any, snapshot [32]byte) error {
 	doc, err := s.buildTabularReportDocument(r, rep, params, rows)
 	if err != nil {
 		return err
 	}
-	path, err := s.publishTabular(w, r, tabularScope{Kind: "report", Name: rep.Name, Period: reportPeriodCaption(rep, params)}, doc)
+	path, err := s.publishTabular(w, r, tabularScope{Kind: "report", Name: rep.Name, Period: reportPeriodCaption(rep, params), MandatoryRowSnapshot: snapshot}, doc)
 	if err != nil {
 		return err
 	}
