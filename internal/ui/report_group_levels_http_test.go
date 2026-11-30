@@ -49,6 +49,15 @@ func testReportGroupLevelsHTTPAndExports(t *testing.T, cross bool) {
 			t.Fatalf("missing %q", want)
 		}
 	}
+	spacerPage := page
+	if !cross {
+		rep.Composition.Detail = false
+		spacerPage = get("/ui/report/levels?__run=1").Body.String()
+		rep.Composition.Detail = true
+	}
+	if !strings.Contains(spacerPage, `class="rc-fold-spacer" aria-hidden="true"`) {
+		t.Fatal("leaf group without a button lost alignment space")
+	}
 	for _, absent := range []string{`id="rc-expand"`, `id="rc-collapse"`, `class="subtotal"`, `Итого: Север`} {
 		if strings.Contains(page, absent) {
 			t.Fatalf("unexpected %q", absent)

@@ -136,6 +136,8 @@ func (h *htmlComposeSink) measureOnlyCells(vals map[string]any, styles map[strin
 	}
 }
 
+const reportGroupFoldSpacer = `<span class="rc-fold-spacer" aria-hidden="true"></span>`
+
 func (h *htmlComposeSink) group(g *compose.Group, level int, path string) {
 	pad := fmt.Sprintf("padding-left:%dpx", 8+level*18)
 	fill, darkFill := composedGroupFill(level, len(h.spec.Groupings)), composedGroupDarkFill(level, len(h.spec.Groupings))
@@ -146,7 +148,7 @@ func (h *htmlComposeSink) group(g *compose.Group, level int, path string) {
 	if fill != "" {
 		rowStyle = joinStyles(rowStyle, "--rc-group-fill:"+fill+";--rc-group-dark:"+darkFill)
 	}
-	marker := ""
+	marker := reportGroupFoldSpacer
 	if len(g.Children) > 0 || (h.spec.Detail && len(g.Details) > 0) {
 		open := h.collapseTo < 0 || level < h.collapseTo
 		text := "+"
@@ -160,7 +162,7 @@ func (h *htmlComposeSink) group(g *compose.Group, level int, path string) {
 	if g.ReferenceID != "" {
 		renderedLabel = string(h.drilldowns.Cell(g.Field, map[string]any{g.Field: g.ReferenceID}, label))
 	}
-	fmt.Fprintf(h.b, `<tr class="grp" data-group="%s" data-level="%d" style="%s"><td style="%s">%s %s</td>`,
+	fmt.Fprintf(h.b, `<tr class="grp" data-group="%s" data-level="%d" style="%s"><td style="%s">%s%s</td>`,
 		html.EscapeString(path), level, html.EscapeString(rowStyle), pad, marker, renderedLabel)
 	h.measureCells(g.Subtotals, g.Styles)
 	if h.drilldowns.HasRows() {

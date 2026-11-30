@@ -2096,12 +2096,13 @@ td a[data-ob-report-reference]{color:inherit;text-decoration:none;cursor:pointer
 td:has(a[data-ob-report-reference]):hover{cursor:pointer;box-shadow:inset 0 0 0 100vmax #3b82f615}
 .report-composed tr.grp{background:var(--rc-group-fill,transparent);font-weight:600;color:#334155}
 .report-composed tr.grp td{color:inherit}
-.rc-fold{border:1px solid currentColor;border-radius:2px;background:transparent;color:inherit;cursor:pointer;width:1.25em;height:1.25em;line-height:1;padding:0;vertical-align:middle}
+.rc-fold,.rc-fold-spacer{display:inline-block;box-sizing:border-box;width:1.25em;height:1.25em;margin-inline-end:.25em;vertical-align:middle}
+.rc-fold{border:1px solid currentColor;border-radius:2px;background:transparent;color:inherit;cursor:pointer;line-height:1;padding:0}
 .rc-toolbar[hidden]{display:none!important}
 .rc-level{min-width:2em}
 .rc-level[aria-pressed=true]{font-weight:700;outline:2px solid currentColor;outline-offset:-2px}
 @media(prefers-color-scheme:dark){.report-composed tr.grp{background:var(--rc-group-dark,#1e293b);color:#e2e8f0}}
-@media print{.rc-toolbar,.rc-fold,.ob-report-result-actions{display:none!important}.report-composed tr{display:table-row!important}}
+@media print{.rc-toolbar,.rc-fold,.rc-fold-spacer,.ob-report-result-actions{display:none!important}.report-composed tr{display:table-row!important}}
 .report-composed tr.grand td{font-weight:700;border-top:2px solid #e2e8f0}
 .report-composed.rep-lines-v td,.report-composed.rep-lines-v th{border-bottom:none;border-right:1px solid #eef2f7}
 .report-composed.rep-lines-v td:last-child,.report-composed.rep-lines-v th:last-child{border-right:none}
