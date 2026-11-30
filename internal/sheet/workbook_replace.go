@@ -92,6 +92,13 @@ func (b *Workbook) ReplaceXLSX(src io.Reader) (data []byte, err error) {
 	if err != nil {
 		return nil, err
 	}
+	for _, sh := range b.sheets {
+		if sh.month != nil && before[sh.name] != "" {
+			if err := checkAppendMonthCoverage(f, sh.name, *sh.month); err != nil {
+				return nil, err
+			}
+		}
+	}
 	outlines := map[string]xlsxSheetOutline{}
 	for _, sh := range b.sheets {
 		p := parts[sh.name]
