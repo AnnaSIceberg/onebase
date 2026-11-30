@@ -17,7 +17,8 @@ func roleRowAccessSchema() map[string]any {
 	}
 	policy := map[string]any{"type": "object", "properties": map[string]any{
 		"field": stringSchema("Restricted field"), "op": stringSchema("Operator; scalar user_card requires eq|ne; table part requires in|not_in"), "value": map[string]any{"oneOf": alternatives}, "same_as": stringSchema("Operation to reuse"),
-		"all": arrayOf(map[string]any{"$ref": "#/$defs/rowPolicy"}), "any": arrayOf(map[string]any{"$ref": "#/$defs/rowPolicy"}), "not": map[string]any{"$ref": "#/$defs/rowPolicy"}}}
+		"text_reference": stringSchema("Catalog or document storing the UUID from the first string field in the path"),
+		"all":            arrayOf(map[string]any{"$ref": "#/$defs/rowPolicy"}), "any": arrayOf(map[string]any{"$ref": "#/$defs/rowPolicy"}), "not": map[string]any{"$ref": "#/$defs/rowPolicy"}}}
 	section := map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "object", "additionalProperties": map[string]any{"$ref": "#/$defs/rowPolicy"}}}
 	rows := map[string]any{"type": "object", "properties": map[string]any{"catalogs": section, "documents": section, "registers": section, "inforegs": section}}
 	role := looseNamedSchema("OneBase RBAC role")

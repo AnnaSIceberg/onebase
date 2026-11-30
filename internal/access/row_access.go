@@ -170,6 +170,9 @@ func lintUser() *auth.User {
 }
 
 func compilePolicy(p auth.RowPolicy, u *auth.User, meta *metadata.Entity, lookup EntityLookup, relate compileLinkedDocument) (storage.Predicate, error) {
+	if p.TextReference != "" && (p.LinkedDocument != nil || len(p.All) > 0 || len(p.Any) > 0 || p.Not != nil || !strings.Contains(p.Field, ".")) {
+		return storage.Predicate{}, fmt.Errorf("text_reference requires a field path on one predicate")
+	}
 	if p.LinkedDocument != nil {
 		return relate(p, meta)
 	}
@@ -262,7 +265,7 @@ func compileReferencePolicy(p auth.RowPolicy, u *auth.User, meta *metadata.Entit
 	if refFieldName == "" || rest == "" {
 		return storage.Predicate{}, fmt.Errorf("row policy reference field %q must use a path of references ending in a field", fieldPath)
 	}
-	refField, ok := referenceField(meta, refFieldName)
+	refField, ok := policyReferenceField(meta, refFieldName, p.TextReference)
 	if !ok {
 		return storage.Predicate{}, fmt.Errorf("row policy reference field %q is not a reference", refFieldName)
 	}
@@ -273,17 +276,34 @@ func compileReferencePolicy(p auth.RowPolicy, u *auth.User, meta *metadata.Entit
 	if refEntity == nil {
 		return storage.Predicate{}, fmt.Errorf("row policy reference field %q targets unknown entity %q", refFieldName, refField.RefEntity)
 	}
+	if p.TextReference != "" && refEntity.Kind != metadata.KindCatalog && refEntity.Kind != metadata.KindDocument {
+		return storage.Predicate{}, fmt.Errorf("text_reference target %q must be a catalog or document", refEntity.Name)
+	}
 	innerPolicy := p
 	innerPolicy.Field = rest
+	innerPolicy.TextReference = ""
 	inner, err := compilePolicy(innerPolicy, u, refEntity, lookup, relate)
 	if err != nil {
 		return storage.Predicate{}, err
 	}
 	return storage.Predicate{
-		Field:        refField.Name,
-		RefEntity:    refEntity,
-		RefPredicate: &inner,
+		Field:         refField.Name,
+		RefEntity:     refEntity,
+		RefPredicate:  &inner,
+		TextReference: p.TextReference != "",
 	}, nil
+}
+
+func policyReferenceField(entity *metadata.Entity, name, textReference string) (metadata.Field, bool) {
+	if textReference == "" {
+		return referenceField(entity, name)
+	}
+	field, ok := concreteField(entity, name)
+	if !ok || field.Type != metadata.FieldTypeString || field.RefEntity != "" {
+		return metadata.Field{}, false
+	}
+	field.RefEntity = textReference
+	return field, true
 }
 
 func referenceField(entity *metadata.Entity, field string) (metadata.Field, bool) {

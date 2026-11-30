@@ -166,3 +166,43 @@ func TestMandatoryRowAccessResolvesNestedReferenceTarget(t *testing.T) {
 		t.Fatalf("unexpected leaf %v", pred)
 	}
 }
+
+func TestMandatoryTextReferenceResolvesUserCardDestination(t *testing.T) {
+	job := &metadata.Entity{Name: "Job", Kind: metadata.KindDocument, Fields: []metadata.Field{
+		{Name: "Direction", Type: metadata.FieldTypeString},
+	}}
+	memo := &metadata.Entity{Name: "Memo", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+		{Name: "JobKey", Type: metadata.FieldTypeString},
+		{Name: "NumberKey", Type: metadata.FieldTypeNumber},
+	}}
+	card := &metadata.Entity{Name: "Staff", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+		{Name: "Account", Type: "reference:_users", RefEntity: "_users"},
+	}, TableParts: []metadata.TablePart{{Name: "Directions", Fields: []metadata.Field{{Name: "Direction", Type: metadata.FieldTypeString}}}}}
+	read := auth.RowPolicy{Field: "JobKey.Direction", TextReference: job.Name, Op: "in", Value: auth.RowValue{
+		UserCard: &auth.UserCardSource{Catalog: card.Name, AccountField: "Account", TablePart: "Directions", Column: "Direction"},
+	}}
+	scope := &auth.MandatoryRowAccess{Rules: auth.RowAccess{Catalogs: map[string]auth.RowPolicies{memo.Name: {"read": read}}}}
+	lookup := scopedLookup{entities: map[string]*metadata.Entity{job.Name: job, memo.Name: memo, card.Name: card}, scope: scope}
+	role := &auth.Role{Name: "Reader", Permissions: auth.Permission{Catalogs: map[string][]string{memo.Name: {"read"}}}}
+	user := &auth.User{ID: "synthetic", Roles: []*auth.Role{role}}
+	dc := DecisionContext{Lookup: lookup, Resolver: cardValueResolver{directions: []any{"mine"}}}
+	decision, err := DecideWithContext(t.Context(), user, "catalog", memo.Name, "read", memo, dc)
+	if err != nil || !decision.Allowed || decision.Unrestricted || decision.Predicate == nil {
+		t.Fatalf("unexpected decision: %+v, %v", decision, err)
+	}
+	p := decision.Predicate
+	if !p.TextReference || p.RefEntity != job || p.Field != "JobKey" || p.RefPredicate == nil ||
+		p.RefPredicate.Field != "Direction" || len(p.RefPredicate.Values) != 1 || p.RefPredicate.Values[0] != "mine" {
+		t.Fatalf("unexpected predicate: %+v", p)
+	}
+	for _, invalid := range []auth.RowPolicy{
+		{Field: "NumberKey.Direction", TextReference: job.Name, Value: auth.RowValue{Literal: "mine"}},
+		{Field: "JobKey.Direction", TextReference: "Missing", Value: auth.RowValue{Literal: "mine"}},
+		{Field: "JobKey", TextReference: job.Name, Value: auth.RowValue{Literal: "mine"}},
+		{Field: "JobKey.Direction", Value: auth.RowValue{Literal: "mine"}},
+	} {
+		if err := ValidatePolicyWithLookup(invalid, memo, lookup); err == nil {
+			t.Errorf("accepted invalid predicate: %+v", invalid)
+		}
+	}
+}

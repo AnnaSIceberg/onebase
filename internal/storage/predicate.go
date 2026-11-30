@@ -26,6 +26,7 @@ type Predicate struct {
 	NumberField    *metadata.Field `json:"-" yaml:"-"`
 	RefEntity      *metadata.Entity
 	RefPredicate   *Predicate
+	TextReference  bool
 	LinkedDocument *LinkedDocument `json:"-" yaml:"-"`
 }
 
@@ -139,7 +140,11 @@ func referencePredicateSQL(d Dialect, entity *metadata.Entity, p Predicate, next
 	if !ok {
 		return "", nil, nextArg, fmt.Errorf("unknown row predicate field %q", p.Field)
 	}
-	if field == nil || field.RefEntity == "" {
+	if p.TextReference {
+		if field == nil || field.Type != metadata.FieldTypeString || field.RefEntity != "" {
+			return "", nil, nextArg, fmt.Errorf("text_reference requires a string field, got %q", p.Field)
+		}
+	} else if field == nil || field.RefEntity == "" {
 		return "", nil, nextArg, fmt.Errorf("row predicate field %q is not a reference", p.Field)
 	}
 	col = qualifyPredicateColumn(qualifier, col)
@@ -155,6 +160,12 @@ func referencePredicateSQL(d Dialect, entity *metadata.Entity, p Predicate, next
 	}
 	if inner == "" {
 		return "", args, next, nil
+	}
+	if p.TextReference {
+		// Compare canonical text so malformed historical keys never reach a UUID cast.
+		key := "LOWER(TRIM(" + col + "))"
+		return fmt.Sprintf("(%s IS NOT NULL AND %s IN (SELECT CAST(%s.id AS TEXT) FROM %s %s WHERE (%s)))",
+			col, key, alias, metadata.TableName(p.RefEntity.Name), alias, inner), args, next, nil
 	}
 	if qualifier == "" {
 		// Без квалификатора (List, журналы, регистры) внешняя колонка обязана
@@ -592,8 +603,15 @@ func matchPredicateTruth(row map[string]any, p Predicate, resolver PredicateRefR
 		if !ok || isPredicateNull(actual) {
 			return predicateFalse
 		}
+		if p.TextReference {
+			key, ok := actual.(string)
+			if !ok {
+				return predicateFalse
+			}
+			actual = strings.ToLower(strings.Trim(key, " "))
+		}
 		id, ok := parseAnyUUID(actual)
-		if !ok {
+		if !ok || (p.TextReference && actual != id.String()) {
 			return predicateFalse
 		}
 		refRow, ok := resolver(p.RefEntity, id)

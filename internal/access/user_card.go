@@ -37,7 +37,7 @@ func RuntimeContext(lookup EntityLookup, store any) DecisionContext {
 	return DecisionContext{Lookup: lookup, Resolver: resolver, LinkedDocuments: links}
 }
 
-func userCardDescriptor(src *auth.UserCardSource, target *metadata.Entity, field string, lookup EntityLookup, op string) (storage.UserCardDescriptor, error) {
+func userCardDescriptor(src *auth.UserCardSource, target *metadata.Entity, field string, lookup EntityLookup, op, textReference string) (storage.UserCardDescriptor, error) {
 	desc, err := selectUserCardDescriptor(src, lookup)
 	if err != nil {
 		return storage.UserCardDescriptor{}, err
@@ -58,7 +58,8 @@ func userCardDescriptor(src *auth.UserCardSource, target *metadata.Entity, field
 		if !nested {
 			break
 		}
-		ref, ok := referenceField(target, strings.TrimSpace(head))
+		ref, ok := policyReferenceField(target, strings.TrimSpace(head), textReference)
+		textReference = ""
 		if !ok {
 			return fail("unknown target reference")
 		}
@@ -226,7 +227,7 @@ func prepareCardPolicy(ctx context.Context, p auth.RowPolicy, u *auth.User, meta
 		if p.Value.User != "" || p.Value.UserAttr != "" || p.Value.List != nil || p.Value.LiteralSet || p.Value.Literal != nil {
 			return p, false, fmt.Errorf("user_card conflicts with another value source")
 		}
-		desc, err := userCardDescriptor(p.Value.UserCard, meta, p.Field, dc.Lookup, p.Op)
+		desc, err := userCardDescriptor(p.Value.UserCard, meta, p.Field, dc.Lookup, p.Op, p.TextReference)
 		if err != nil {
 			return p, false, err
 		}
