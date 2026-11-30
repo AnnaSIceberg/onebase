@@ -170,7 +170,7 @@ func lintUser() *auth.User {
 }
 
 func compilePolicy(p auth.RowPolicy, u *auth.User, meta *metadata.Entity, lookup EntityLookup, relate compileLinkedDocument) (storage.Predicate, error) {
-	if p.LinkedDocument != nil {
+	if p.LinkedDocument != nil || p.TablePart != nil {
 		return relate(p, meta)
 	}
 	if len(p.All) > 0 {
