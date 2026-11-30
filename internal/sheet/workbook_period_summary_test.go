@@ -208,3 +208,60 @@ func TestReplacePeriodSummaryKeepsNewSiteInItsSection(t *testing.T) {
 		}
 	}
 }
+
+func TestReplacePeriodSummaryExpandsWorksheetDimension(t *testing.T) {
+	book := excelize.NewFile()
+	defer book.Close()
+	name := book.GetSheetName(0)
+	lines := [][]any{
+		{"", "", "окт.26", "Итого 2026"}, {},
+		{"Детализация"}, {"old.test", "Получено задач", 3}, {},
+		{"SEO", "Получено задач"}, {"archived.test", "Получено задач", 2},
+	}
+	for i, row := range lines {
+		ref, _ := excelize.CoordinatesToCellName(1, i+1)
+		if err := book.SetSheetRow(name, ref, &row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := book.SetSheetDimension(name, "A1:D7"); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := book.WriteToBuffer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := NewDocument()
+	source.GetOrCreateCell(0, 2).Text = "нояб.26"
+	source.GetOrCreateCell(2, 0).Text = "Детализация"
+	source.GetOrCreateCell(3, 0).Text = "old.test"
+	source.GetOrCreateCell(3, 1).Text = "Получено задач"
+	source.GetOrCreateCell(4, 0).Text = "new.test"
+	source.GetOrCreateCell(4, 1).Text = "Получено задач"
+	value := source.GetOrCreateCell(4, 2)
+	value.Value, value.Text = decimal.NewFromInt(1), "1"
+	patch := NewWorkbook()
+	if err := patch.AddPeriodSummary(name, source, PeriodSummary{
+		Period: "нояб.26", Total: "Итого 2026", Previous: []string{"окт.26"},
+		Rows: []PeriodSummaryRow{{Row: 4}, {Row: 5}}, GroupMarker: "Получено задач",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := patch.ReplaceXLSX(bytes.NewReader(raw.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := excelize.OpenReader(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer updated.Close()
+	oldRow, err := updated.GetCellValue(name, "A8")
+	if err != nil || oldRow != "archived.test" {
+		t.Fatalf("old row: %q %v", oldRow, err)
+	}
+	got, err := updated.GetSheetDimension(name)
+	if err != nil || got != "A1:E8" {
+		t.Fatalf("worksheet dimension %q, want A1:E8: %v", got, err)
+	}
+}

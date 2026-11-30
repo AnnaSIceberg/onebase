@@ -146,6 +146,21 @@ func patchPeriodSummary(f *excelize.File, sh workbookSheet) error {
 	if len(original) < 2 || len(original[0]) < 3 {
 		return fmt.Errorf("в исходной вкладке %q нет шапки итогов", sh.name)
 	}
+	dimension, err := f.GetSheetDimension(sh.name)
+	if err != nil {
+		return err
+	}
+	var declaredCol, declaredRow int
+	if dimension != "" {
+		_, end, ok := strings.Cut(dimension, ":")
+		if !ok {
+			end = dimension
+		}
+		declaredCol, declaredRow, err = excelize.CellNameToCoordinates(end)
+		if err != nil {
+			return err
+		}
+	}
 	period, total := periodKey(p.Period), periodKey(p.Total)
 	known := map[string]bool{period: true, total: true}
 	for _, header := range p.Previous {
@@ -185,6 +200,11 @@ func patchPeriodSummary(f *excelize.File, sh workbookSheet) error {
 			if err := f.InsertCols(sh.name, col, 1); err != nil {
 				return err
 			}
+			// Existing cells (including styled blanks) move to the right.
+			if declaredCol >= totalCol {
+				declaredCol++
+			}
+			lastOriginalCol++
 			totalCol++
 		}
 		ref, err := excelize.CoordinatesToCellName(periodCol, 1)
@@ -212,10 +232,12 @@ func patchPeriodSummary(f *excelize.File, sh workbookSheet) error {
 	})
 	existingKeys := summaryKeysForRows(original, p.GroupMarker)
 	if p.GroupMarker != "" {
-		original, err = insertNewSummaryGroups(f, sh, sourceCol, sourceKeys, original, existingKeys)
+		var insertedRows int
+		original, insertedRows, err = insertNewSummaryGroups(f, sh, sourceCol, sourceKeys, original, existingKeys)
 		if err != nil {
 			return err
 		}
+		declaredRow += insertedRows
 		existingKeys = summaryKeysForRows(original, p.GroupMarker)
 	}
 	oldRows := make(map[summaryMetricKey][]int)
@@ -321,7 +343,14 @@ func patchPeriodSummary(f *excelize.File, sh workbookSheet) error {
 			}
 		}
 	}
-	return nil
+	if dimension == "" {
+		return nil // A worksheet without a declared dimension remains valid.
+	}
+	end, err := excelize.CoordinatesToCellName(max(lastOriginalCol, periodCol, totalCol, declaredCol), max(last, declaredRow))
+	if err != nil {
+		return err
+	}
+	return f.SetSheetDimension(sh.name, "A1:"+end)
 }
 
 func summaryAmount(value string) (decimal.Decimal, error) {
@@ -363,7 +392,7 @@ func summaryKeysForRows(rows [][]string, marker string) []summaryMetricKey {
 // complete block keeps its identity on the next update, including when another
 // section already contains the same site.
 func insertNewSummaryGroups(f *excelize.File, sh workbookSheet, periodCol int, source []summaryMetricKey,
-	original [][]string, existing []summaryMetricKey) ([][]string, error) {
+	original [][]string, existing []summaryMetricKey) ([][]string, int, error) {
 	present := make(map[string]bool)
 	sectionEnds := make(map[string]int)
 	for i, key := range existing {
@@ -402,7 +431,7 @@ func insertNewSummaryGroups(f *excelize.File, sh workbookSheet, periodCol int, s
 		next := sectionEnds[section]
 		if next == 0 {
 			if section != "" {
-				return nil, fmt.Errorf("на листе %q отсутствует раздел %q", sh.name, section)
+				return nil, 0, fmt.Errorf("на листе %q отсутствует раздел %q", sh.name, section)
 			}
 			next = len(original) + 1
 		}
@@ -414,26 +443,28 @@ func insertNewSummaryGroups(f *excelize.File, sh workbookSheet, periodCol int, s
 		positions = append(positions, row)
 	}
 	slices.Sort(positions)
+	insertedRows := 0
 	for i := len(positions) - 1; i >= 0; i-- {
 		row := positions[i]
 		captions := insertions[row]
 		if row <= len(original) {
 			if err := f.InsertRows(sh.name, row, len(captions)); err != nil {
-				return nil, err
+				return nil, 0, err
 			}
+			insertedRows += len(captions)
 		}
 		for offset, cells := range captions {
 			ref, err := excelize.CoordinatesToCellName(1, row+offset)
 			if err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 			if err := f.SetSheetRow(sh.name, ref, &cells); err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 		}
 		original = slices.Insert(original, row-1, captions...)
 	}
-	return original, nil
+	return original, insertedRows, nil
 }
 
 // A matching marker in column B starts a named metric block. A blank
