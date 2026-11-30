@@ -81,3 +81,51 @@ func TestListReferencePredicateKeepsOuterCorrelationMatrix(t *testing.T) {
 		}
 	})
 }
+
+func TestNestedReferencePredicateKeepsEachParentCorrelationMatrix(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		ctx := t.Context()
+		related := &metadata.Entity{Name: "NestedScopeNode", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+			{Name: "Account", Type: metadata.FieldTypeString},
+			{Name: "Owner", Type: "reference:NestedScopeNode", RefEntity: "NestedScopeNode"},
+		}}
+		source := &metadata.Entity{Name: "NestedScopeRow", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+			{Name: "Наименование", Type: metadata.FieldTypeString},
+			{Name: "Owner", Type: "reference:NestedScopeNode", RefEntity: "NestedScopeNode"},
+		}}
+		if err := db.Migrate(ctx, []*metadata.Entity{related, source}); err != nil {
+			t.Fatal(err)
+		}
+		upsert := func(entity *metadata.Entity, data map[string]any) uuid.UUID {
+			t.Helper()
+			id := uuid.New()
+			if err := db.Upsert(ctx, entity.Name, id, data, entity); err != nil {
+				t.Fatal(err)
+			}
+			return id
+		}
+		allowed := upsert(related, map[string]any{"Account": "mine"})
+		denied := upsert(related, map[string]any{"Account": "other"})
+		allowedParent := upsert(related, map[string]any{"Owner": allowed.String()})
+		deniedParent := upsert(related, map[string]any{"Owner": denied.String()})
+		noOwner := upsert(related, map[string]any{"Account": "mine"})
+		upsert(source, map[string]any{"Наименование": "own", "Owner": allowedParent.String()})
+		upsert(source, map[string]any{"Наименование": "other", "Owner": deniedParent.String()})
+		upsert(source, map[string]any{"Наименование": "no inner owner", "Owner": noOwner.String()})
+		upsert(source, map[string]any{"Наименование": "no owner"})
+		predicate := storage.Predicate{
+			Field: "Owner", RefEntity: related,
+			RefPredicate: &storage.Predicate{
+				Field: "Owner", RefEntity: related,
+				RefPredicate: &storage.Predicate{Field: "Account", Op: "eq", Value: "mine"},
+			},
+		}
+		rows, err := db.List(ctx, source.Name, source, storage.ListParams{Limit: 100, RowFilter: &predicate, RowFilterEvaluated: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != 1 || rows[0]["Наименование"] != "own" {
+			t.Fatalf("nested reference scope returned %v, want only own", rows)
+		}
+	})
+}

@@ -53,17 +53,17 @@ func userCardDescriptor(src *auth.UserCardSource, target *metadata.Entity, field
 		return storage.UserCardDescriptor{}, fmt.Errorf("user_card: %s", msg)
 	}
 	// Dot navigation on the target is resolved independently of the source.
-	if strings.Contains(field, ".") {
-		parts := strings.Split(field, ".")
-		if len(parts) != 2 {
-			return fail("invalid target field")
+	for {
+		head, rest, nested := strings.Cut(field, ".")
+		if !nested {
+			break
 		}
-		ref, ok := referenceField(target, parts[0])
+		ref, ok := referenceField(target, strings.TrimSpace(head))
 		if !ok {
 			return fail("unknown target reference")
 		}
 		target = lookup.GetEntity(ref.RefEntity)
-		field = parts[1]
+		field = strings.TrimSpace(rest)
 	}
 	if target == nil {
 		return fail("unknown target")

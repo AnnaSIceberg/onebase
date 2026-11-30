@@ -257,11 +257,11 @@ func validatePolicyNumberValues(field *metadata.Field, op string, value any, val
 }
 
 func compileReferencePolicy(p auth.RowPolicy, u *auth.User, meta *metadata.Entity, lookup EntityLookup, fieldPath string, relate compileLinkedDocument) (storage.Predicate, error) {
-	parts := strings.Split(fieldPath, ".")
-	if len(parts) != 2 || strings.TrimSpace(parts[0]) == "" || strings.TrimSpace(parts[1]) == "" {
-		return storage.Predicate{}, fmt.Errorf("row policy reference field %q must use one-level path Ref.Field", fieldPath)
+	refFieldName, rest, _ := strings.Cut(fieldPath, ".")
+	refFieldName, rest = strings.TrimSpace(refFieldName), strings.TrimSpace(rest)
+	if refFieldName == "" || rest == "" {
+		return storage.Predicate{}, fmt.Errorf("row policy reference field %q must use a path of references ending in a field", fieldPath)
 	}
-	refFieldName := strings.TrimSpace(parts[0])
 	refField, ok := referenceField(meta, refFieldName)
 	if !ok {
 		return storage.Predicate{}, fmt.Errorf("row policy reference field %q is not a reference", refFieldName)
@@ -274,7 +274,7 @@ func compileReferencePolicy(p auth.RowPolicy, u *auth.User, meta *metadata.Entit
 		return storage.Predicate{}, fmt.Errorf("row policy reference field %q targets unknown entity %q", refFieldName, refField.RefEntity)
 	}
 	innerPolicy := p
-	innerPolicy.Field = strings.TrimSpace(parts[1])
+	innerPolicy.Field = rest
 	inner, err := compilePolicy(innerPolicy, u, refEntity, lookup, relate)
 	if err != nil {
 		return storage.Predicate{}, err

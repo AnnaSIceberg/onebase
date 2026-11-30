@@ -144,6 +144,11 @@ func referencePredicateSQL(d Dialect, entity *metadata.Entity, p Predicate, next
 	}
 	col = qualifyPredicateColumn(qualifier, col)
 	alias := "rls_ref"
+	// A nested EXISTS may only correlate with its immediate parent. Its alias
+	// must differ from the parent alias even when both tables have the same columns.
+	if strings.EqualFold(qualifier, alias) {
+		alias = "rls_ref_nested"
+	}
 	inner, args, next, err := predicateSQL(d, p.RefEntity, *p.RefPredicate, nextArg, alias)
 	if err != nil {
 		return "", nil, nextArg, err

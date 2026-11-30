@@ -122,3 +122,47 @@ func TestProjectedUserCardReferenceFallback(t *testing.T) {
 		t.Fatal("reference fallback must reject a scalar projected field")
 	}
 }
+
+func TestMandatoryRowAccessResolvesNestedReferenceTarget(t *testing.T) {
+	region := &metadata.Entity{Name: "Region", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+		{Name: "Key", Type: metadata.FieldTypeString},
+	}}
+	address := &metadata.Entity{Name: "Address", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+		{Name: "Region", Type: "reference:Region", RefEntity: "Region"},
+	}}
+	line := &metadata.Entity{Name: "Line", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+		{Name: "Address", Type: "reference:Address", RefEntity: "Address"},
+	}}
+	doc := &metadata.Entity{Name: "NestedJob", Kind: metadata.KindDocument, Fields: []metadata.Field{
+		{Name: "Line", Type: "reference:Line", RefEntity: "Line"},
+	}}
+	card := &metadata.Entity{Name: "Staff", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+		{Name: "Account", Type: metadata.FieldTypeString, RefEntity: "_users"},
+	}, TableParts: []metadata.TablePart{{Name: "Directions", Fields: []metadata.Field{{Name: "Direction", Type: metadata.FieldTypeString}}}}}
+	policies := auth.RowPolicies{"read": {
+		Field: "Line.Address.Region.Key", Op: "in", Value: auth.RowValue{UserCard: &auth.UserCardSource{
+			Catalog: card.Name, AccountField: "Account", TablePart: "Directions", Column: "Direction",
+		}},
+	}}
+	scope := &auth.MandatoryRowAccess{Rules: auth.RowAccess{Documents: map[string]auth.RowPolicies{doc.Name: policies}}}
+	lookup := scopedLookup{entities: map[string]*metadata.Entity{
+		doc.Name: doc, line.Name: line, address.Name: address, region.Name: region, card.Name: card,
+	}, scope: scope}
+	role := &auth.Role{Name: "Reader", Permissions: auth.Permission{Documents: map[string][]string{doc.Name: {"read"}}}}
+	user := &auth.User{ID: "synthetic", Roles: []*auth.Role{role}}
+	dc := DecisionContext{Lookup: lookup, Resolver: cardValueResolver{directions: []any{"mine"}}}
+	decision, err := DecideWithContext(t.Context(), user, "document", doc.Name, "read", doc, dc)
+	if err != nil || !decision.Allowed || decision.Unrestricted {
+		t.Fatalf("nested decision = %+v, %v", decision, err)
+	}
+	pred := decision.Predicate
+	for _, ref := range []string{"Line", "Address", "Region"} {
+		if pred == nil || pred.Field != ref {
+			t.Fatalf("expected reference %s in %+v", ref, pred)
+		}
+		pred = pred.RefPredicate
+	}
+	if pred == nil || pred.Field != "Key" || pred.Op != "in" || len(pred.Values) != 1 || pred.Values[0] != "mine" {
+		t.Fatalf("unexpected leaf %v", pred)
+	}
+}
