@@ -145,6 +145,7 @@ td:has(a[data-sheet-reference]):hover{cursor:pointer;box-shadow:inset 0 0 0 100v
 		sb.WriteString(` class="sheet-frozen"`)
 	}
 	maxRow, maxCol := d.ContentBounds()
+	groupRows := d.htmlGroupRows(maxRow)
 	fitted := d.FittedTableFirstRow > 0
 	if fitted {
 		width := 0.0
@@ -177,6 +178,7 @@ td:has(a[data-sheet-reference]):hover{cursor:pointer;box-shadow:inset 0 0 0 100v
 		} else {
 			sb.WriteString("<tr>")
 		}
+		firstCell := true
 		for col := 0; col <= maxCol; col++ {
 			if covered[CellKey{row, col}] {
 				continue
@@ -262,8 +264,17 @@ td:has(a[data-sheet-reference]):hover{cursor:pointer;box-shadow:inset 0 0 0 100v
 				}
 			}
 
+			groupLabel := firstCell && groupRows != nil && groupRows[row].level > 0 &&
+				(groupRows[row].header || (text != "" && cell != nil && (cell.Align == "" || cell.Align == "left")))
+			firstCell = false
+			if groupLabel {
+				if style != "" {
+					style += ";"
+				}
+				style += fmt.Sprintf("text-align:left;padding-inline-start:%dpx", groupRows[row].padding())
+			}
 			if opts.CellTextFlow && cell != nil && text != "" && cell.RichHTML == "" && cell.Picture == "" {
-				if (fitted && row >= d.FittedTableFirstRow-1) || cell.WrapText || cell.ColSpan > 1 || cell.RowSpan > 1 {
+				if groupLabel || (fitted && row >= d.FittedTableFirstRow-1) || cell.WrapText || cell.ColSpan > 1 || cell.RowSpan > 1 {
 					attrs += ` class="sheet-wrap-text"`
 				} else {
 					end := col
@@ -379,19 +390,24 @@ func buildCellStyle(cell *Cell, width, height float64) string {
 // при наличии хотя бы одной стороны переопределяются все четыре, иначе
 // применяется таблично-широкая рамка (Border == "none" → border:none).
 func borderStyles(cell *Cell) []string {
+	color := safeColor(cell.BorderColor)
 	if hasPerSideBorders(cell) {
 		return []string{
-			"border-left:" + cssBorder(cell.BorderLeft),
-			"border-top:" + cssBorder(cell.BorderTop),
-			"border-right:" + cssBorder(cell.BorderRight),
-			"border-bottom:" + cssBorder(cell.BorderBottom),
+			"border-left:" + cssBorder(cell.BorderLeft, color),
+			"border-top:" + cssBorder(cell.BorderTop, color),
+			"border-right:" + cssBorder(cell.BorderRight, color),
+			"border-bottom:" + cssBorder(cell.BorderBottom, color),
 		}
 	}
-	if strings.EqualFold(cell.Border, "none") {
+	switch strings.ToLower(strings.TrimSpace(cell.Border)) {
+	case "none":
 		return []string{"border:none"}
-	}
-	if strings.EqualFold(cell.Border, "hair") {
-		return []string{"border:" + cssBorder("hair")}
+	case "hair", "medium", "thick":
+		return []string{"border:" + cssBorder(cell.Border, color)}
+	case "all", "thin":
+		if color != "" {
+			return []string{"border:" + cssBorder("thin", color)}
+		}
 	}
 	return nil
 }
@@ -403,18 +419,21 @@ func hasPerSideBorders(cell *Cell) bool {
 }
 
 // cssBorder переводит пресет стороны в CSS-объявление рамки.
-func cssBorder(side string) string {
-	switch strings.ToLower(side) {
+func cssBorder(side, color string) string {
+	if color == "" {
+		color = "#000"
+	}
+	switch strings.ToLower(strings.TrimSpace(side)) {
 	case "", "none":
 		return "none"
 	case "medium":
-		return "1.5px solid #000"
+		return "1.5px solid " + color
 	case "thick":
-		return "2px solid #000"
+		return "2px solid " + color
 	case "hair":
-		return "0.25pt solid #000"
+		return "0.25pt solid " + color
 	default: // thin
-		return "1px solid #000"
+		return "1px solid " + color
 	}
 }
 
