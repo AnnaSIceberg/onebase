@@ -49,30 +49,51 @@ func (b *Workbook) AddAppendMonthSheet(name string, doc *Document) error {
 	return nil
 }
 
-func checkAppendMonthCoverage(f *excelize.File, name string, incoming workbookDateSpan) error {
+func sheetDateSpan(f *excelize.File, name string) (workbookDateSpan, error) {
+	var existing workbookDateSpan
 	rows, err := f.Rows(name)
 	if err != nil {
-		return err
+		return existing, err
 	}
 	defer rows.Close()
 	if !rows.Next() {
-		return rows.Error()
+		return existing, rows.Error()
 	}
 	headers, err := rows.Columns()
 	if err != nil {
-		return err
+		return existing, err
 	}
-	var existing workbookDateSpan
 	for col := 2; col < len(headers); col++ {
 		existing.include(headers[col])
 	}
-	if existing.first.IsZero() {
-		return nil
-	}
-	if existing.first.Before(incoming.first) || existing.last.After(incoming.last) {
-		return fmt.Errorf("лист %q уже содержит дни %s–%s, а данные дописывания покрывают %s–%s. Книга сохранена без изменений",
-			name, existing.first.Format(appendMonthDateFormat), existing.last.Format(appendMonthDateFormat),
-			incoming.first.Format(appendMonthDateFormat), incoming.last.Format(appendMonthDateFormat))
+	return existing, nil
+}
+
+func checkAppendMonthCoverage(f *excelize.File, names []string, target string, incoming workbookDateSpan) error {
+	lastMonth := time.Date(incoming.last.Year(), incoming.last.Month(), 1, 0, 0, 0, 0, time.UTC)
+	for _, name := range names {
+		existing, err := sheetDateSpan(f, name)
+		if err != nil {
+			return err
+		}
+		if existing.first.IsZero() {
+			continue
+		}
+		if name == target {
+			if existing.first.Before(incoming.first) || existing.last.After(incoming.last) {
+				return fmt.Errorf("лист %q уже содержит дни %s–%s, а данные дописывания покрывают %s–%s. Книга сохранена без изменений",
+					name, existing.first.Format(appendMonthDateFormat), existing.last.Format(appendMonthDateFormat),
+					incoming.first.Format(appendMonthDateFormat), incoming.last.Format(appendMonthDateFormat))
+			}
+			continue
+		}
+		// Updating an earlier month would recalculate the year from only a
+		// prefix of the existing months even when the target daily tab is full.
+		if existing.first.Year() == existing.last.Year() && existing.first.Month() == existing.last.Month() &&
+			existing.first.After(lastMonth.AddDate(0, 1, -1)) {
+			return fmt.Errorf("книга уже содержит более поздний месяц %s (лист %q). Дописывайте последний месяц книги. Книга сохранена без изменений",
+				existing.first.Format("01.2006"), name)
+		}
 	}
 	return nil
 }

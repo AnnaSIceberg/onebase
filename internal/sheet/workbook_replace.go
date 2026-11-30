@@ -93,8 +93,8 @@ func (b *Workbook) ReplaceXLSX(src io.Reader) (data []byte, err error) {
 		return nil, err
 	}
 	for _, sh := range b.sheets {
-		if sh.month != nil && before[sh.name] != "" {
-			if err := checkAppendMonthCoverage(f, sh.name, *sh.month); err != nil {
+		if sh.month != nil {
+			if err := checkAppendMonthCoverage(f, names, sh.name, *sh.month); err != nil {
 				return nil, err
 			}
 		}
