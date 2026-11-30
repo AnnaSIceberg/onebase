@@ -1361,6 +1361,8 @@ func (s *Server) resolveRefs(ctx context.Context, entity *metadata.Entity, rows 
 					row[f.Name] = label
 				} else if restricted {
 					row[f.Name] = ""
+					cellValues, _ := row["_ob_cell_values"].(map[string]string)
+					delete(cellValues, f.Name)
 				}
 			}
 		}
