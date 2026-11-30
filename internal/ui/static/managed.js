@@ -64,6 +64,23 @@ function obManagedIsReservedVirtualColumnName(name) {
     normalized === '__proto__';
 }
 
+function obManagedBoolLabel(value) {
+  if (value === true || value === "true" || value === 1 || value === "1") return "Да";
+  if (value === false || value === "false" || value === 0 || value === "0") return "Нет";
+  return value == null ? "" : obManagedEscapeHTML(String(value));
+}
+function obAppendTableCheckbox(cell, checkbox) {
+  checkbox.classList.add('ob-tp-bool');
+  cell.appendChild(checkbox);
+  var labels = document.createElement('span');
+  labels.className = 'ob-tp-bool-text';
+  [true, false].forEach(function(value) {
+    var label = document.createElement('span');
+    label.textContent = obManagedBoolLabel(value);
+    labels.appendChild(label);
+  });
+  cell.appendChild(labels);
+}
 function obManagedEscapeHTML(value) {
   var entities = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'};
   return String(value).replace(/[&<>"']/g, function(ch) { return entities[ch]; });
@@ -927,7 +944,7 @@ window.obManagedApplyHints = obManagedApplyHints;
       mirror.style.display = src.style.display === 'none' ? 'none' : '';
       var control = src.querySelector('select, textarea, input:not([type=hidden])');
       var text = '';
-      if (control && control.type === 'checkbox') text = control.checked ? '✓' : '—';
+      if (control && control.type === 'checkbox') text = obManagedBoolLabel(control.checked);
       else if (control && control.tagName === 'SELECT') {
         var opt = control.options[control.selectedIndex];
         text = opt && control.value ? opt.text : '';
@@ -1122,7 +1139,7 @@ window.obManagedApplyHints = obManagedApplyHints;
             cb.name = 'tp.' + tpName + '.' + idx + '.' + f.name;
             cb.checked = (v === true || v === 1 || v === '1' || v === 'true');
             cb.disabled = readOnly;
-            td.appendChild(cb);
+            obAppendTableCheckbox(td, cb);
           } else {
             const inp = document.createElement('input');
             inp.name = 'tp.' + tpName + '.' + idx + '.' + f.name;
@@ -1160,7 +1177,7 @@ window.obManagedApplyHints = obManagedApplyHints;
           const td = document.createElement('td');
           td.setAttribute('data-ob-virtual-col', name);
           const value = Object.prototype.hasOwnProperty.call(row, name) ? row[name] : '';
-          td.textContent = value == null ? '' : String(value);
+          td.textContent = typeof value === 'boolean' ? obManagedBoolLabel(value) : (value == null ? '' : String(value));
           tr.appendChild(td);
         });
         if (!fixedRows) {
@@ -1284,7 +1301,8 @@ window.obManagedApplyHints = obManagedApplyHints;
       // Длинное значение нередактируемой ячейки обрезается многоточием —
       // целиком его показывает подсказка (таблица-выдача, #2275).
       if (inp.readOnly && inp.type === 'text') inp.title = inp.value;
-      td.appendChild(inp);
+      if (type === 'bool') obAppendTableCheckbox(td, inp);
+      else td.appendChild(inp);
       // Disabled checkboxes do not participate in FormData. Only the writable
       // placement carries a single successful value for a protected column.
       if (type === 'bool' && columnReadOnly && !readOnly) {
@@ -5174,9 +5192,7 @@ function obGridColumnWidths(columns) {
         col.cssClass = "ob-bool";
         col.editor = Slick.Editors.Checkbox;
         col.formatter = function(row, cell, value) {
-          var on = (value === true || value === "true" || value === 1 || value === "1");
-          return on ? '<span style="color:#16a34a;font-weight:700">✓</span>'
-                    : '<span style="color:#cbd5e1">—</span>';
+          return obManagedBoolLabel(value);
         };
       } else if (c.type === "date") {
         // До #1077 ветки для даты здесь не было вовсе: колонка падала в else,

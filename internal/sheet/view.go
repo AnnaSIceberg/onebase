@@ -2,11 +2,11 @@ package sheet
 
 import (
 	"fmt"
-	"github.com/ivantit66/onebase/internal/format1c"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/ivantit66/onebase/internal/format1c"
 	"github.com/shopspring/decimal"
 )
 
@@ -139,6 +139,9 @@ func parseNumberStyle(format string) numberStyle {
 }
 
 func (c *Cell) DisplayText() string {
+	if value, ok := c.Value.(bool); ok {
+		return format1c.Bool(value)
+	}
 	if c.Format == "" || c.Format == "General" {
 		return c.Text
 	}

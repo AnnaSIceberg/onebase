@@ -35,6 +35,9 @@ var periodCalls = map[string]bool{
 // («01.09.2026 0:00:00», час без ведущего нуля), остальные — как дата
 // детальной записи.
 func (p reportCompositionPresentation) groupLabel(field string, v any) string {
+	if _, ok := v.(bool); ok {
+		return groupLabel(v)
+	}
 	if format := p.formats[strings.ToLower(field)]; format != "" && v != nil {
 		value := v
 		if t, ok := detailMoment(v); ok {

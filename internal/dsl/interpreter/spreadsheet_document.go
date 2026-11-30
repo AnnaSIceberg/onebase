@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ivantit66/onebase/internal/format1c"
 	"github.com/ivantit66/onebase/internal/sheet"
 )
 
@@ -880,6 +881,9 @@ func NewSpreadsheetFunctions() map[string]any {
 // cellText — текст значения параметра ячейки: числовой ноль, как в 1С, пуст
 // (ячейка без формата не показывает «0»); остальное — как strArg.
 func cellText(v any) string {
+	if b, ok := v.(bool); ok {
+		return format1c.Bool(b)
+	}
 	if _, isString := v.(string); !isString {
 		if f, ok := toFloat(v); ok && isExactZero(v, f) {
 			return ""

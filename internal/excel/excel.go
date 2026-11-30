@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/ivantit66/onebase/internal/format1c"
 	"github.com/xuri/excelize/v2"
 
 	oblog "github.com/ivantit66/onebase/internal/logging"
@@ -197,7 +198,7 @@ func ExportListWithRowStyles(cols []string, rows [][]any, rowStyles []RowStyle, 
 				sh.setCell(cell, "")
 				sh.setStyle(cell, cellStyle)
 			default:
-				sh.setCell(cell, fmt.Sprintf("%v", v))
+				sh.setCell(cell, fmt.Sprint(format1c.DisplayValue(v)))
 				sh.setStyle(cell, cellStyle)
 			}
 			var rowStyle RowStyle
@@ -226,7 +227,7 @@ func ExportListWithRowStyles(cols []string, rows [][]any, rowStyles []RowStyle, 
 		maxLen := len(col)
 		for _, row := range rows {
 			if ci < len(row) {
-				s := fmt.Sprintf("%v", row[ci])
+				s := fmt.Sprint(format1c.DisplayValue(row[ci]))
 				if len(s) > maxLen {
 					maxLen = len(s)
 				}
@@ -272,7 +273,7 @@ func reportListColumnWidth(header string, rows [][]any, column int) float64 {
 		if date, ok := row[column].(time.Time); ok {
 			measure(date.Format("02.01.2006"))
 		} else {
-			measure(fmt.Sprint(row[column]))
+			measure(fmt.Sprint(format1c.DisplayValue(row[column])))
 		}
 	}
 	return min(255, max(8, float64(max(maxWord, min(maxLine, 40)))*1.3+2))
@@ -353,7 +354,7 @@ func WriteList(w io.Writer, cols []string, rows [][]any) error {
 		maxLen := len(cols[ci])
 		for _, row := range rows {
 			if ci < len(row) {
-				if s := fmt.Sprintf("%v", row[ci]); len(s) > maxLen {
+				if s := fmt.Sprint(format1c.DisplayValue(row[ci])); len(s) > maxLen {
 					maxLen = len(s)
 				}
 			}
@@ -399,7 +400,7 @@ func WriteList(w io.Writer, cols []string, rows [][]any) error {
 			case nil:
 				cells[ci] = excelize.Cell{StyleID: cellStyle, Value: ""}
 			default:
-				cells[ci] = excelize.Cell{StyleID: cellStyle, Value: fmt.Sprintf("%v", v)}
+				cells[ci] = excelize.Cell{StyleID: cellStyle, Value: fmt.Sprint(format1c.DisplayValue(v))}
 			}
 		}
 		cellRef, _ := excelize.CoordinatesToCellName(1, ri+2)

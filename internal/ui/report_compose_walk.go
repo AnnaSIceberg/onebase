@@ -64,5 +64,8 @@ func reportGroupPathSegment(key any, reference bool, position int) string {
 		// reserved for request-local group positions and contains no UUID.
 		return "%ref" + strconv.Itoa(position)
 	}
+	if value, ok := key.(bool); ok {
+		return strconv.FormatBool(value)
+	}
 	return pathSeg(fmtVal(key))
 }
