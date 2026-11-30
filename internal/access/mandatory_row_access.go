@@ -23,6 +23,20 @@ func HasMandatoryRowPolicy(u *auth.User, lookup EntityLookup, kind, entity, op s
 	return config.AppliesTo(u) && config.Rules.HasPolicy(kind, entity, op)
 }
 
+// MandatoryRowAccessApplies reports whether the actor is subject to the
+// configured mandatory scope, including the live service-card exception.
+func MandatoryRowAccessApplies(ctx context.Context, u *auth.User, dc DecisionContext) (bool, error) {
+	return mandatoryRowAccessApplies(ctx, u, mandatoryRowAccess(dc.Lookup), dc)
+}
+
+func mandatoryRowAccessApplies(ctx context.Context, u *auth.User, config *auth.MandatoryRowAccess, dc DecisionContext) (bool, error) {
+	if !config.AppliesTo(u) {
+		return false, nil
+	}
+	exempt, err := serviceAccount(ctx, u, config.ServiceFlag, dc)
+	return !exempt && err == nil, err
+}
+
 func serviceAccount(ctx context.Context, u *auth.User, src *auth.UserCardSource, dc DecisionContext) (bool, error) {
 	if src == nil {
 		return false, nil
@@ -47,18 +61,18 @@ func serviceAccount(ctx context.Context, u *auth.User, src *auth.UserCardSource,
 
 func applyMandatoryRowAccess(ctx context.Context, u *auth.User, kind, entity, op string, meta *metadata.Entity, dc DecisionContext, base Decision) (Decision, error) {
 	config := mandatoryRowAccess(dc.Lookup)
-	if !config.AppliesTo(u) {
+	if config == nil {
 		return base, nil
 	}
 	policy, ok := config.Rules.Policy(kind, entity, op)
 	if !ok {
 		return base, nil
 	}
-	exempt, err := serviceAccount(ctx, u, config.ServiceFlag, dc)
+	applies, err := mandatoryRowAccessApplies(ctx, u, config, dc)
 	if err != nil {
 		return Decision{}, err
 	}
-	if exempt {
+	if !applies {
 		return base, nil
 	}
 	prepared, missing, err := prepareCardPolicy(ctx, policy, u, meta, dc, false)
