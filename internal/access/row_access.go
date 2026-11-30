@@ -29,6 +29,14 @@ func DecideWithLookup(u *auth.User, kind, entity, op string, meta *metadata.Enti
 }
 
 func DecideWithContext(ctx context.Context, u *auth.User, kind, entity, op string, meta *metadata.Entity, dc DecisionContext) (Decision, error) {
+	decision, err := decideRoleAccess(ctx, u, kind, entity, op, meta, dc)
+	if err != nil || !decision.Allowed {
+		return decision, err
+	}
+	return applyMandatoryRowAccess(ctx, u, kind, entity, op, meta, dc, decision)
+}
+
+func decideRoleAccess(ctx context.Context, u *auth.User, kind, entity, op string, meta *metadata.Entity, dc DecisionContext) (Decision, error) {
 	lookup := dc.Lookup
 	if u == nil || u.IsAdmin {
 		return Decision{Allowed: true, Unrestricted: true}, nil

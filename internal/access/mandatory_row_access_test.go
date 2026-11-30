@@ -1,0 +1,89 @@
+package access
+
+import (
+	"context"
+	"testing"
+
+	"github.com/ivantit66/onebase/internal/auth"
+	"github.com/ivantit66/onebase/internal/metadata"
+	"github.com/ivantit66/onebase/internal/storage"
+)
+
+type scopedLookup struct {
+	entities map[string]*metadata.Entity
+	scope    *auth.MandatoryRowAccess
+}
+
+func (l scopedLookup) GetEntity(name string) *metadata.Entity       { return l.entities[name] }
+func (l scopedLookup) MandatoryRowAccess() *auth.MandatoryRowAccess { return l.scope }
+
+type cardValueResolver struct {
+	service    bool
+	directions []any
+}
+
+func (r cardValueResolver) ReadUserCardSource(_ context.Context, desc storage.UserCardDescriptor, _ string) (storage.UserCardValue, error) {
+	if desc.TablePart != nil {
+		return storage.UserCardValue{Available: len(r.directions) > 0, Values: r.directions}, nil
+	}
+	return storage.UserCardValue{Available: true, Value: r.service}, nil
+}
+
+func TestMandatoryRowAccessSurvivesUnrestrictedRole(t *testing.T) {
+	doc := &metadata.Entity{Name: "Job", Kind: metadata.KindDocument, Fields: []metadata.Field{
+		{Name: "Direction", Type: metadata.FieldTypeString},
+	}}
+	card := &metadata.Entity{Name: "Staff", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+		{Name: "Account", Type: metadata.FieldTypeString, RefEntity: "_users"},
+		{Name: "Service", Type: metadata.FieldTypeBool},
+	}, TableParts: []metadata.TablePart{{Name: "Directions", Fields: []metadata.Field{{Name: "Direction", Type: metadata.FieldTypeString}}}}}
+	scope := &auth.MandatoryRowAccess{
+		ExceptRoles: []string{"Operator"},
+		ServiceFlag: &auth.UserCardSource{Catalog: card.Name, AccountField: "Account", Field: "Service"},
+		Rules: auth.RowAccess{Documents: map[string]auth.RowPolicies{
+			doc.Name: {"read": {Field: "Direction", Op: "in", Value: auth.RowValue{UserCard: &auth.UserCardSource{
+				Catalog: card.Name, AccountField: "Account", TablePart: "Directions", Column: "Direction",
+			}}}},
+		}},
+	}
+	lookup := scopedLookup{entities: map[string]*metadata.Entity{doc.Name: doc, card.Name: card}, scope: scope}
+	fullGrant := &auth.Role{Name: "Additional", Permissions: auth.Permission{Documents: map[string][]string{doc.Name: {"read"}}}}
+	ordinary := &auth.Role{Name: "Warehouse"}
+	operator := &auth.Role{Name: "Operator"}
+	u := &auth.User{ID: "synthetic", Roles: []*auth.Role{ordinary, fullGrant}}
+	decide := func(u *auth.User, resolver UserCardResolver) Decision {
+		decision, err := DecideWithContext(context.Background(), u, "document", doc.Name, "read", doc, DecisionContext{Lookup: lookup, Resolver: resolver})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return decision
+	}
+	decision := decide(u, cardValueResolver{directions: []any{"LPC-own"}})
+	if !decision.Allowed || decision.Unrestricted || decision.Predicate == nil || decision.Predicate.Op != "in" {
+		t.Fatalf("unconditional role widened the project rule: %+v", decision)
+	}
+	empty := decide(u, cardValueResolver{})
+	if empty.Unrestricted || empty.Predicate == nil {
+		t.Fatalf("empty directions made the scope unrestricted: %+v", empty)
+	}
+	if svc := decide(u, cardValueResolver{service: true}); !svc.Allowed || !svc.Unrestricted {
+		t.Fatalf("service exemption: %+v", svc)
+	}
+	u.Roles = append(u.Roles, operator)
+	if special := decide(u, nil); !special.Allowed || !special.Unrestricted {
+		t.Fatalf("operator exemption: %+v", special)
+	}
+	if denied := decide(&auth.User{ID: "synthetic", Roles: []*auth.Role{operator}}, nil); denied.Allowed {
+		t.Fatal("scope exemption granted an object permission")
+	}
+	fixedReportUser := &auth.User{ID: "synthetic", Roles: []*auth.Role{ordinary}}
+	resolver := cardValueResolver{directions: []any{"LPC-own"}}
+	if direct := decide(fixedReportUser, resolver); direct.Allowed {
+		t.Fatal("the project policy granted direct read")
+	}
+	predicates, err := QueryRowFiltersWithContext(context.Background(), fixedReportUser,
+		[]*metadata.Entity{doc}, nil, nil, nil, DecisionContext{Lookup: lookup, Resolver: resolver})
+	if err != nil || len(predicates) != 1 {
+		t.Fatalf("missing scoped predicate for an explicitly allowed fixed report source: %v", err)
+	}
+}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/ivantit66/onebase/internal/access"
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
 	"github.com/ivantit66/onebase/internal/incident"
@@ -91,7 +92,10 @@ func New(reg *runtime.Registry, store *storage.DB, interp *interpreter.Interpret
 	authH := &auth.Handlers{
 		Repo:    authRepo,
 		Auditor: store,
-		Codes:   auth.NewOneTimeCodes(30 * time.Second),
+		LoginGate: func(ctx context.Context, user *auth.User) (string, error) {
+			return access.CheckMandatoryLogin(ctx, user, access.RuntimeContext(reg, store), store, authRepo)
+		},
+		Codes: auth.NewOneTimeCodes(30 * time.Second),
 		// Secure-куки: явный ONEBASE_SECURE_COOKIES ИЛИ https в публичном адресе
 		// (SEC-05). За HTTPS-терминатором r.TLS у запроса пустой, и без этого
 		// вывода куки уходили бы без флага Secure, хотя соединение до

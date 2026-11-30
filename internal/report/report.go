@@ -52,8 +52,9 @@ type ParamEnhancements struct {
 }
 
 type ParamChoiceFilter struct {
-	Field string `yaml:"field"`
-	Param string `yaml:"param"`
+	Field                 string `yaml:"field,omitempty"`
+	Param                 string `yaml:"param,omitempty"`
+	ExcludeIfReferencedBy string `yaml:"exclude_if_referenced_by,omitempty"`
 }
 
 type Report struct {

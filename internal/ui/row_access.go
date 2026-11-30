@@ -576,7 +576,10 @@ func (s *Server) rowAccessRestricted(ctx context.Context, entity *metadata.Entit
 	if entity == nil {
 		return false
 	}
-	return access.HasRestrictedPolicy(auth.UserFromContext(ctx), string(entity.Kind), entity.Name, op)
+	u := auth.UserFromContext(ctx)
+	kind := string(entity.Kind)
+	return access.HasMandatoryRowPolicy(u, s.reg, kind, entity.Name, op) ||
+		access.HasRestrictedPolicy(u, kind, entity.Name, op)
 }
 
 func (s *Server) rowAllowsSelected(ctx context.Context, entity *metadata.Entity, row map[string]any) bool {

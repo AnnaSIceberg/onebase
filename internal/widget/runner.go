@@ -274,7 +274,8 @@ func (r *Runner) RunWithOptions(ctx context.Context, w *metadata.Widget, opts Ru
 	if opts.CellFilter != nil {
 		return r.runOnce(ctx, w, params, opts.CellFilter, true)
 	}
-	if r.Cache != nil && w.Type != metadata.WidgetTypeActions {
+	// Staff-card rules can change without a role or session change.
+	if r.Cache != nil && w.Type != metadata.WidgetTypeActions && !r.Reg.MandatoryRowAccess().AppliesTo(r.User) {
 		security, cacheable := securityFingerprint(r.User)
 		if !cacheable {
 			return r.runOnce(ctx, w, params, nil, opts.CaptureCellValues)

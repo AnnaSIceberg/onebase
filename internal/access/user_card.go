@@ -69,6 +69,11 @@ func userCardDescriptor(src *auth.UserCardSource, target *metadata.Entity, field
 		return fail("unknown target")
 	}
 	tf, ok := concreteField(target, field)
+	if !ok && (strings.EqualFold(field, "id") || strings.EqualFold(field, "Ссылка")) &&
+		strings.EqualFold(desc.Field.RefEntity, target.Name) {
+		// Primary keys are references to their own entity for membership tests.
+		return desc, nil
+	}
 	if !ok {
 		return fail("target must be an ordinary field")
 	}
