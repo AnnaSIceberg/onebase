@@ -124,17 +124,29 @@ func selectUserCardDescriptor(src *auth.UserCardSource, lookup EntityLookup) (st
 		return fail(err.Error())
 	}
 	desc := storage.UserCardDescriptor{Catalog: catalog, AccountField: account, Field: value, TablePart: tablePart}
+	var projectedCatalog *metadata.Entity
 	if projected {
-		entity := lookup.GetEntity(value.RefEntity)
-		if entity == nil || entity.Kind != metadata.KindCatalog || tablePart == nil {
-			return fail("projected column requires a table-part catalog reference")
+		next := &desc.Through
+		for _, segment := range strings.Split(referencedField, ".") {
+			projectedCatalog = lookup.GetEntity(desc.Field.RefEntity)
+			if projectedCatalog == nil || projectedCatalog.Kind != metadata.KindCatalog || tablePart == nil {
+				return fail("projected column requires a table-part catalog reference")
+			}
+			field, ok := concreteField(projectedCatalog, segment)
+			if !ok {
+				return fail("unknown projected field")
+			}
+			ref := &storage.UserCardReference{Catalog: projectedCatalog, Column: desc.Field}
+			*next = ref
+			next = &ref.Next
+			desc.Field = field
 		}
-		field, ok := concreteField(entity, referencedField)
-		if !ok {
-			return fail("unknown projected field")
+	}
+	if src.FallbackToReference {
+		if projectedCatalog == nil || !strings.EqualFold(desc.Field.RefEntity, projectedCatalog.Name) {
+			return fail("fallback_to_reference requires a projected reference to its own catalog")
 		}
-		desc.Through = &storage.UserCardReference{Catalog: entity, Column: value}
-		desc.Field = field
+		desc.FallbackToReference = true
 	}
 	switch {
 	case desc.Field.RefEntity != "", metadata.IsEnum(desc.Field.Type):
@@ -273,10 +285,8 @@ func CanonicalRowAccess(in auth.RowAccess, lookup EntityLookup) (auth.RowAccess,
 			if desc.TablePart != nil {
 				p.Value.UserCard.Field = ""
 				p.Value.UserCard.TablePart = desc.TablePart.Name
-				p.Value.UserCard.Column = desc.Field.Name
-				if desc.Through != nil {
-					p.Value.UserCard.Column = desc.Through.Column.Name + "." + desc.Field.Name
-				}
+				p.Value.UserCard.Column = desc.ColumnPath()
+				p.Value.UserCard.FallbackToReference = desc.FallbackToReference
 			}
 		}
 		p.All = append([]auth.RowPolicy(nil), p.All...)

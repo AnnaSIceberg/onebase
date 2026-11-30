@@ -14,17 +14,27 @@ import (
 // UserCardDescriptor contains only statically resolved metadata. It grants a
 // narrow infrastructure read, independent of RBAC/RLS of the catalog itself.
 type UserCardDescriptor struct {
-	Catalog      *metadata.Entity
-	AccountField metadata.Field
-	Field        metadata.Field
-	TablePart    *metadata.TablePart
-	Through      *UserCardReference
+	Catalog             *metadata.Entity
+	AccountField        metadata.Field
+	Field               metadata.Field
+	TablePart           *metadata.TablePart
+	Through             *UserCardReference
+	FallbackToReference bool
 }
 
 // UserCardReference selects a field of the catalog referenced by a table-part column.
 type UserCardReference struct {
 	Catalog *metadata.Entity
 	Column  metadata.Field
+	Next    *UserCardReference
+}
+
+func (d UserCardDescriptor) ColumnPath() string {
+	var parts []string
+	for ref := d.Through; ref != nil; ref = ref.Next {
+		parts = append(parts, ref.Column.Name)
+	}
+	return strings.Join(append(parts, d.Field.Name), ".")
 }
 
 type UserCardValue struct {
@@ -75,17 +85,25 @@ func (db *DB) ReadUserCardSource(ctx context.Context, desc UserCardDescriptor, u
 	} else {
 		valueColumn := "v." + metadata.ColumnName(desc.Field)
 		join, scope := "", ""
-		if desc.Through != nil {
-			if desc.Through.Catalog == nil || desc.Through.Catalog.Kind != metadata.KindCatalog {
+		previous := "v"
+		for index, ref := 0, desc.Through; ref != nil; index, ref = index+1, ref.Next {
+			if ref.Catalog == nil || ref.Catalog.Kind != metadata.KindCatalog {
 				return UserCardValue{}, fmt.Errorf("invalid user_card reference")
 			}
-			valueColumn = "projected." + metadata.ColumnName(desc.Field)
-			join = fmt.Sprintf(" JOIN %s AS projected ON projected.id = v.%s",
-				metadata.TableName(desc.Through.Catalog.Name), metadata.ColumnName(desc.Through.Column))
-			scope = " AND " + valueColumn + " IS NOT NULL"
-			if desc.Through.Catalog.Hierarchical {
-				scope += " AND projected.is_folder = " + boolFalseLit(d)
+			alias := fmt.Sprintf("projected_%d", index)
+			join += fmt.Sprintf(" JOIN %s AS %s ON %s.id = %s.%s",
+				metadata.TableName(ref.Catalog.Name), alias, alias, previous, metadata.ColumnName(ref.Column))
+			if ref.Catalog.Hierarchical {
+				scope += " AND " + alias + ".is_folder = " + boolFalseLit(d)
 			}
+			previous = alias
+		}
+		if desc.Through != nil {
+			valueColumn = previous + "." + metadata.ColumnName(desc.Field)
+			if desc.FallbackToReference {
+				valueColumn = "COALESCE(" + valueColumn + ", " + previous + ".id)"
+			}
+			scope += " AND " + valueColumn + " IS NOT NULL"
 		}
 		// Limit RAW rows before deduplication. A NULL row ID after the left
 		// join denotes an empty table part, not a selected empty value.

@@ -87,3 +87,38 @@ func TestMandatoryRowAccessSurvivesUnrestrictedRole(t *testing.T) {
 		t.Fatalf("missing scoped predicate for an explicitly allowed fixed report source: %v", err)
 	}
 }
+
+func TestProjectedUserCardReferenceFallback(t *testing.T) {
+	branch := &metadata.Entity{Name: "Branch", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+		{Name: "Classifier", RefEntity: "Branch", Type: metadata.FieldType("reference:Branch")},
+		{Name: "Name", Type: metadata.FieldTypeString},
+	}}
+	direction := &metadata.Entity{Name: "Direction", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+		{Name: "Branch", RefEntity: "Branch", Type: metadata.FieldType("reference:Branch")},
+	}}
+	staff := &metadata.Entity{Name: "Staff", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+		{Name: "Account", RefEntity: "_users", Type: metadata.FieldType("reference:_users")},
+	}, TableParts: []metadata.TablePart{{Name: "Directions", Fields: []metadata.Field{
+		{Name: "Direction", RefEntity: "Direction", Type: metadata.FieldType("reference:Direction")},
+	}}}}
+	lookup := scopedLookup{entities: map[string]*metadata.Entity{
+		staff.Name: staff, direction.Name: direction, branch.Name: branch,
+	}}
+	src := &auth.UserCardSource{
+		Catalog: staff.Name, AccountField: "Account", TablePart: "Directions",
+		Column: "direction.branch.classifier", FallbackToReference: true,
+	}
+	descriptor, err := selectUserCardDescriptor(src, lookup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if descriptor.ColumnPath() != "Direction.Branch.Classifier" || !descriptor.FallbackToReference ||
+		descriptor.Through.Next.Catalog != branch {
+		t.Fatalf("unexpected classifier projection: %+v", descriptor)
+	}
+
+	src.Column = "Direction.Branch.Name"
+	if _, err := selectUserCardDescriptor(src, lookup); err == nil {
+		t.Fatal("reference fallback must reject a scalar projected field")
+	}
+}

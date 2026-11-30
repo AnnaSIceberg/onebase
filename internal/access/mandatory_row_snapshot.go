@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"sort"
+	"strconv"
 
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/storage"
@@ -31,7 +32,7 @@ func MandatoryRowSnapshot(ctx context.Context, u *auth.User, lookup EntityLookup
 	var addSources func(auth.RowPolicy)
 	addSources = func(policy auth.RowPolicy) {
 		if src := policy.Value.UserCard; src != nil {
-			key := src.Catalog + "\x00" + src.AccountField + "\x00" + src.Field + "\x00" + src.TablePart + "\x00" + src.Column
+			key := src.Catalog + "\x00" + src.AccountField + "\x00" + src.Field + "\x00" + src.TablePart + "\x00" + src.Column + "\x00" + strconv.FormatBool(src.FallbackToReference)
 			sources[key] = *src
 		}
 		for _, child := range policy.All {

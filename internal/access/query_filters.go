@@ -123,8 +123,8 @@ type queryUserCardKey struct {
 	user, account, field string
 	card                 *metadata.Entity
 	part                 *metadata.TablePart
-	through              *metadata.Entity
-	throughColumn        string
+	columnPath           string
+	fallbackToReference  bool
 }
 
 type queryUserCardResolver struct {
@@ -133,9 +133,9 @@ type queryUserCardResolver struct {
 }
 
 func (r *queryUserCardResolver) ReadUserCardSource(ctx context.Context, desc storage.UserCardDescriptor, user string) (storage.UserCardValue, error) {
-	key := queryUserCardKey{user: user, card: desc.Catalog, account: desc.AccountField.Name, field: desc.Field.Name, part: desc.TablePart}
-	if desc.Through != nil {
-		key.through, key.throughColumn = desc.Through.Catalog, desc.Through.Column.Name
+	key := queryUserCardKey{
+		user: user, card: desc.Catalog, account: desc.AccountField.Name, field: desc.Field.Name, part: desc.TablePart,
+		columnPath: desc.ColumnPath(), fallbackToReference: desc.FallbackToReference,
 	}
 	if got, ok := r.values[key]; ok {
 		return got, nil
