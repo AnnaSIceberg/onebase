@@ -2,6 +2,7 @@ package ui
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/ivantit66/onebase/internal/dbtest"
 	"github.com/ivantit66/onebase/internal/dsl/ast"
 	"github.com/ivantit66/onebase/internal/metadata"
+	"github.com/ivantit66/onebase/internal/processor"
 	"github.com/ivantit66/onebase/internal/report"
 	"github.com/ivantit66/onebase/internal/runtime"
 	"github.com/ivantit66/onebase/internal/storage"
@@ -67,5 +69,52 @@ func TestReportSnapshotRejectsChangedMandatoryScope(t *testing.T) {
 		if code != http.StatusOK || strings.Contains(body, "VISIBLE") || !strings.Contains(body, "HIDDEN") {
 			t.Fatalf("unexpected rows in the regenerated report: HTTP %d", code)
 		}
+	})
+}
+
+func TestProcessorSnapshotRejectsChangedMandatoryScope(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		fixture := newTableCardFixture(t, db)
+		permissions := &fixture.user.Roles[0].Permissions
+		fixture.s.reg.SetMandatoryRowAccess(&auth.MandatoryRowAccess{Rules: permissions.RowAccess})
+		permissions.RowAccess = auth.RowAccess{}
+		form := processorExecutionForm(
+			&metadata.FormElement{Kind: metadata.FormElementButton, Name: "Build", Handlers: map[metadata.FormEventType]string{metadata.FormEventOnClick: "Build"}},
+			&metadata.FormElement{Kind: metadata.FormElementSpreadsheet, Name: "Sheet", DataPath: "Объект.Result"},
+		)
+		form.Attributes = []*metadata.FormAttribute{{Name: "Result", TypeRef: "SpreadsheetDocument"}}
+		form.ProgramAST = mustParse(t, `Процедура Build()
+ Док = Новый ТабличныйДокумент;
+ З = Новый Запрос;
+ З.Текст = "ВЫБРАТЬ Номер ИЗ Документ.Ордер";
+ НомерСтроки = 1;
+ Для Каждого Стр Из З.Выполнить() Цикл
+  Док.Ячейка(НомерСтроки, 1).Текст = Стр.Номер;
+  НомерСтроки = НомерСтроки + 1;
+ КонецЦикла;
+ Объект.Result = Док;
+КонецПроцедуры`)
+		proc := &processor.Processor{Name: "ScopedProcessor", Forms: []*metadata.FormModule{form}}
+		fixture.s.reg.LoadProcessors([]*processor.Processor{proc})
+		permissions.Processors = map[string][]string{proc.Name: {"run"}}
+		post := tabularHTTP(fixture.s, fixture.user, "same-session", http.MethodPost, "/ui/processor/ScopedProcessor/form-event",
+			url.Values{"_form": {form.Name}, "_element": {"Build"}, "_event": {string(metadata.FormEventOnClick)}})
+		resp := decodeFormEventResponse(t, post.Body.Bytes())
+		path := resp.TabularDocuments["result"]
+		if post.Code != http.StatusOK || !resp.OK || path == "" {
+			t.Fatalf("could not create processor result: %d %s", post.Code, post.Body.String())
+		}
+		check := func(expected int) {
+			t.Helper()
+			for _, suffix := range []string{"", "/xlsx"} {
+				view := tabularHTTP(fixture.s, fixture.user, "same-session", http.MethodGet, path+suffix, nil)
+				if view.Code != expected {
+					t.Fatalf("snapshot %q: HTTP %d, want %d", suffix, view.Code, expected)
+				}
+			}
+		}
+		check(http.StatusOK)
+		fixture.saveBranches(t, "B")
+		check(http.StatusNotFound)
 	})
 }

@@ -3515,21 +3515,32 @@ func (tr *translator) genInfoSlice(ir *metadata.InfoRegister, args [][]tok, dire
 			conds = append(conds, s)
 		}
 	}
-	if s, err := tr.rowFilterCondition("inforeg", ir.Name, storage.InfoRegisterPredicateEntity(ir), ""); err != nil {
+	if ir.Periodic && len(dims) > 0 {
+		// The virtual table picks the latest/earliest row by dimension key.
+		// A resource may move out of scope without changing that key. Apply
+		// row access to the selected row so the slice cannot resurrect an
+		// older visible value. Explicit slice arguments still filter inputs.
+		selectCols := append([]string{"period"}, append(append([]string{}, selDims...), resCols...)...)
+		where := strings.Join(conds, " AND ")
+		const sliceAlias = "__ob_info_slice"
+		filter, err := tr.rowFilterCondition("inforeg", ir.Name, storage.InfoRegisterPredicateEntity(ir), sliceAlias)
+		if err != nil {
+			return "", "", fmt.Errorf("row filter %s: %w", ir.Name, err)
+		}
+		order := []string{"period " + direction}
+		if filter == "" {
+			return d.LatestPerKey(selectCols, dims, order, tableName, "", where), alias, nil
+		}
+		latest := d.LatestPerKey([]string{"*"}, dims, order, tableName, "", where)
+		return "SELECT " + strings.Join(selectCols, ", ") + " FROM (" + latest + ") AS " + sliceAlias + " WHERE " + filter, alias, nil
+	}
+
+	if filter, err := tr.rowFilterCondition("inforeg", ir.Name, storage.InfoRegisterPredicateEntity(ir), ""); err != nil {
 		return "", "", fmt.Errorf("row filter %s: %w", ir.Name, err)
-	} else if s != "" {
-		conds = append(conds, s)
+	} else if filter != "" {
+		conds = append(conds, filter)
 	}
 	where := strings.Join(conds, " AND ")
-
-	if ir.Periodic && len(dims) > 0 {
-		// SELECT (per dim) the row with latest/earliest period — uses
-		// d.LatestPerKey, which gives DISTINCT ON for PG and ROW_NUMBER()
-		// OVER (PARTITION BY) for SQLite.
-		// selDims: aliased col names for SELECT; dims: actual col names for PARTITION BY.
-		selectCols := append([]string{"period"}, append(append([]string{}, selDims...), resCols...)...)
-		return d.LatestPerKey(selectCols, dims, []string{"period " + direction}, tableName, "", where), alias, nil
-	}
 
 	// Non-periodic or no dimensions — plain SELECT.
 	var sb strings.Builder

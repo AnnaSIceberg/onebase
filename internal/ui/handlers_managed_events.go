@@ -3169,6 +3169,12 @@ func (s *Server) handleProcessorFormEventMode(w http.ResponseWriter, r *http.Req
 			respondJSON(enc, formEventResponse{Error: err.Error()})
 			return
 		}
+		snapshot, err := s.processorTabularSnapshot(opCtx, form, virtEntity, eventTarget.element)
+		if err != nil {
+			opStatus = "error"
+			respondJSON(enc, formEventResponse{Error: "не удалось проверить область табличного документа"})
+			return
+		}
 		// Присланные значения реквизитов уже приняты в пределах границы ввода
 		// (processorFormObjectFromRequest); недостающие — из перенесённого
 		// состояния.
@@ -3455,7 +3461,7 @@ func (s *Server) handleProcessorFormEventMode(w http.ResponseWriter, r *http.Req
 		}
 		filterDeferredResponse(deferredBaseline, &resp)
 		if closeInv == nil && resp.OK {
-			scope := tabularScope{Kind: "processor", Name: proc.Name, Form: form.Name}
+			scope := tabularScope{Kind: "processor", Name: proc.Name, Form: form.Name, MandatoryRowSnapshot: snapshot}
 			s.attachTabularResults(w, r, scope, thisObj, &resp)
 			attachWorkbook(scope, workbook, &resp)
 		}

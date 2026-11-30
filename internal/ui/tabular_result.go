@@ -232,11 +232,6 @@ func (s *Server) readableTabular(r *http.Request, token string) (*tabularResult,
 			tabularLookupLog(r, token, "access_denied")
 			return nil, false
 		}
-		snapshot, err := access.MandatoryRowSnapshot(r.Context(), auth.UserFromContext(r.Context()), s.reg, s.store)
-		if err != nil || snapshot != scope.MandatoryRowSnapshot {
-			tabularLookupLog(r, token, "row_scope_changed")
-			return nil, false
-		}
 	case "processor":
 		p := s.reg.GetProcessor(scope.Name)
 		if p == nil || !s.can(r, "processor", scope.Name, "run") || !s.canRunExternalProc(r, p) {
@@ -255,6 +250,13 @@ func (s *Server) readableTabular(r *http.Request, token string) (*tabularResult,
 				tabularLookupLog(r, token, "access_denied")
 				return nil, false
 			}
+		}
+	}
+	if scope.Kind == "report" || scope.Kind == "processor" {
+		snapshot, err := access.MandatoryRowSnapshot(r.Context(), auth.UserFromContext(r.Context()), s.reg, s.store)
+		if err != nil || snapshot != scope.MandatoryRowSnapshot {
+			tabularLookupLog(r, token, "row_scope_changed")
+			return nil, false
 		}
 	}
 	return v, true
@@ -450,6 +452,20 @@ func (s *Server) attachTabularResults(w http.ResponseWriter, r *http.Request, sc
 		}
 		resp.TabularDocuments[name] = path
 	}
+}
+
+// A processor can publish an XLSX or a form-only spreadsheet. Bind those
+// results to the scope captured before executing their form handler.
+func (s *Server) processorTabularSnapshot(ctx context.Context, form *metadata.FormModule, entity *metadata.Entity, outputElement *metadata.FormElement) ([32]byte, error) {
+	if outputElement != nil && outputElement.WorkbookSave {
+		return access.MandatoryRowSnapshot(ctx, auth.UserFromContext(ctx), s.reg, s.store)
+	}
+	for _, attr := range form.Attributes {
+		if attr != nil && tabularAttribute(form, entity, attr.Name) {
+			return access.MandatoryRowSnapshot(ctx, auth.UserFromContext(ctx), s.reg, s.store)
+		}
+	}
+	return [32]byte{}, nil
 }
 
 func tabularAttribute(form *metadata.FormModule, entity *metadata.Entity, name string) bool {
