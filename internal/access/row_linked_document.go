@@ -21,6 +21,9 @@ type linkedDocumentScopeKey struct{}
 
 func linkedDocumentCompiler(ctx context.Context, user *auth.User, dc DecisionContext, op string, lint bool) compileLinkedDocument {
 	return func(p auth.RowPolicy, source *metadata.Entity) (storage.Predicate, error) {
+		if p.TablePart != nil {
+			return compileTablePartExists(ctx, p, source, user, dc, op, lint)
+		}
 		deny := storage.Predicate{Deny: true}
 		src := p.LinkedDocument
 		if op != "read" || dc.Lookup == nil || len(p.All) != 0 || len(p.Any) != 0 || p.Not != nil ||

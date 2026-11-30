@@ -15,19 +15,20 @@ import (
 // It is intentionally not SQL text: callers provide field/op/value and storage
 // renders placeholders for the active dialect.
 type Predicate struct {
-	Deny           bool
-	Any            []Predicate
-	All            []Predicate
-	Not            *Predicate
-	Field          string
-	Op             string
-	Value          any
-	Values         []any
-	NumberField    *metadata.Field `json:"-" yaml:"-"`
-	RefEntity      *metadata.Entity
-	RefPredicate   *Predicate
-	TextReference  bool
-	LinkedDocument *LinkedDocument `json:"-" yaml:"-"`
+	Deny            bool
+	Any             []Predicate
+	All             []Predicate
+	Not             *Predicate
+	Field           string
+	Op              string
+	Value           any
+	Values          []any
+	NumberField     *metadata.Field `json:"-" yaml:"-"`
+	RefEntity       *metadata.Entity
+	RefPredicate    *Predicate
+	TextReference   bool
+	TablePartExists *TablePartExists `json:"-" yaml:"-"`
+	LinkedDocument  *LinkedDocument  `json:"-" yaml:"-"`
 }
 
 // PredicateSQL compiles p to a SQL WHERE fragment and arguments. nextArg is
@@ -64,6 +65,12 @@ func predicateSQL(d Dialect, entity *metadata.Entity, p Predicate, nextArg int, 
 			return inner, args, next, err
 		}
 		return "NOT (" + inner + ")", args, next, nil
+	}
+	if p.TablePartExists != nil {
+		if entity == nil || p.TablePartExists.Owner == nil || entity.Name != p.TablePartExists.Owner.Name {
+			return "", nil, nextArg, fmt.Errorf("table-part predicate applied to a different entity")
+		}
+		return p.TablePartExists.predicateSQL(d, qualifyPredicateColumn(qualifier, "id"), qualifier != "", nil, nextArg)
 	}
 	if p.LinkedDocument != nil {
 		col, field, ok := predicateColumn(entity, p.Field)
@@ -579,6 +586,21 @@ func matchPredicateTruth(row map[string]any, p Predicate, resolver PredicateRefR
 	}
 	if p.Not != nil {
 		return negatePredicateTruth(matchPredicateTruth(row, *p.Not, resolver))
+	}
+	if p.TablePartExists != nil {
+		value, _ := rowValue(row, "id")
+		id, ok := parseAnyUUID(value)
+		if !ok || id == uuid.Nil {
+			return predicateFalse
+		}
+		if p.TablePartExists.Match == nil {
+			return predicateUnknown
+		}
+		matches, err := p.TablePartExists.Match(id)
+		if err != nil {
+			return predicateUnknown
+		}
+		return predicateTruthFromBool(matches)
 	}
 	if p.LinkedDocument != nil {
 		value, _ := rowValue(row, p.Field)

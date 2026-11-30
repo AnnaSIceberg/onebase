@@ -27,6 +27,7 @@ type DecisionContext struct {
 	Lookup          EntityLookup
 	Resolver        UserCardResolver
 	LinkedDocuments linkedDocumentResolver
+	TableParts      tablePartResolver
 }
 
 // RuntimeContext also supports storage ports without the optional reader;
@@ -34,7 +35,8 @@ type DecisionContext struct {
 func RuntimeContext(lookup EntityLookup, store any) DecisionContext {
 	resolver, _ := store.(UserCardResolver)
 	links, _ := store.(linkedDocumentResolver)
-	return DecisionContext{Lookup: lookup, Resolver: resolver, LinkedDocuments: links}
+	tableParts, _ := store.(tablePartResolver)
+	return DecisionContext{Lookup: lookup, Resolver: resolver, LinkedDocuments: links, TableParts: tableParts}
 }
 
 func userCardDescriptor(src *auth.UserCardSource, target *metadata.Entity, field string, lookup EntityLookup, op, textReference string) (storage.UserCardDescriptor, error) {
@@ -193,6 +195,17 @@ func userCardSelection(src *auth.UserCardSource, catalog *metadata.Entity) (meta
 // prepareCardPolicy walks every branch before boolean evaluation. Unavailable
 // reaches the root of this role, including through NOT and permissive ANY.
 func prepareCardPolicy(ctx context.Context, p auth.RowPolicy, u *auth.User, meta *metadata.Entity, dc DecisionContext, validate bool) (auth.RowPolicy, bool, error) {
+	if p.TablePart != nil {
+		part, err := tablePartPolicyTarget(p, meta)
+		if err != nil {
+			return p, false, err
+		}
+		where, unavailable, err := prepareCardPolicy(ctx, *p.TablePart.Where, u, tablePartRow(part), dc, validate)
+		local := *p.TablePart
+		local.Where = &where
+		p.TablePart = &local
+		return p, unavailable, err
+	}
 	unavailable := false
 	walk := func(in auth.RowPolicy) (auth.RowPolicy, error) {
 		out, missing, err := prepareCardPolicy(ctx, in, u, meta, dc, validate)
@@ -273,6 +286,15 @@ func prepareCardPolicy(ctx context.Context, p auth.RowPolicy, u *auth.User, meta
 func CanonicalRowAccess(in auth.RowAccess, lookup EntityLookup) (auth.RowAccess, error) {
 	var canonical func(auth.RowPolicy) (auth.RowPolicy, error)
 	canonical = func(p auth.RowPolicy) (auth.RowPolicy, error) {
+		if p.TablePart != nil && p.TablePart.Where != nil {
+			local := *p.TablePart
+			where, err := canonical(*local.Where)
+			if err != nil {
+				return p, err
+			}
+			local.Where = &where
+			p.TablePart = &local
+		}
 		if p.Value.UserCard != nil {
 			src := p.Value.UserCard
 			if lookup == nil {
