@@ -83,13 +83,13 @@ func writeCrossRow(b *strings.Builder, row *compose.CrossRow, cols []compose.Cro
 	if collapsed && level > depth {
 		rowStyle += ";display:none"
 	}
-	marker := ""
+	marker := reportGroupFoldSpacer
 	if len(row.Children) > 0 {
 		open, text := !collapsed || level < depth, "+"
 		if open {
 			text = "−"
 		}
-		marker = fmt.Sprintf(`<button type="button" class="rc-fold" aria-expanded="%t" aria-label="%s">%s</button> `, open, html.EscapeString(presentation.groupLabel(row.Field, row.Key)), text)
+		marker = fmt.Sprintf(`<button type="button" class="rc-fold" aria-expanded="%t" aria-label="%s">%s</button>`, open, html.EscapeString(presentation.groupLabel(row.Field, row.Key)), text)
 	}
 	fmt.Fprintf(b, `<tr class="grp" data-group="%s" data-level="%d" style="%s"><td style="%s">%s%s</td>`, html.EscapeString(path), level, html.EscapeString(rowStyle), pad, marker, html.EscapeString(presentation.groupLabel(row.Field, row.Key)))
 	for _, c := range cols {
