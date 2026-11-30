@@ -585,7 +585,10 @@ test('table round-trip keeps readonly controls display-only and guarded', () => 
   window.applyFormTables({Подбор: [{Флаг: true, Комментарий: 'текст'}]});
   const vtRow = vtBody.children[0];
   assert.equal(vtRow.children[0].children[0].disabled, true, 'bool remained enabled');
-  assert.equal(vtRow.children[0].children.length, 1, 'readonly bool regained a successful hidden mirror');
+  const boolCell = vtRow.children[0];
+  assert.equal(descendants(boolCell).filter(node => node.tagName === 'INPUT').length, 1,
+    'readonly bool regained a successful hidden mirror');
+  assert.deepEqual(boolCell.children[1].children.map(node => node.textContent), ['Да', 'Нет']);
   assert.equal(vtRow.children[1].children[0].disabled, true, 'text remained successful');
   assert.equal(vtRow.children[2].children[0].disabled, true, 'VT delete remained enabled');
 
@@ -1018,7 +1021,7 @@ test('ValueTable delegated add preserves column flags, bool carriers and activat
   assert.equal(row.children[1].children[0].readOnly, true);
   assert.equal(row.children[2].style.display, 'none');
   assert.equal(row.children[3].style.display, 'none');
-  const [checkbox, carrier] = row.children[2].children;
+  const [checkbox, carrier] = row.children[2].children.filter(node => node.tagName === 'INPUT');
   assert.equal(checkbox.disabled, true);
   assert.equal(carrier.type, 'hidden');
   assert.equal(carrier.value, 'false');
