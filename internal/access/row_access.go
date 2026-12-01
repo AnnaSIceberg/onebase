@@ -170,6 +170,9 @@ func lintUser() *auth.User {
 }
 
 func compilePolicy(p auth.RowPolicy, u *auth.User, meta *metadata.Entity, lookup EntityLookup, relate compileRowLink) (storage.Predicate, error) {
+	if p.SameReference != "" {
+		return compileReferenceEquality(p, meta, lookup)
+	}
 	if p.TextReference != "" && (p.LinkedDocument != nil || p.LinkedInfoRegister != nil || len(p.All) > 0 || len(p.Any) > 0 || p.Not != nil || !strings.Contains(p.Field, ".")) {
 		return storage.Predicate{}, fmt.Errorf("text_reference requires a field path on one predicate")
 	}

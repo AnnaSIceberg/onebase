@@ -29,6 +29,7 @@ type Predicate struct {
 	TextReference      bool
 	LinkedDocument     *LinkedDocument     `json:"-" yaml:"-"`
 	LinkedInfoRegister *LinkedInfoRegister `json:"-" yaml:"-"`
+	ReferenceEquality  *ReferenceEquality  `json:"-" yaml:"-"`
 }
 
 // PredicateSQL compiles p to a SQL WHERE fragment and arguments. nextArg is
@@ -65,6 +66,9 @@ func predicateSQL(d Dialect, entity *metadata.Entity, p Predicate, nextArg int, 
 			return inner, args, next, err
 		}
 		return "NOT (" + inner + ")", args, next, nil
+	}
+	if p.ReferenceEquality != nil {
+		return p.ReferenceEquality.sql(qualifier), nil, nextArg, nil
 	}
 	if p.LinkedDocument != nil {
 		col, field, ok := predicateColumn(entity, p.Field)
@@ -587,6 +591,9 @@ func matchPredicateTruth(row map[string]any, p Predicate, resolver PredicateRefR
 	}
 	if p.Not != nil {
 		return negatePredicateTruth(matchPredicateTruth(row, *p.Not, resolver))
+	}
+	if p.ReferenceEquality != nil {
+		return predicateTruthFromBool(p.ReferenceEquality.match(row, resolver))
 	}
 	if p.LinkedDocument != nil {
 		value, _ := rowValue(row, p.Field)
