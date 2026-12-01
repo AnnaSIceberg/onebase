@@ -44,6 +44,9 @@ func userCardDescriptor(src *auth.UserCardSource, target *metadata.Entity, field
 	if err != nil {
 		return storage.UserCardDescriptor{}, err
 	}
+	if desc.AllowEmpty && op != "in" {
+		return storage.UserCardDescriptor{}, fmt.Errorf("user_card: allow_empty requires in")
+	}
 	if desc.MatchCatalog != nil && op != "in" {
 		return storage.UserCardDescriptor{}, fmt.Errorf("user_card: match_catalog requires in")
 	}
@@ -129,7 +132,10 @@ func selectUserCardDescriptor(src *auth.UserCardSource, lookup EntityLookup) (st
 	if err != nil {
 		return fail(err.Error())
 	}
-	desc := storage.UserCardDescriptor{Catalog: catalog, AccountField: account, Field: value, TablePart: tablePart}
+	if src.AllowEmpty && tablePart == nil {
+		return fail("allow_empty requires a table-part source")
+	}
+	desc := storage.UserCardDescriptor{Catalog: catalog, AccountField: account, Field: value, TablePart: tablePart, AllowEmpty: src.AllowEmpty}
 	var projectedCatalog *metadata.Entity
 	if projected {
 		next := &desc.Through
@@ -316,7 +322,7 @@ func prepareCardPolicy(ctx context.Context, p auth.RowPolicy, u *auth.User, meta
 				result.Values = []any{result.Value}
 			}
 			p.Value = auth.RowValue{List: result.Values}
-			if desc.MatchCatalog != nil && result.Available && len(result.Values) == 0 {
+			if (desc.MatchCatalog != nil || desc.AllowEmpty) && result.Available && len(result.Values) == 0 {
 				p.Value = auth.RowValue{Literal: []any{}, LiteralSet: true}
 			}
 		} else {
@@ -362,6 +368,7 @@ func CanonicalRowAccess(in auth.RowAccess, lookup EntityLookup) (auth.RowAccess,
 				p.Value.UserCard.TablePart = desc.TablePart.Name
 				p.Value.UserCard.Column = desc.ColumnPath()
 				p.Value.UserCard.FallbackToReference = desc.FallbackToReference
+				p.Value.UserCard.AllowEmpty = desc.AllowEmpty
 				if match := desc.MatchCatalog; match != nil {
 					spec := &auth.UserCardCatalogMatch{Catalog: match.Target.Name}
 					for _, pair := range match.Pairs {

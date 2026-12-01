@@ -16,6 +16,7 @@ type UserCardSource struct {
 	TablePart           string                `yaml:"table_part,omitempty" json:"table_part,omitempty"`
 	Column              string                `yaml:"column,omitempty" json:"column,omitempty"`
 	FallbackToReference bool                  `yaml:"fallback_to_reference,omitempty" json:"fallback_to_reference,omitempty"`
+	AllowEmpty          bool                  `yaml:"allow_empty,omitempty" json:"allow_empty,omitempty"`
 	MatchCatalog        *UserCardCatalogMatch `yaml:"match_catalog,omitempty" json:"match_catalog,omitempty"`
 	Shorthand           bool                  `yaml:"-" json:"-"`
 }
@@ -50,7 +51,7 @@ func (s *UserCardSource) UnmarshalYAML(n *yaml.Node) error {
 		}
 		seen[k] = true
 		switch k {
-		case "catalog", "account_field", "field", "table_part", "column", "fallback_to_reference", "match_catalog":
+		case "catalog", "account_field", "field", "table_part", "column", "fallback_to_reference", "allow_empty", "match_catalog":
 		default:
 			return fmt.Errorf("unknown user_card key %q", k)
 		}
