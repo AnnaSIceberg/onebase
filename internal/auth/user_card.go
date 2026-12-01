@@ -18,6 +18,7 @@ type UserCardSource struct {
 	FallbackToReference bool                        `yaml:"fallback_to_reference,omitempty" json:"fallback_to_reference,omitempty"`
 	LatestInfoRegister  *UserCardLatestInfoRegister `yaml:"latest_inforeg,omitempty" json:"latest_inforeg,omitempty"`
 	AllowEmpty          bool                        `yaml:"allow_empty,omitempty" json:"allow_empty,omitempty"`
+	MatchCatalog        *UserCardCatalogMatch       `yaml:"match_catalog,omitempty" json:"match_catalog,omitempty"`
 	Shorthand           bool                        `yaml:"-" json:"-"`
 }
 
@@ -42,6 +43,16 @@ func (s *UserCardLatestInfoRegister) UnmarshalYAML(n *yaml.Node) error {
 	return n.Decode((*plain)(s))
 }
 
+type UserCardCatalogMatch struct {
+	Catalog string              `yaml:"catalog" json:"catalog"`
+	Pairs   []UserCardFieldPair `yaml:"pairs" json:"pairs"`
+}
+
+type UserCardFieldPair struct {
+	Source string `yaml:"source" json:"source"`
+	Target string `yaml:"target" json:"target"`
+}
+
 func (s *UserCardSource) UnmarshalYAML(n *yaml.Node) error {
 	if n.Kind == yaml.ScalarNode && n.Tag == "!!str" {
 		parts := strings.Split(n.Value, ".")
@@ -62,7 +73,7 @@ func (s *UserCardSource) UnmarshalYAML(n *yaml.Node) error {
 		}
 		seen[k] = true
 		switch k {
-		case "catalog", "account_field", "field", "table_part", "column", "fallback_to_reference", "latest_inforeg", "allow_empty":
+		case "catalog", "account_field", "field", "table_part", "column", "fallback_to_reference", "latest_inforeg", "allow_empty", "match_catalog":
 		default:
 			return fmt.Errorf("unknown user_card key %q", k)
 		}
@@ -70,7 +81,7 @@ func (s *UserCardSource) UnmarshalYAML(n *yaml.Node) error {
 	if seen["field"] && (seen["table_part"] || seen["column"]) {
 		return fmt.Errorf("user_card field and table_part/column are mutually exclusive")
 	}
-	if seen["latest_inforeg"] && (seen["field"] || seen["table_part"] || seen["column"] || seen["fallback_to_reference"] || seen["allow_empty"]) {
+	if seen["latest_inforeg"] && (seen["field"] || seen["table_part"] || seen["column"] || seen["fallback_to_reference"] || seen["allow_empty"] || seen["match_catalog"]) {
 		return fmt.Errorf("user_card latest_inforeg requires its own selector")
 	}
 	type plain UserCardSource
@@ -79,6 +90,9 @@ func (s *UserCardSource) UnmarshalYAML(n *yaml.Node) error {
 	}
 	if seen["latest_inforeg"] && s.LatestInfoRegister == nil {
 		return fmt.Errorf("user_card latest_inforeg cannot be null")
+	}
+	if seen["match_catalog"] && s.MatchCatalog == nil {
+		return fmt.Errorf("user_card match_catalog requires a catalog and field pairs")
 	}
 	return nil
 }
