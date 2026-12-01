@@ -68,6 +68,12 @@ func predicateSQL(d Dialect, entity *metadata.Entity, p Predicate, nextArg int, 
 		return "NOT (" + inner + ")", args, next, nil
 	}
 	if p.ReferenceEquality != nil {
+		if strings.TrimSpace(qualifier) == "" {
+			qualifier = predicateSourceTable(entity)
+			if qualifier == "" {
+				return "", nil, nextArg, fmt.Errorf("same_reference requires a source table or alias")
+			}
+		}
 		return p.ReferenceEquality.sql(qualifier), nil, nextArg, nil
 	}
 	if p.LinkedDocument != nil {
@@ -401,7 +407,7 @@ func predicateEntityUsesBoundTime(entity *metadata.Entity) bool {
 		return false
 	}
 	switch strings.ToLower(string(entity.Kind)) {
-	case "register", "inforeg":
+	case "register", "inforeg", "accountreg":
 		return true
 	default:
 		return false

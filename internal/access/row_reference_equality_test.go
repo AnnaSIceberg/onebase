@@ -16,6 +16,8 @@ func TestSameReferencePolicyChecksPersistedProvenance(t *testing.T) {
 		dialog := &metadata.Entity{Name: "Dialog", Kind: metadata.KindCatalog}
 		targetField := metadata.Field{Name: "Dialog", Type: metadata.FieldTypeString, RefEntity: dialog.Name}
 		bid := &metadata.Entity{Name: "Bid", Kind: metadata.KindDocument, Fields: []metadata.Field{targetField}}
+		// An intermediate relation can have a column named like the outer key.
+		bid.Fields = append(bid.Fields, metadata.Field{Name: "Bid", Type: metadata.FieldTypeString, RefEntity: bid.Name})
 		message := &metadata.Entity{Name: "Message", Kind: metadata.KindCatalog, Fields: []metadata.Field{targetField}}
 		register := &metadata.InfoRegister{Name: "PhotoLinks", Dimensions: []metadata.Field{
 			{Name: "Bid", Type: metadata.FieldTypeString, RefEntity: bid.Name},
@@ -57,7 +59,7 @@ func TestSameReferencePolicyChecksPersistedProvenance(t *testing.T) {
 		for _, c := range []struct {
 			left, right any
 			want        bool
-		}{{same, same, true}, {same, neighbor, false}, {nil, nil, false}} {
+		}{{same, same, true}, {neighbor, same, false}, {nil, nil, false}} {
 			bidID, messageID := uuid.New(), uuid.New()
 			if err := db.Upsert(ctx, bid.Name, bidID, map[string]any{"Dialog": c.left}, bid); err != nil {
 				t.Fatal(err)
@@ -74,6 +76,9 @@ func TestSameReferencePolicyChecksPersistedProvenance(t *testing.T) {
 			}
 			if c.want {
 				expected = bidID
+				if err := db.Upsert(ctx, bid.Name, bidID, map[string]any{"Bid": bidID, "Dialog": c.left}, bid); err != nil {
+					t.Fatal(err)
+				}
 				missing := func(meta *metadata.Entity, id uuid.UUID) (map[string]any, bool) {
 					if meta == dialog {
 						return nil, false
@@ -88,6 +93,15 @@ func TestSameReferencePolicyChecksPersistedProvenance(t *testing.T) {
 		rows, err := db.InfoRegList(ctx, register, storage.RegFilter{RowFilter: &rule})
 		if err != nil || len(rows) != 1 || rows[0]["Bid"] != expected.String() {
 			t.Fatalf("registry list = %v, %v; wanted bid %v", rows, err, expected)
+		}
+		condition, args, _, err := storage.PredicateSQL(db.Dialect(), source, &rule, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var count int
+		err = db.QueryRow(ctx, "SELECT COUNT(*) FROM "+metadata.InfoRegTableName(register.Name)+" WHERE "+condition, args...).Scan(&count)
+		if err != nil || count != 1 {
+			t.Fatalf("unaliased row filter matched %d with error %v, want 1", count, err)
 		}
 	})
 }
