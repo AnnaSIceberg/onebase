@@ -68,3 +68,37 @@ func TestSQLiteDateFieldComparisonWithTimeParam(t *testing.T) {
 		t.Fatalf("номер = %q, want 0001", number)
 	}
 }
+
+func TestSQLiteDateComparisonFromJoinedDocument(t *testing.T) {
+	ctx := context.Background()
+	db, err := storage.ConnectSQLite(ctx, filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(ctx, `
+		CREATE TABLE marker (link TEXT);
+		CREATE TABLE enrollment (id TEXT, created TEXT);
+		INSERT INTO enrollment VALUES ('old','2026-06-30T20:59:00Z'), ('eligible','2026-06-30T21:00:00Z');
+		INSERT INTO marker VALUES ('old'), ('eligible');
+	`); err != nil {
+		t.Fatal(err)
+	}
+	entities := []*metadata.Entity{
+		{Name: "Marker", Kind: metadata.KindCatalog, Fields: []metadata.Field{{Name: "Link", Type: metadata.FieldTypeString}}},
+		{Name: "Enrollment", Kind: metadata.KindDocument, Fields: []metadata.Field{{Name: "Created", Type: metadata.FieldTypeDate}}},
+	}
+	boundary := time.Date(2026, 7, 1, 0, 0, 0, 0, time.FixedZone("MSK", 3*60*60))
+	result, err := query.Compile(`ВЫБРАТЬ М.Link ИЗ Справочник.Marker КАК М
+		ВНУТРЕННЕЕ СОЕДИНЕНИЕ Документ.Enrollment КАК Д ПО Д.Ссылка = М.Link
+		ГДЕ Д.Created >= &Граница`, query.CompileOpts{
+		Dialect: db.Dialect(), Entities: entities, Params: map[string]any{"Граница": boundary},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, _, err := query.Run(ctx, db, &result)
+	if err != nil || len(rows) != 1 || rows[0]["link"] != "eligible" {
+		t.Fatalf("got %v, %v; want eligible only (%s, %v)", rows, err, result.SQL, result.Args)
+	}
+}

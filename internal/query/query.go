@@ -5025,9 +5025,13 @@ func (tr *translator) dateFieldAt(idx int) bool {
 	if idx < 0 || idx >= len(tr.tokens) || tr.tokens[idx].kind != tIdent {
 		return false
 	}
-	if tr.registerFieldAt(idx) {
-		typ, _, known := tr.columnTypeAt(idx, lowerFast(tr.tokens[idx].val), tr.columnQualifierAt(idx))
-		return known && typ == metadata.FieldTypeDate
+	qualifier := tr.columnQualifierAt(idx)
+	register := tr.registerFieldAt(idx)
+	if qualifier != "" || register {
+		typ, _, known := tr.columnTypeAt(idx, lowerFast(tr.tokens[idx].val), qualifier)
+		if known || register {
+			return known && typ == metadata.FieldTypeDate
+		}
 	}
 	return tr.colTypes[lowerFast(tr.tokens[idx].val)] == metadata.FieldTypeDate
 }
