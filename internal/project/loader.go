@@ -223,6 +223,7 @@ type UIConfig struct {
 	ExceptRoles             []string           `yaml:"except_roles,omitempty"`
 	FormDensity             string             `yaml:"form_density,omitempty"`
 	FormColorContrastByRole map[string]float64 `yaml:"form_color_contrast_by_role,omitempty"`
+	FormColorDocMultiplier  map[string]float64 `yaml:"form_color_contrast_multiplier_by_document,omitempty"`
 	ListDetailPanel         *bool              `yaml:"list_detail_panel,omitempty"`
 	ListRowActions          *bool              `yaml:"list_row_actions,omitempty"`
 	Attachments             *bool              `yaml:"attachments,omitempty"`
@@ -376,9 +377,17 @@ func LoadConfig(dir string) (*AppConfig, error) {
 		return nil, fmt.Errorf("ui.form_density must be compact or dense")
 	}
 	if cfg.UI != nil {
-		for role, factor := range cfg.UI.FormColorContrastByRole {
-			if strings.TrimSpace(role) == "" || math.IsNaN(factor) || math.IsInf(factor, 0) || factor < 1 {
-				return nil, fmt.Errorf("ui.form_color_contrast_by_role: %q must have a finite factor of at least 1", role)
+		for _, setting := range []struct {
+			key     string
+			factors map[string]float64
+		}{
+			{"form_color_contrast_by_role", cfg.UI.FormColorContrastByRole},
+			{"form_color_contrast_multiplier_by_document", cfg.UI.FormColorDocMultiplier},
+		} {
+			for target, factor := range setting.factors {
+				if strings.TrimSpace(target) == "" || math.IsNaN(factor) || math.IsInf(factor, 0) || factor < 1 {
+					return nil, fmt.Errorf("ui.%s: %q must have a finite factor of at least 1", setting.key, target)
+				}
 			}
 		}
 	}

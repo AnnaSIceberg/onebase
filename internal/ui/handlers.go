@@ -947,11 +947,12 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, dat
 	if len(effectiveCfg.UIExceptRoles) != 0 {
 		data["PlainMenuSections"] = !auth.RoleScopeMatches(auth.UserFromContext(r.Context()), nil, effectiveCfg.UIExceptRoles, false)
 	}
-	if ent, ok := data["Entity"].(*metadata.Entity); ok && ent != nil {
+	ent, _ := data["Entity"].(*metadata.Entity)
+	if ent != nil {
 		data["AudioOnlyPlayer"] = ent.AudioPlayer && effectiveCfg.HideAttachments
 	}
 	prepareDefaultFormDensity(name, data)
-	if factor := formColorContrastFactor(auth.UserFromContext(r.Context()), effectiveCfg.FormColorContrastByRole); factor > 1 {
+	if factor := formColorContrastFactor(auth.UserFromContext(r.Context()), effectiveCfg, name, ent); factor > 1 {
 		data["FormColorContrastFactor"] = factor
 	}
 	prepareReportControls(name, data)
