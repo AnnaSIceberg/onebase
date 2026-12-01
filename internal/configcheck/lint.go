@@ -454,7 +454,7 @@ func registerYAMLSchema() *yamlLintSchema {
 }
 
 func infoRegisterYAMLSchema() *yamlLintSchema {
-	return with(obj("name", "title", "periodic", "recorder"), map[string]*yamlLintSchema{
+	return with(obj("name", "title", "periodic", "recorder", "shared_report_max_date"), map[string]*yamlLintSchema{
 		"titles":     freeMap(),
 		"dimensions": seq(fieldYAMLSchema(false)),
 		"resources":  seq(fieldYAMLSchema(false)),

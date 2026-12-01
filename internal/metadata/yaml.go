@@ -594,15 +594,16 @@ func rejectRegisterPIIOpenWhen(groups ...[]rawField) error {
 }
 
 type rawInfoRegister struct {
-	Name       string            `yaml:"name"`
-	Title      string            `yaml:"title"`
-	Titles     map[string]string `yaml:"titles"`
-	Periodic   bool              `yaml:"periodic"`
-	Recorder   bool              `yaml:"recorder"`
-	Dimensions []rawField        `yaml:"dimensions"`
-	Resources  []rawField        `yaml:"resources"`
-	Indexes    []rawIndex        `yaml:"indexes"`
-	List       *InfoRegisterList `yaml:"list"`
+	Name                string            `yaml:"name"`
+	Title               string            `yaml:"title"`
+	Titles              map[string]string `yaml:"titles"`
+	Periodic            bool              `yaml:"periodic"`
+	Recorder            bool              `yaml:"recorder"`
+	Dimensions          []rawField        `yaml:"dimensions"`
+	Resources           []rawField        `yaml:"resources"`
+	Indexes             []rawIndex        `yaml:"indexes"`
+	List                *InfoRegisterList `yaml:"list"`
+	SharedReportMaxDate string            `yaml:"shared_report_max_date"`
 }
 
 func LoadInfoRegisterFile(path string) (*InfoRegister, error) {
@@ -618,7 +619,8 @@ func LoadInfoRegisterFile(path string) (*InfoRegister, error) {
 		return nil, fmt.Errorf("%s: missing name", path)
 	}
 	ir := &InfoRegister{Name: raw.Name, Title: raw.Title, Titles: raw.Titles,
-		Periodic: raw.Periodic, Recorder: raw.Recorder, List: raw.List}
+		Periodic: raw.Periodic, Recorder: raw.Recorder, List: raw.List,
+		SharedReportMaxDate: strings.TrimSpace(raw.SharedReportMaxDate)}
 	for _, rf := range raw.Dimensions {
 		ir.Dimensions = append(ir.Dimensions, parseField(rf))
 	}
@@ -633,6 +635,11 @@ func LoadInfoRegisterFile(path string) (*InfoRegister, error) {
 	}
 	if err := rejectRegisterPIIOpenWhen(raw.Dimensions, raw.Resources); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if ir.SharedReportMaxDate != "" {
+		if _, ok := ir.SharedReportDateDimension(); !ok {
+			return nil, fmt.Errorf("%s: shared_report_max_date must name an unmasked date dimension", path)
+		}
 	}
 	if err := validateInfoRegisterList(ir); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)

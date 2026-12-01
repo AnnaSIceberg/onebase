@@ -60,6 +60,7 @@ func (s *Server) reportWorkbookBuiltin(tx *interpreter.TxState) interpreter.Buil
 		// settings. The request is local to this invocation.
 		values.Set("__preset", standardReportPresetID)
 		values.Set("__variant", variant)
+		ctx = reportpkg.WithSystemWorkbookContext(ctx)
 		req := (&http.Request{
 			Method: http.MethodGet,
 			URL:    &url.URL{RawQuery: values.Encode()},
