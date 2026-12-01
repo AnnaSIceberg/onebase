@@ -2,11 +2,15 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/metadata"
 )
+
+// ErrScopedTablePartWriteDenied marks a row outside the actor's table-part scope.
+var ErrScopedTablePartWriteDenied = errors.New("значение ссылки строки недоступно")
 
 // ReplaceVisibleTablePartRows saves the order submitted by the actor. Rows
 // outside the reference filter keep their stored identity and position. The
@@ -25,14 +29,14 @@ func (db *DB) ReplaceVisibleTablePartRows(ctx context.Context, entityName string
 		if len(rows) == 0 {
 			return nil
 		}
-		return fmt.Errorf("%s: значение ссылки строки недоступно", tp.Name)
+		return fmt.Errorf("%s: %w", tp.Name, ErrScopedTablePartWriteDenied)
 	}
 	ids := make([]uuid.UUID, len(rows))
 	for i, row := range rows {
 		value, _ := canonicalFieldValue(row, reference.Name)
 		ref, ok := parseAnyUUID(value)
 		if !ok || ref == uuid.Nil {
-			return fmt.Errorf("%s, строка %d: укажите доступное значение ссылки", tp.Name, i+1)
+			return fmt.Errorf("%s, строка %d: %w", tp.Name, i+1, ErrScopedTablePartWriteDenied)
 		}
 		ids[i] = ref
 	}
@@ -42,7 +46,7 @@ func (db *DB) ReplaceVisibleTablePartRows(ctx context.Context, entityName string
 	}
 	for i, id := range ids {
 		if _, found := allowed[id.String()]; !found {
-			return fmt.Errorf("%s, строка %d: значение ссылки строки недоступно", tp.Name, i+1)
+			return fmt.Errorf("%s, строка %d: %w", tp.Name, i+1, ErrScopedTablePartWriteDenied)
 		}
 	}
 	return db.replaceTablePartRows(ctx, entityName, tp.Name, parentID, rows, tp, true, visible)
