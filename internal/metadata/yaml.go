@@ -38,13 +38,14 @@ type rawField struct {
 }
 
 type rawTablePart struct {
-	Name                string            `yaml:"name"`
-	Title               string            `yaml:"title"`
-	Titles              map[string]string `yaml:"titles"`
-	Fields              []rawField        `yaml:"fields"`
-	ReadRowsByReference string            `yaml:"read_rows_by_reference"`
-	RowReferenceTarget  string            `yaml:"row_reference_target"`
-	WriteVisibleRows    bool              `yaml:"write_visible_rows"`
+	Name                 string                    `yaml:"name"`
+	Title                string                    `yaml:"title"`
+	Titles               map[string]string         `yaml:"titles"`
+	Fields               []rawField                `yaml:"fields"`
+	ReadRowsByReference  string                    `yaml:"read_rows_by_reference"`
+	ReadRowsByReferences []TablePartReferenceScope `yaml:"read_rows_by_references"`
+	RowReferenceTarget   string                    `yaml:"row_reference_target"`
+	WriteVisibleRows     bool                      `yaml:"write_visible_rows"`
 }
 
 type rawNumerator struct {
@@ -474,13 +475,17 @@ func LoadFile(path string, kind Kind) (*Entity, error) {
 	}
 	for _, rtp := range raw.TableParts {
 		tp := TablePart{Name: rtp.Name, Title: rtp.Title, Titles: rtp.Titles,
-			ReadRowsByReference: strings.TrimSpace(rtp.ReadRowsByReference),
-			RowReferenceTarget:  strings.TrimSpace(rtp.RowReferenceTarget), WriteVisibleRows: rtp.WriteVisibleRows}
+			ReadRowsByReference:  strings.TrimSpace(rtp.ReadRowsByReference),
+			ReadRowsByReferences: rtp.ReadRowsByReferences,
+			RowReferenceTarget:   strings.TrimSpace(rtp.RowReferenceTarget), WriteVisibleRows: rtp.WriteVisibleRows}
 		for _, rf := range rtp.Fields {
 			tp.Fields = append(tp.Fields, parseField(rf))
 		}
-		if tp.ReadRowsByReference == "" && (tp.WriteVisibleRows || tp.RowReferenceTarget != "") {
-			return nil, fmt.Errorf("tablepart %s needs read_rows_by_reference to scope its rows", tp.Name)
+		if tp.RowReferenceTarget != "" && tp.ReadRowsByReference == "" {
+			return nil, fmt.Errorf("tablepart %s row_reference_target requires read_rows_by_reference", tp.Name)
+		}
+		if tp.WriteVisibleRows && !tp.HasRowReadScope() {
+			return nil, fmt.Errorf("tablepart %s write_visible_rows requires read_rows_by_reference", tp.Name)
 		}
 		if tp.ReadRowsByReference != "" {
 			field, ok := tp.RowReadReference()
@@ -488,6 +493,20 @@ func LoadFile(path string, kind Kind) (*Entity, error) {
 				return nil, fmt.Errorf("tablepart %s read_rows_by_reference requires a reference column of a catalog or document part", tp.Name)
 			}
 			tp.ReadRowsByReference = field.Name
+		}
+		if len(tp.ReadRowsByReferences) != 0 {
+			if tp.ReadRowsByReference != "" || e.Kind != KindCatalog {
+				return nil, fmt.Errorf("tablepart %s read_rows_by_references requires a catalog part without read_rows_by_reference", tp.Name)
+			}
+			seen := map[string]bool{}
+			for i, scope := range tp.ReadRowsByReferences {
+				field, ok := tp.RowReadColumn(strings.TrimSpace(scope.Field))
+				if !ok || seen[field.Name] {
+					return nil, fmt.Errorf("tablepart %s invalid or repeated scoped reference %q", tp.Name, scope.Field)
+				}
+				seen[field.Name] = true
+				tp.ReadRowsByReferences[i].Field = field.Name
+			}
 		}
 		e.TableParts = append(e.TableParts, tp)
 	}

@@ -376,7 +376,7 @@ func autoNumberValueIsNonEmpty(value any) bool {
 // PersistTablePartRows is shared by form, API and DSL saves. Publication and
 // exchange keep using the full trusted replacement path.
 func (s *Service) PersistTablePartRows(ctx context.Context, entity *metadata.Entity, id uuid.UUID, rows []map[string]any, tp metadata.TablePart) error {
-	if tp.ReadRowsByReference != "" {
+	if tp.HasRowReadScope() {
 		filter, err := access.TablePartReadFilter(ctx, auth.UserFromContext(ctx), tp, access.RuntimeContext(s.Reg, s.Store))
 		if err != nil {
 			return err

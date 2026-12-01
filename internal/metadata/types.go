@@ -196,15 +196,28 @@ type TablePart struct {
 	Titles map[string]string
 	Fields []Field
 	// ReadRowsByReference applies the referenced entity's row access to this part.
-	ReadRowsByReference string
-	// RowReferenceTarget names the entity stored as UUID text in that column.
-	RowReferenceTarget string
-	WriteVisibleRows   bool
+	ReadRowsByReference  string
+	ReadRowsByReferences []TablePartReferenceScope
+	RowReferenceTarget   string
+	WriteVisibleRows     bool
+}
+
+type TablePartReferenceScope struct {
+	Field      string `yaml:"field"`
+	AllowEmpty bool   `yaml:"allow_empty,omitempty"`
+}
+
+func (tp TablePart) HasRowReadScope() bool {
+	return tp.ReadRowsByReference != "" || len(tp.ReadRowsByReferences) != 0
 }
 
 func (tp TablePart) RowReadReference() (Field, bool) {
+	return tp.RowReadColumn(tp.ReadRowsByReference)
+}
+
+func (tp TablePart) RowReadColumn(name string) (Field, bool) {
 	for _, f := range tp.Fields {
-		if !strings.EqualFold(f.Name, tp.ReadRowsByReference) {
+		if !strings.EqualFold(f.Name, name) {
 			continue
 		}
 		if tp.RowReferenceTarget != "" {
