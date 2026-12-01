@@ -131,6 +131,7 @@ func (s *Server) loadPrintContext(r *http.Request, entity *metadata.Entity, id u
 	tpRows := make(map[string][]map[string]any)
 	for _, tp := range entity.TableParts {
 		rows, _ := s.getTablePartRowsForRead(r.Context(), entity, tp, id)
+		rows = s.tablePartDisplayRows(r.Context(), entity, tp, rows)
 		normalizePrintBooleans(tp.Fields, rows...)
 		tpRows[tp.Name] = rows
 	}
@@ -494,6 +495,7 @@ func (s *Server) buildDSLPF(w http.ResponseWriter, r *http.Request, entity *meta
 	tpRows := make(map[string][]map[string]any)
 	for _, tp := range entity.TableParts {
 		rows, _ := s.getTablePartRowsForRead(r.Context(), entity, tp, id)
+		rows = s.tablePartDisplayRows(r.Context(), entity, tp, rows)
 		normalizePrintBooleans(tp.Fields, rows...)
 		tpRows[tp.Name] = rows
 	}

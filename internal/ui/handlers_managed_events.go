@@ -2513,6 +2513,7 @@ func (s *Server) serializeManagedFormEventValues(ctx context.Context, form *meta
 		}
 	}
 	tableParts := serializeTablePartRowsForEntity(obj.TablePartRows, entity, form)
+	s.maskFormTableParts(ctx, entity, tableParts)
 	// Виртуальные колонки пересчитываются и в ответе события (#845). Клиент
 	// применяет tableparts целиком, а колонки в payload нет — без пересчёта
 	// первое же серверное событие гасило бы её значения. Побочно это и есть
