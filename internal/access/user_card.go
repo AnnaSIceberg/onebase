@@ -259,11 +259,11 @@ func prepareCardPolicy(ctx context.Context, p auth.RowPolicy, u *auth.User, meta
 		return p, unavailable, err
 	}
 	if p.TablePart != nil {
-		_, part, _, err := tablePartPolicyTarget(p, meta, dc.Lookup)
+		_, part, register, _, err := tablePartPolicyTarget(p, meta, dc.Lookup)
 		if err != nil {
 			return p, false, err
 		}
-		where, unavailable, err := prepareCardPolicy(ctx, *p.TablePart.Where, u, tablePartRow(part), dc, validate)
+		where, unavailable, err := prepareCardPolicy(ctx, *p.TablePart.Where, u, tablePartRow(part, register), dc, validate)
 		local := *p.TablePart
 		local.Where = &where
 		p.TablePart = &local
