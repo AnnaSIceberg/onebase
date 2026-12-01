@@ -6039,7 +6039,8 @@ function obRefChoiceSnapshot(sel) {
   return {
     query: query,
     fingerprint: JSON.stringify([ctx.form_entity, ctx.form_kind || '', ctx.form, ctx.element, rowID, fingerprintParts, ownerQuery]),
-    selected: sel.value == null ? '' : String(sel.value)
+    selected: sel.value == null ? '' : String(sel.value),
+    bidHouse: ctx.form_entity === 'А_Заявка' && ctx.element === 'ПолеДомКлассификатор'
   };
 }
 
@@ -6231,6 +6232,9 @@ function obRefreshChoiceSelect(sel, force) {
 
   var refEntity = sel.getAttribute('data-ref-entity') || '';
   var url = '/ui/_ref-options/' + encodeURIComponent(refEntity) + '?limit=50&q=' + snapshot.query + obRefMarkedParam(sel);
+  if (snapshot.bidHouse && sel.getAttribute('data-ref-choice-dropdown') === 'false') {
+    url += '&selected_only=1';
+  }
   var options = { credentials: 'same-origin', headers: { 'Accept': 'application/json' } };
   if (controller) options.signal = controller.signal;
   state.promise = window.fetch(url, options)
@@ -6698,7 +6702,8 @@ function openRefPicker(selOrId) {
         rpReveal();
         if (status) {
           var total = data && typeof data.total === 'number' ? data.total : opts.length;
-          status.textContent = total > opts.length ? 'Показано ' + opts.length + ' из ' + total : '';
+          status.textContent = data && data.has_more ? 'Показаны первые ' + opts.length + '. Уточните номер дома.' :
+            (total > opts.length ? 'Показано ' + opts.length + ' из ' + total : '');
         }
       })
       .catch(function (err) {

@@ -204,3 +204,135 @@ func TestOperatorCallCloseReconcilesOnlyServiceUpdates(t *testing.T) {
 		})
 	}
 }
+
+func TestOperatorBidCloseAfterBackgroundReceipt(t *testing.T) {
+	receiptFields := []string{
+		"НомерВ1С", "СсылкаВ1С", "ОшибкаВыгрузкиВ1С", "ИтогПриёмаВ1С",
+		"ИдЗаданияПриёмаВ1С", "ИдПопыткиПриёмаВ1С",
+	}
+	for _, tc := range []struct {
+		name      string
+		failed    bool
+		business  bool
+		newerTask bool
+	}{
+		{name: "successful receipt"},
+		{name: "failed receipt", failed: true},
+		{name: "real edit in a second tab", business: true},
+		{name: "stale tab preserves a newer attempt", newerTask: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			entity := &metadata.Entity{Name: "А_Заявка", Kind: metadata.KindDocument,
+				Fields: []metadata.Field{{Name: "Комментарий", Type: metadata.FieldTypeString}},
+			}
+			for _, name := range receiptFields {
+				entity.Fields = append(entity.Fields, metadata.Field{Name: name, Type: metadata.FieldTypeString})
+			}
+			entity.Forms = []*metadata.FormModule{{
+				Name: "Object", Kind: "object", EntityName: entity.Name, LayoutKind: metadata.FormLayoutManaged,
+				Elements: []*metadata.FormElement{
+					{Kind: metadata.FormElementField, Name: "Comment", DataPath: "Объект.Комментарий"},
+					{Kind: metadata.FormElementField, Name: "Export", DataPath: "Объект.НомерВ1С", ReadOnly: true},
+				},
+			}}
+			srv, ctx := newSubmitTestServer(t, []*metadata.Entity{entity})
+			id := uuid.New()
+			first := map[string]any{"Комментарий": "Записано оператором", "ИдЗаданияПриёмаВ1С": "old-job", "ИдПопыткиПриёмаВ1С": "old-attempt"}
+			if err := srv.store.Upsert(ctx, entity.Name, id, first, entity); err != nil {
+				t.Fatal(err)
+			}
+			version, exists, err := srv.store.EntityVersionExists(ctx, entity.Name, id)
+			if err != nil || !exists {
+				t.Fatalf("opening revision: %d, %v", version, err)
+			}
+			operator := &auth.User{ID: uuid.NewString(), Login: "receipt-operator",
+				Roles: []*auth.Role{{Name: "ОператорКЦ", Permissions: auth.Permission{
+					Documents: map[string][]string{entity.Name: {"read", "write"}},
+				}}},
+			}
+			router := chi.NewRouter()
+			srv.Mount(router)
+			request := func(method, path, body string) *http.Request {
+				req := httptest.NewRequest(method, path, strings.NewReader(body))
+				req.AddCookie(&http.Cookie{Name: "onebase_session", Value: "test-session"})
+				return req.WithContext(auth.ContextWithUser(req.Context(), operator))
+			}
+			base := "/ui/document/" + entity.Name
+			opened := httptest.NewRecorder()
+			router.ServeHTTP(opened, request(http.MethodGet, base+"/"+id.String(), ""))
+			proof := regexp.MustCompile("name=\"_ob_call_business\" value=\"([a-f0-9]{64})\"").FindStringSubmatch(opened.Body.String())
+			if opened.Code != http.StatusOK || len(proof) != 2 {
+				t.Fatalf("application did not render a business proof: HTTP %d", opened.Code)
+			}
+
+			receipt := map[string]any{"Комментарий": first["Комментарий"],
+				"НомерВ1С": "confirmed", "СсылкаВ1С": "external-id",
+				"ОшибкаВыгрузкиВ1С": "", "ИтогПриёмаВ1С": "accepted",
+				"ИдЗаданияПриёмаВ1С": "", "ИдПопыткиПриёмаВ1С": "",
+			}
+			if tc.failed {
+				receipt["НомерВ1С"], receipt["СсылкаВ1С"] = "", ""
+				receipt["ОшибкаВыгрузкиВ1С"], receipt["ИтогПриёмаВ1С"] = "mock error", "rejected"
+			}
+			if tc.business {
+				receipt["Комментарий"] = "Правка во второй вкладке"
+			}
+			if tc.newerTask {
+				receipt["ИдЗаданияПриёмаВ1С"], receipt["ИдПопыткиПриёмаВ1С"] = "new-job", "new-attempt"
+			}
+			if err := srv.store.Upsert(ctx, entity.Name, id, receipt, entity); err != nil {
+				t.Fatal(err)
+			}
+
+			body := closeIntentBody(uuid.NewString(), "close", "")
+			body.Set("_id", id.String())
+			body.Set("_version", strconv.FormatInt(version, 10))
+			body.Set("_close_mode", "save")
+			body.Set(callFormProofField, proof[1])
+			body.Set("Комментарий", "Несохранённая правка оператора")
+			body.Set("НомерВ1С", "stale browser value")
+			body.Set("ИдПопыткиПриёмаВ1С", "old-attempt")
+			ensureEntityCloseIntentSchema(entity, body)
+			close := func() *httptest.ResponseRecorder {
+				req := request(http.MethodPost, base+"/form-close-intent", body.Encode())
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				setEntityCloseIntentHeaders(req, body)
+				res := httptest.NewRecorder()
+				router.ServeHTTP(res, req)
+				return res
+			}
+			response := close()
+			result := decodeCloseIntentResponse(t, response)
+			if tc.business {
+				if response.Code != http.StatusConflict || result.Close == nil || result.Close.Allowed || result.Close.Saved {
+					t.Fatalf("competing edit accepted: HTTP %d, %s", response.Code, result.Error)
+				}
+			} else {
+				if response.Code != http.StatusOK || result.Close == nil || !result.Close.Allowed || !result.Close.Saved {
+					t.Fatalf("receipt-only update prevented close: HTTP %d, %s", response.Code, result.Error)
+				}
+				repeat := close()
+				if repeat.Code != http.StatusOK || repeat.Body.String() != response.Body.String() {
+					t.Fatalf("repeated close did not replay the result: HTTP %d", repeat.Code)
+				}
+				receipt["Комментарий"] = body.Get("Комментарий")
+			}
+			row, err := srv.store.GetByID(ctx, entity.Name, id, entity)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for name, want := range receipt {
+				if row[name] != want {
+					t.Errorf("%s = %v, want %v", name, row[name], want)
+				}
+			}
+			wantVersion := version + 1
+			if !tc.business {
+				wantVersion++
+			}
+			if persistedEntityVersion(row) != wantVersion {
+				t.Errorf("revision = %d, want %d", persistedEntityVersion(row), wantVersion)
+			}
+		})
+	}
+}

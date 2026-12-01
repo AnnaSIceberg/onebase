@@ -119,6 +119,20 @@ func (s *Server) adoptPersistedFormBuiltin(source *formObjectThis) interpreter.B
 			snapshotFieldValues(source.obj.Fields), source.obj.TablePartRows, nil) != "" {
 			return false, nil
 		}
+		// A clean application can advance from its signed business state to a
+		// receipt-only revision and must emit a proof for that revision.
+		var merge *callFormMerge
+		var digest string
+		if hasBidReceipt(source.entity) {
+			merge, _ = ctx.Value(operatorCallFormKey{}).(*callFormMerge)
+			if merge != nil {
+				var ok bool
+				digest, ok = s.storedCallDigest(ctx, source.entity, source.obj.ID, record)
+				if !ok || source.expectedVersion == nil || !merge.accepts(*source.expectedVersion, digest) {
+					return false, nil
+				}
+			}
+		}
 		// Never publish a later revision that was not part of the comparison.
 		current, err := s.recordForRequest(ctx, source.entity, source.obj.ID)
 		if err != nil || persistedEntityVersion(current) != version {
@@ -126,6 +140,9 @@ func (s *Server) adoptPersistedFormBuiltin(source *formObjectThis) interpreter.B
 		}
 		source.expectedVersion = &version
 		source.obj.Fields["_version"] = version
+		if merge != nil {
+			merge.savedDigest, merge.savedVersion = digest, version
+		}
 		source.adopted = true
 		return true, nil
 	}

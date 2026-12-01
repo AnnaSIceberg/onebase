@@ -369,3 +369,25 @@ for (const [description, controls, expected] of [
     assert.equal(JSON.parse(requested.searchParams.get('sources'))['Объект.Склад'], expected);
   });
 }
+
+test('collapsed house field requests only membership and retains the current house', async () => {
+  const calls = [];
+  const env = runtime((url) => {
+    calls.push(new URL(url, 'http://localhost'));
+    return Promise.resolve(response({items: [], selected_allowed: true}));
+  }, 'selected-house', false, true, true);
+  env.select.setAttribute('data-ref-entity', 'А_АдресныйКлассификатор');
+  env.select.setAttribute('data-ref-choice-context', JSON.stringify({
+    form_entity: 'А_Заявка',
+    form: 'ФормаОбъекта',
+    element: 'ПолеДомКлассификатор',
+    sources: {'Форма.ВладелецАдресногоДома': 'Склад'},
+  }));
+
+  await env.api.obRefreshChoiceSelect(env.select, false);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].searchParams.get('selected_only'), '1');
+  assert.equal(calls[0].searchParams.get('selected_id'), 'selected-house');
+  assert.equal(env.select.value, 'selected-house');
+  assert.equal(env.select.changeCount, 0);
+});
