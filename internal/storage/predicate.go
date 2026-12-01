@@ -33,6 +33,7 @@ type Predicate struct {
 	TablePartExists    *TablePartExists    `json:"-" yaml:"-"`
 	LinkedDocument     *LinkedDocument     `json:"-" yaml:"-"`
 	LinkedInfoRegister *LinkedInfoRegister `json:"-" yaml:"-"`
+	ReferenceEquality  *ReferenceEquality  `json:"-" yaml:"-"`
 }
 
 func (p Predicate) textReferencePrefix() string {
@@ -92,6 +93,15 @@ func predicateSQL(d Dialect, entity *metadata.Entity, p Predicate, nextArg int, 
 			return "", nil, nextArg, fmt.Errorf("table-part predicate applied to a different entity")
 		}
 		return p.TablePartExists.predicateSQL(d, qualifyPredicateColumn(qualifier, "id"), qualifier, qualifier != "", nil, nextArg)
+	}
+	if p.ReferenceEquality != nil {
+		if qualifier == "" {
+			qualifier = predicateSourceTable(entity)
+			if qualifier == "" {
+				return "", nil, nextArg, fmt.Errorf("same_reference requires a source table or alias")
+			}
+		}
+		return p.ReferenceEquality.sql(qualifier), nil, nextArg, nil
 	}
 	if p.LinkedDocument != nil {
 		col, field, ok := predicateColumn(entity, p.Field)
@@ -448,7 +458,7 @@ func predicateEntityUsesBoundTime(entity *metadata.Entity) bool {
 		return false
 	}
 	switch strings.ToLower(string(entity.Kind)) {
-	case "register", "inforeg":
+	case "register", "inforeg", "accountreg":
 		return true
 	default:
 		return false
@@ -668,6 +678,9 @@ func matchPredicateTruth(row map[string]any, p Predicate, resolver PredicateRefR
 			return predicateUnknown
 		}
 		return predicateTruthFromBool(matches)
+	}
+	if p.ReferenceEquality != nil {
+		return predicateTruthFromBool(p.ReferenceEquality.match(row, resolver))
 	}
 	if p.LinkedDocument != nil {
 		value, _ := rowValue(row, p.Field)
