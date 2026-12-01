@@ -130,6 +130,10 @@ func TestLinkedInfoRegisterValidatesTypedRowID(t *testing.T) {
 	if err := ValidatePolicyWithLookup(policy, house, lookup); err != nil {
 		t.Fatal(err)
 	}
+	decision := DecisionContext{Lookup: lookup}
+	if _, err := compileInfoRegisterLink(t.Context(), lintUser(), decision, "mark", true, policy, house); err != nil {
+		t.Fatalf("mark should accept an immutable row ID: %v", err)
+	}
 	policy.LinkedInfoRegister.Field = "Street"
 	if err := ValidatePolicyWithLookup(policy, house, lookup); err == nil {
 		t.Fatal("linked register accepted a dimension that refers to a different catalog")

@@ -32,20 +32,22 @@ type linkedInfoRegisterScopeKey struct{}
 func compileInfoRegisterLink(ctx context.Context, user *auth.User, dc DecisionContext, op string, lint bool, p auth.RowPolicy, source *metadata.Entity) (storage.Predicate, error) {
 	deny := storage.Predicate{Deny: true}
 	lookup, ok := dc.Lookup.(linkedInfoRegisterLookup)
-	if !ok || source == nil || op != "read" || p.LinkedDocument != nil || p.LinkedCatalog != nil ||
+	keyName := strings.TrimSpace(p.Field)
+	useRowID := source != nil && (source.Kind == metadata.KindCatalog || source.Kind == metadata.KindDocument) &&
+		strings.EqualFold(keyName, "id")
+	if !ok || source == nil || (op != "read" && !(op == "mark" && useRowID)) || p.LinkedDocument != nil || p.LinkedCatalog != nil ||
 		len(p.All) != 0 || len(p.Any) != 0 || p.Not != nil ||
 		p.Op != "" || p.SameAs != "" || p.Value.User != "" || p.Value.UserAttr != "" ||
 		p.Value.UserCard != nil || p.Value.LiteralSet || p.Value.Literal != nil || p.Value.List != nil {
-		return deny, fmt.Errorf("linked_inforeg requires a read predicate on one field")
+		return deny, fmt.Errorf("linked_inforeg requires a read predicate on one field or a mark predicate on a row ID")
 	}
 	if ctx.Value(linkedInfoRegisterScopeKey{}) != nil {
 		return deny, fmt.Errorf("nested linked_inforeg is not supported")
 	}
 
 	src := p.LinkedInfoRegister
-	keyName := strings.TrimSpace(p.Field)
 	key, keyOK := concreteField(source, keyName)
-	if strings.EqualFold(keyName, "id") && (source.Kind == metadata.KindCatalog || source.Kind == metadata.KindDocument) {
+	if useRowID {
 		key, keyOK = metadata.Field{Name: "id", RefEntity: source.Name}, true
 	}
 	register := lookup.GetInfoRegister(strings.TrimSpace(src.Name))
