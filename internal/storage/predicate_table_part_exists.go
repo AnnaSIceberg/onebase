@@ -44,16 +44,24 @@ func (p *TablePartExists) predicateSQL(d Dialect, parent, outerAlias string, cor
 	return "COALESCE((" + condition + "), FALSE)", append(args, params...), next, nil
 }
 
+// whitespaceForTrimSpace matches the Unicode White_Space set used by strings.TrimSpace.
+const whitespaceForTrimSpace = "\t\n\v\f\r \u0085\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000"
+
 func (p *TablePartExists) ownerValueSQL(d Dialect, valueExpr string, args []any, nextArg int) (string, []any, int, error) {
 	if p.Owner == nil || p.Owner.Kind != metadata.KindCatalog || p.OwnerValueField == nil {
 		return "", nil, nextArg, fmt.Errorf("table-part owner value requires a catalog field")
 	}
 	const ownerAlias = "ob_rls_tp_owner"
-	where, values, next, err := p.predicateSQL(d, ownerAlias+".id", ownerAlias, true, args, nextArg)
+	trim := "TRIM"
+	if d.Name() == "postgres" {
+		trim = "BTRIM"
+	}
+	field := ownerAlias + "." + metadata.ColumnName(*p.OwnerValueField)
+	key := "NULLIF(" + trim + "(" + field + ", " + d.Placeholder(nextArg) + "), '')"
+	where, values, next, err := p.predicateSQL(d, ownerAlias+".id", ownerAlias, true, append(args, whitespaceForTrimSpace), nextArg+1)
 	if err != nil {
 		return "", nil, nextArg, err
 	}
-	key := "TRIM(" + ownerAlias + "." + metadata.ColumnName(*p.OwnerValueField) + ")"
 	sql := "COALESCE((" + valueExpr + " IN (SELECT " + key + " FROM " + metadata.TableName(p.Owner.Name) + " AS " +
 		ownerAlias + " WHERE " + ownerAlias + ".deletion_mark = " + boolFalseLit(d) + " AND " + where + ")), FALSE)"
 	return sql, values, next, nil
