@@ -57,10 +57,25 @@ func TestReportResultQueryAccessStatusMatrix(t *testing.T) {
 			{Name: "AccessBadQuery", ResultProc: "Build"},
 			{Name: "AccessSQLFailure", ResultProc: "Build"},
 		}
+		for _, name := range []string{"AccessFixedRenderer", "AccessFixedRendererDSL", "AccessFixedRendererExternal"} {
+			reports = append(reports, &reportpkg.Report{
+				Name: name, Query: text, ResultProc: "Build",
+				External:             name == "AccessFixedRendererExternal",
+				FixedQuerySourceRead: map[string][]string{"Ads": {"catalog:" + source.Name}},
+			})
+		}
+		renderPrepared := mustParse(t, `Функция Build()
+Д=Новый ТабличныйДокумент;
+Д.Ячейка(1,1).Значение=Результат[0].ReportName;
+Возврат Д;
+КонецФункции`)
 		programs := map[string]*ast.Program{
-			"AccessScoped":         mustParse(t, body(text, false)),
-			"AccessScopedExternal": mustParse(t, body(text, false)),
-			"AccessWithQuery":      mustParse(t, body(text, false)), "AccessQueryless": mustParse(t, body(text, false)), "AccessRethrow": mustParse(t, body(text, true)),
+			"AccessFixedRenderer":         renderPrepared,
+			"AccessFixedRendererDSL":      mustParse(t, body(text, false)),
+			"AccessFixedRendererExternal": renderPrepared,
+			"AccessScoped":                mustParse(t, body(text, false)),
+			"AccessScopedExternal":        mustParse(t, body(text, false)),
+			"AccessWithQuery":             mustParse(t, body(text, false)), "AccessQueryless": mustParse(t, body(text, false)), "AccessRethrow": mustParse(t, body(text, true)),
 			"AccessPersonalDenied": mustParse(t, `Функция Build() ОтказатьВДоступеКОтчету("Нет личного права доступа к отчёту 400."); КонецФункции`),
 			"AccessFakeText":       mustParse(t, `Функция Build() ВызватьИсключение "нет доступа к объекту: ResultAccessSource"; КонецФункции`),
 			// PostgreSQL accepts a zero-column SELECT; an unmatched parenthesis is invalid on both dialects.
@@ -126,6 +141,22 @@ func TestReportResultQueryAccessStatusMatrix(t *testing.T) {
 		}
 		if w := tabularHTTP(s, ads, "session", "POST", "/ui/report/AccessFixedExternal", nil); w.Code != http.StatusForbidden {
 			t.Fatalf("fixed scope trusted external query: HTTP%d", w.Code)
+		}
+		prepared := tabularHTTP(s, ads, "session", "POST", "/ui/report/AccessFixedRenderer", nil)
+		if prepared.Code != http.StatusSeeOther {
+			t.Fatalf("fixed query could not supply rows to its renderer: HTTP%d %s", prepared.Code, prepared.Body.String())
+		}
+		view := tabularHTTP(s, ads, "session", "GET", prepared.Header().Get("Location"), nil)
+		if view.Code != http.StatusOK || !strings.Contains(view.Body.String(), "SECRET_SOURCE_MARKER") {
+			t.Fatalf("renderer did not receive prepared rows: HTTP%d", view.Code)
+		}
+		for _, name := range []string{"AccessFixedRendererDSL", "AccessFixedRendererExternal"} {
+			if w := tabularHTTP(s, ads, "session", "POST", "/ui/report/"+name, nil); w.Code != http.StatusForbidden {
+				t.Fatalf("fixed query scope crossed its boundary on %s: HTTP%d", name, w.Code)
+			}
+		}
+		if w := tabularHTTP(s, denied, "session", "POST", "/ui/report/AccessFixedRenderer", nil); w.Code != http.StatusForbidden {
+			t.Fatalf("fixed scope granted rendering to another role: HTTP%d", w.Code)
 		}
 		wScoped := tabularHTTP(s, ads, "session", "POST", "/ui/report/AccessScoped", nil)
 		if wScoped.Code != http.StatusSeeOther {

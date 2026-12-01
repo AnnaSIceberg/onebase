@@ -9,10 +9,11 @@ import (
 )
 
 // DeniedFixedQuerySource authorizes only the project's fixed report query.
-// Result procedures use their own scope. The caller still enforces report run,
+// The fixed query may supply rows to a result procedure, whose DSL queries
+// use their own scope. The caller still enforces report run,
 // row predicates and field masking, and never grants object read to the actor.
 func (r *Report) DeniedFixedQuerySource(user *auth.User, sources []query.SourceRef) string {
-	if user == nil || user.IsAdmin || r.External || r.ResultProc != "" || len(r.FixedQuerySourceRead) == 0 {
+	if user == nil || user.IsAdmin || r.External || len(r.FixedQuerySourceRead) == 0 {
 		return access.DeniedReadSource(user, sources)
 	}
 	if !user.Has("report", r.Name, "run") {
