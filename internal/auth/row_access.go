@@ -19,6 +19,7 @@ func (ra RowAccess) IsZero() bool {
 type RowPolicies map[string]RowPolicy
 
 type RowPolicy struct {
+	UniqueCatalogKey   *RowCatalogKey         `yaml:"unique_catalog_key,omitempty" json:"unique_catalog_key,omitempty"`
 	ReferenceAncestors bool                   `yaml:"reference_ancestors,omitempty" json:"reference_ancestors,omitempty"`
 	ReferenceWhere     *RowPolicy             `yaml:"reference_where,omitempty" json:"reference_where,omitempty"`
 	TablePart          *RowTablePart          `yaml:"table_part_exists,omitempty" json:"table_part_exists,omitempty"`
@@ -34,6 +35,12 @@ type RowPolicy struct {
 	SameAs             string                 `yaml:"same_as,omitempty" json:"same_as,omitempty"`
 	LinkedInfoRegister *RowLinkedInfoRegister `yaml:"linked_inforeg,omitempty" json:"linked_inforeg,omitempty"`
 	SameReference      string                 `yaml:"same_reference,omitempty" json:"same_reference,omitempty"`
+}
+
+// RowCatalogKey rejects missing and ambiguous matches to a live catalog record.
+type RowCatalogKey struct {
+	Catalog string `yaml:"catalog" json:"catalog"`
+	Field   string `yaml:"field" json:"field"`
 }
 
 // RowLinkedDocument requires a visible, live document to reference the same

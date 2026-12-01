@@ -34,6 +34,7 @@ type Predicate struct {
 	LinkedDocument     *LinkedDocument     `json:"-" yaml:"-"`
 	LinkedInfoRegister *LinkedInfoRegister `json:"-" yaml:"-"`
 	ReferenceEquality  *ReferenceEquality  `json:"-" yaml:"-"`
+	UniqueCatalogKey   *UniqueCatalogKey   `json:"-" yaml:"-"`
 }
 
 func (p Predicate) textReferencePrefix() string {
@@ -80,6 +81,13 @@ func predicateSQL(d Dialect, entity *metadata.Entity, p Predicate, nextArg int, 
 			return inner, args, next, err
 		}
 		return "NOT (" + inner + ")", args, next, nil
+	}
+	if key := p.UniqueCatalogKey; key != nil {
+		col, field, ok := predicateColumn(entity, p.Field)
+		if !ok || field == nil || field.Type != metadata.FieldTypeString || field.RefEntity != "" {
+			return "", nil, nextArg, fmt.Errorf("unique_catalog_key requires a string field %q", p.Field)
+		}
+		return key.predicateSQL(d, qualifyPredicateColumn(qualifier, col), nil, nextArg)
 	}
 	if p.TablePartExists != nil {
 		if p.TablePartExists.OwnerValueField != nil {
@@ -648,6 +656,21 @@ func matchPredicateTruth(row map[string]any, p Predicate, resolver PredicateRefR
 	}
 	if p.Not != nil {
 		return negatePredicateTruth(matchPredicateTruth(row, *p.Not, resolver))
+	}
+	if key := p.UniqueCatalogKey; key != nil {
+		raw, _ := rowValue(row, p.Field)
+		value, ok := raw.(string)
+		if !ok || strings.TrimSpace(value) == "" {
+			return predicateFalse
+		}
+		if key.Match == nil {
+			return predicateUnknown
+		}
+		found, err := key.Match(value)
+		if err != nil {
+			return predicateUnknown
+		}
+		return predicateTruthFromBool(found)
 	}
 	if p.TablePartExists != nil {
 		if p.TablePartExists.OwnerValueField != nil {

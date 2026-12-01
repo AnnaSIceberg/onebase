@@ -170,6 +170,9 @@ func lintUser() *auth.User {
 }
 
 func compilePolicy(p auth.RowPolicy, u *auth.User, meta *metadata.Entity, lookup EntityLookup, relate compileRowLink) (storage.Predicate, error) {
+	if p.UniqueCatalogKey != nil {
+		return relate(p, meta)
+	}
 	if p.SameReference != "" {
 		return compileReferenceEquality(p, meta, lookup)
 	}
