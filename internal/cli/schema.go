@@ -538,6 +538,7 @@ func allSchemas() map[string]map[string]any {
 			"required":             []string{"name"},
 			"additionalProperties": true,
 			"properties": map[string]any{
+				"fixed_query_internal_fields": arrayOf(stringSchema("Поле встроенного запроса для внутреннего расчёта без раскрытия: kind:Объект.Поле")),
 				"fixed_query_source_read": map[string]any{
 					"type": "object", "additionalProperties": arrayOf(stringSchema("kind:Объект или kind:Объект.ТабличнаяЧасть")),
 					"description": "Источники встроенного запроса, разрешённые для указанных ролей только внутри отчёта",

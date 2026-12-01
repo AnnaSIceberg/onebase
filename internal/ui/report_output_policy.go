@@ -8,6 +8,7 @@ import (
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/query"
+	"github.com/ivantit66/onebase/internal/report"
 )
 
 // reportOutputMaskPlan is the shared mandatory boundary for native report
@@ -32,4 +33,8 @@ func (s *Server) reportOutputRecordLabel(ctx context.Context, entity *metadata.E
 	}
 	s.maskRecordWithDecisions(access.ReportOutputDecisions(entity), clean)
 	return s.maskedRecordLabel(ctx, entity, clean)
+}
+
+func (s *Server) fixedReportOutputMaskPlan(ctx context.Context, rep *report.Report, compiled query.Result) access.QueryMaskPlan {
+	return access.FixedReportOutputQueryMaskPlan(auth.UserFromContext(ctx), compiled, s.sourceMeta, rep.InternalQueryFields())
 }
