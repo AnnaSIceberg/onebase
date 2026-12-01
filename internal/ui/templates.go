@@ -2254,7 +2254,7 @@ body:not([data-ob-legacy-entity-ui]) .btn:is(.btn-primary,.btn-app-primary):disa
 .btn-danger{background:#ef4444;color:#fff}.btn-danger:hover{background:#dc2626}
 .form-group{margin-bottom:16px}
 label{display:block;font-size:13px;font-weight:500;margin-bottom:5px;color:#475569}
-input[type=text],input[type=datetime-local],input[type=date],input[type=number],select{width:100%;padding:9px 12px;border:1px solid #e2e8f0;border-radius:7px;font-size:14px;outline:none;background:#fff}
+input[type=text],input[type=datetime-local],input[type=date],input[type=number],select{width:100%;padding:9px 12px;border:1px solid var(--ob-form-standard-border,#e2e8f0);border-radius:7px;font-size:14px;outline:none;background:#fff}
 body:not([data-ob-legacy-entity-ui]) input:is([type=date],[data-ob-editing-date="date"]){width:120px;max-width:100%;min-width:0;padding-left:6px;padding-right:5px;font-variant-numeric:tabular-nums}
 body:not([data-ob-legacy-entity-ui]) input:is([type=datetime-local],[data-ob-editing-date="datetime-local"]){width:208px;max-width:100%;min-width:0;font-variant-numeric:tabular-nums}
 input:focus,select:focus{border-color:#3b82f6;box-shadow:0 0 0 3px rgba(59,130,246,.15)}
