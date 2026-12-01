@@ -140,7 +140,7 @@ func (db *DB) ReadUserCardSource(ctx context.Context, desc UserCardDescriptor, u
 		}
 		// Form tuples on the same assigned direction. Distinct folder IDs
 		// avoid counting the same match repeatedly when source rows repeat.
-		sqlText += fmt.Sprintf(`,
+		sqlText += fmt.Sprintf(`
  SELECT c.n, f.id, f.id
  FROM %s AS c LEFT JOIN (
   SELECT DISTINCT f.id
