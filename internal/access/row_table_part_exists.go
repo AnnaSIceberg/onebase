@@ -77,7 +77,11 @@ func compileTablePartExists(ctx context.Context, p auth.RowPolicy, source *metad
 				relation.TablePart.OwnerValue == nil && relation.TablePart.OwnerReference == "" {
 				return compileTablePartExists(ctx, relation, target, user, dc, op, lint)
 			}
-			return deny, fmt.Errorf("nested row relation in table_part_exists requires a referenced document's own table part")
+			if target.Kind == metadata.KindDocument && relation.LinkedInfoRegister != nil &&
+				relation.LinkedInfoRegister.AtField != "" {
+				return compileInfoRegisterLink(ctx, user, dc, op, lint, relation, target)
+			}
+			return deny, fmt.Errorf("unsupported nested row relation in table_part_exists")
 		})
 	if err != nil {
 		return deny, err
