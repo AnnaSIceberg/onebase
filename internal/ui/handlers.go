@@ -1605,7 +1605,10 @@ func (s *Server) buildHierarchyBreadcrumbs(ctx context.Context, entity *metadata
 	var crumbs []map[string]string
 	for _, ancestorID := range chain {
 		row, err := s.store.GetByID(ctx, entity.Name, ancestorID, entity)
-		if err != nil {
+		if err != nil || !s.rowAllowsSelected(ctx, entity, row) {
+			if ancestorID == id {
+				return nil
+			}
 			continue
 		}
 		crumbs = append(crumbs, map[string]string{
