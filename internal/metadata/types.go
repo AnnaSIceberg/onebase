@@ -855,6 +855,22 @@ type InfoRegister struct {
 	// таблицу. Поля — измерения, ресурсы или служебное period.
 	Indexes []IndexSpec
 	List    *InfoRegisterList
+	// SharedReportMaxDate names a date dimension whose global MAX may be
+	// bound as a server-owned report parameter without exposing register rows.
+	SharedReportMaxDate string
+}
+
+// SharedReportDateDimension resolves a non-PII, explicitly published date dimension.
+func (ir *InfoRegister) SharedReportDateDimension() (Field, bool) {
+	if ir != nil && ir.SharedReportMaxDate != "" {
+		for _, field := range ir.Dimensions {
+			if strings.EqualFold(field.Name, ir.SharedReportMaxDate) && field.Type == FieldTypeDate &&
+				field.RefEntity == "" && !field.PII && !field.ReportPII {
+				return field, true
+			}
+		}
+	}
+	return Field{}, false
 }
 
 // DisplayName возвращает заголовок регистра сведений с учётом языка.

@@ -17,9 +17,10 @@ import (
 // ParamContext selects exactly one server-owned scalar. user_card uses the
 // unique, non-deleted catalog card linked by reference:_users to the actor ID.
 type ParamContext struct {
-	User        string               `yaml:"user,omitempty"`
-	UserCard    *auth.UserCardSource `yaml:"user_card,omitempty"`
-	CatalogName *CatalogNameSource   `yaml:"catalog_name,omitempty"`
+	User           string               `yaml:"user,omitempty"`
+	UserCard       *auth.UserCardSource `yaml:"user_card,omitempty"`
+	CatalogName    *CatalogNameSource   `yaml:"catalog_name,omitempty"`
+	InfoRegMaxDate string               `yaml:"inforeg_max_date,omitempty"`
 }
 
 // CatalogNameSource identifies an existing catalog element by its configured name.
@@ -48,11 +49,15 @@ func (p *Param) UnmarshalYAML(n *yaml.Node) error {
 
 func (c *ParamContext) UnmarshalYAML(n *yaml.Node) error {
 	if n.Kind != yaml.MappingNode || len(n.Content) != 2 {
-		return fmt.Errorf("report context requires exactly one user, user_card or catalog_name source")
+		return fmt.Errorf("report context requires exactly one user, user_card, catalog_name or inforeg_max_date source")
 	}
 	key := n.Content[0].Value
 	switch key {
 	case "user", "user_card":
+	case "inforeg_max_date":
+		if n.Content[1].Tag != "!!str" || strings.TrimSpace(n.Content[1].Value) == "" {
+			return fmt.Errorf("inforeg_max_date requires a register name")
+		}
 	case "catalog_name":
 		source := n.Content[1]
 		if source.Kind != yaml.MappingNode {
@@ -80,7 +85,7 @@ func (c *ParamContext) UnmarshalYAML(n *yaml.Node) error {
 		(strings.TrimSpace(source.Catalog) == "" || strings.TrimSpace(source.Name) == "") {
 		return fmt.Errorf("catalog_name requires catalog and name")
 	}
-	if c.User == "" && c.UserCard == nil && c.CatalogName == nil {
+	if c.User == "" && c.UserCard == nil && c.CatalogName == nil && c.InfoRegMaxDate == "" {
 		return fmt.Errorf("empty report context source")
 	}
 	return nil
@@ -95,6 +100,13 @@ func contextDescriptor(p Param, lookup access.EntityLookup) (storage.UserCardDes
 	}
 	if p.Name == "" || p.Default != "" || p.PeriodEnd || len(p.Options) != 0 {
 		return storage.UserCardDescriptor{}, fmt.Errorf("context parameter requires a name and cannot use default, period_end or options")
+	}
+	if c.InfoRegMaxDate != "" {
+		if c.User != "" || c.UserCard != nil || c.CatalogName != nil {
+			return storage.UserCardDescriptor{}, fmt.Errorf("inforeg_max_date cannot be combined with another context source")
+		}
+		_, err := reportDateRegister(p, lookup)
+		return storage.UserCardDescriptor{}, err
 	}
 	if c.CatalogName != nil {
 		if c.User != "" || c.UserCard != nil {
@@ -197,12 +209,12 @@ func ResolveContextParams(ctx context.Context, rep *Report, input map[string]any
 		return nil, err
 	}
 	u := auth.UserFromContext(ctx)
-	if u == nil {
-		return nil, ErrContextUnavailable
-	}
 	for _, p := range rep.Params {
 		if p.Context == nil {
 			continue
+		}
+		if u == nil && (p.Context.InfoRegMaxDate == "" || ctx.Value(sharedReportWorkbookKey{}) == nil) {
+			return nil, ErrContextUnavailable
 		}
 		for k := range out {
 			if strings.EqualFold(k, p.Name) {
@@ -211,6 +223,19 @@ func ResolveContextParams(ctx context.Context, rep *Report, input map[string]any
 		}
 		var value any
 		switch {
+		case p.Context.InfoRegMaxDate != "":
+			reg, err := reportDateRegister(p, lookup)
+			dateReader, ok := reader.(reportSharedDateReader)
+			if err != nil || !ok || (u != nil && !u.Has("inforeg", reg.Name, "read")) {
+				return nil, ErrContextUnavailable
+			}
+			last, err := dateReader.ReadReportSharedMaxDate(ctx, reg)
+			if err != nil {
+				return nil, ErrContextUnavailable
+			}
+			if last != nil {
+				value = *last
+			}
 		case p.Context.CatalogName != nil:
 			catalog, err := catalogNameDescriptor(p, lookup)
 			catalogReader, ok := reader.(catalogNameReader)
