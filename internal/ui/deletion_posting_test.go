@@ -549,6 +549,12 @@ func TestDSLMarkForDeletion_RunsUnpostHook(t *testing.T) {
 func TestListDeletionMark_RemovesMovementsFromReport(t *testing.T) {
 	ctx, db, s, dp, doc := newPostingDoc(t)
 	s.cfg = Config{AppName: "test"}
+	if err := db.EnsureAuditSchema(ctx); err != nil {
+		t.Fatal(err)
+	}
+	query := url.Values{"q": {"Авито_2"}, "f.Номер.eq": {"123"}}
+	listReferer := &url.URL{Scheme: "http", Host: "example.com", Path: listURL(doc), RawQuery: query.Encode()}
+	wantLocation := listReferer.RequestURI()
 	router := chi.NewRouter()
 	s.Mount(router)
 	actor := func(ops ...string) *auth.User {
@@ -559,6 +565,9 @@ func TestListDeletionMark_RemovesMovementsFromReport(t *testing.T) {
 	request := func(user *auth.User, method, path string, status int) string {
 		t.Helper()
 		r := httptest.NewRequest(method, path, nil)
+		if method == http.MethodPost {
+			r.Header.Set("Referer", listReferer.String())
+		}
 		if user != nil {
 			r = r.WithContext(auth.ContextWithUser(r.Context(), user))
 		}
@@ -566,6 +575,9 @@ func TestListDeletionMark_RemovesMovementsFromReport(t *testing.T) {
 		router.ServeHTTP(rec, r)
 		if rec.Code != status {
 			t.Fatalf("%s %s: status %d, want %d: %s", method, path, rec.Code, status, rec.Body.String())
+		}
+		if status == http.StatusSeeOther && rec.Header().Get("Location") != wantLocation {
+			t.Fatalf("%s: Location %q, want %q", path, rec.Header().Get("Location"), wantLocation)
 		}
 		return rec.Body.String()
 	}
@@ -634,6 +646,19 @@ func TestListDeletionMark_RemovesMovementsFromReport(t *testing.T) {
 		t.Fatalf("снятие пометки должно оставить документ непроведённым: %v, ошибка %v", row, err)
 	}
 	reportHasMovement(false)
+	entries, err := db.AuditByRecord(ctx, doc.Name, newRecord.obj.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	marks := map[[2]any]int{}
+	for _, entry := range entries {
+		if entry.Action == "update" && entry.Field == "deletion_mark" {
+			marks[[2]any{entry.OldValue, entry.NewValue}]++
+		}
+	}
+	if len(marks) != 2 || marks[[2]any{true, false}] != 1 || marks[[2]any{false, true}] != 1 {
+		t.Fatalf("аудит пометки и снятия: %v", marks)
+	}
 
 	legacy := postOne(t, dp)
 	if err := db.SetPosted(ctx, doc.Name, legacy.obj.ID, false); err != nil {

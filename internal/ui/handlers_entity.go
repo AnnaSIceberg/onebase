@@ -2413,7 +2413,7 @@ func (s *Server) postDocument(w http.ResponseWriter, r *http.Request) {
 	s.publishDocChange(r.Context(), entity, id, "проведён", nil)
 	s.dispatchDocWebhook(r.Context(), "document.post", entity, id, obj.Fields)
 	if r.URL.Query().Get("from_list") == "1" {
-		http.Redirect(w, r, listURL(entity), http.StatusSeeOther)
+		http.Redirect(w, r, listActionReturnURL(r, entity), http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, docURL, http.StatusSeeOther)
@@ -2465,7 +2465,7 @@ func (s *Server) markForDeletion(ctx context.Context, entity *metadata.Entity, i
 				}
 			}
 		}
-		if err := s.store.MarkForDeletion(txCtx, entity.Name, id, mark); err != nil {
+		if err := s.store.MarkForDeletionWithAudit(txCtx, entity, id, mark); err != nil {
 			return err
 		}
 		// Read and publish the token in the same transaction as the mutation.
@@ -2530,7 +2530,7 @@ func (s *Server) unpostDocument(w http.ResponseWriter, r *http.Request) {
 			User: storage.AuditUserLogin(r.Context()),
 		})
 	}
-	http.Redirect(w, r, listURL(entity), http.StatusSeeOther)
+	http.Redirect(w, r, listActionReturnURL(r, entity), http.StatusSeeOther)
 }
 
 func (s *Server) setRecordActivity(w http.ResponseWriter, r *http.Request) {
@@ -2633,6 +2633,19 @@ func (s *Server) setRecordActivity(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, safeBackURL(r, listURL(entity)), http.StatusSeeOther)
 }
 
+// A row action may return to the same entity list with its current query.
+func listActionReturnURL(r *http.Request, entity *metadata.Entity) string {
+	fallback := listURL(entity)
+	u, err := url.Parse(r.Referer())
+	if err != nil || !strings.EqualFold(u.Path, fallback) {
+		return fallback
+	}
+	if u.Host != "" && !strings.EqualFold(u.Host, r.Host) {
+		return fallback
+	}
+	return u.RequestURI()
+}
+
 func safeBackURL(r *http.Request, fallback string) string {
 	ref := strings.TrimSpace(r.Referer())
 	if ref == "" {
@@ -2686,7 +2699,7 @@ func (s *Server) deleteRecord(w http.ResponseWriter, r *http.Request) {
 			s.serverError(w, r, err)
 			return
 		}
-		http.Redirect(w, r, listURL(entity), http.StatusSeeOther)
+		http.Redirect(w, r, listActionReturnURL(r, entity), http.StatusSeeOther)
 		return
 	}
 
@@ -2705,7 +2718,7 @@ func (s *Server) deleteRecord(w http.ResponseWriter, r *http.Request) {
 			s.serverError(w, r, err)
 			return
 		}
-		http.Redirect(w, r, listURL(entity), http.StatusSeeOther)
+		http.Redirect(w, r, listActionReturnURL(r, entity), http.StatusSeeOther)
 		return
 	}
 
@@ -2737,7 +2750,7 @@ func (s *Server) deleteRecord(w http.ResponseWriter, r *http.Request) {
 			User: storage.AuditUserLogin(r.Context()),
 		})
 	}
-	http.Redirect(w, r, listURL(entity), http.StatusSeeOther)
+	http.Redirect(w, r, listActionReturnURL(r, entity), http.StatusSeeOther)
 }
 
 // deleteMarkedAll is the global "Удалить помеченные" page accessible from the system menu.

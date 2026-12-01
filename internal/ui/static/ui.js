@@ -3251,6 +3251,15 @@ function showListMenu(items, x, y) {
     m.appendChild(mi);
   });
   document.body.appendChild(m);
+  if (m.offsetHeight > window.innerHeight) {
+    m.style.boxSizing = 'border-box';
+    m.style.maxHeight = window.innerHeight + 'px';
+    m.style.overflowY = 'auto';
+  }
+  var height = m.offsetHeight;
+  if (y + height > window.innerHeight) {
+    m.style.top = Math.max(0, y - height) + 'px';
+  }
   setTimeout(function () {
     document.addEventListener('click', function h() {
       m.remove();
