@@ -81,6 +81,13 @@ func predicateSQL(d Dialect, entity *metadata.Entity, p Predicate, nextArg int, 
 		return "NOT (" + inner + ")", args, next, nil
 	}
 	if p.TablePartExists != nil {
+		if p.TablePartExists.OwnerValueField != nil {
+			col, _, ok := predicateColumn(entity, p.Field)
+			if !ok {
+				return "", nil, nextArg, fmt.Errorf("unknown table-part owner value field %q", p.Field)
+			}
+			return p.TablePartExists.ownerValueSQL(d, qualifyPredicateColumn(qualifier, col), nil, nextArg)
+		}
 		if entity == nil || p.TablePartExists.Owner == nil || entity.Name != p.TablePartExists.Owner.Name {
 			return "", nil, nextArg, fmt.Errorf("table-part predicate applied to a different entity")
 		}
@@ -633,6 +640,21 @@ func matchPredicateTruth(row map[string]any, p Predicate, resolver PredicateRefR
 		return negatePredicateTruth(matchPredicateTruth(row, *p.Not, resolver))
 	}
 	if p.TablePartExists != nil {
+		if p.TablePartExists.OwnerValueField != nil {
+			raw, _ := rowValue(row, p.Field)
+			value, ok := raw.(string)
+			if !ok || value == "" {
+				return predicateFalse
+			}
+			if p.TablePartExists.MatchOwnerValue == nil {
+				return predicateUnknown
+			}
+			match, err := p.TablePartExists.MatchOwnerValue(value)
+			if err != nil {
+				return predicateUnknown
+			}
+			return predicateTruthFromBool(match)
+		}
 		value, _ := rowValue(row, "id")
 		id, ok := parseAnyUUID(value)
 		if !ok || id == uuid.Nil {

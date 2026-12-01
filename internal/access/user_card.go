@@ -253,7 +253,7 @@ func prepareCardPolicy(ctx context.Context, p auth.RowPolicy, u *auth.User, meta
 		return p, unavailable, err
 	}
 	if p.TablePart != nil {
-		part, err := tablePartPolicyTarget(p, meta)
+		_, part, _, err := tablePartPolicyTarget(p, meta, dc.Lookup)
 		if err != nil {
 			return p, false, err
 		}

@@ -19,27 +19,55 @@ func tablePartRow(part *metadata.TablePart) *metadata.Entity {
 	return &metadata.Entity{Fields: part.Fields}
 }
 
-func tablePartPolicyTarget(p auth.RowPolicy, owner *metadata.Entity) (*metadata.TablePart, error) {
-	if owner == nil || p.TablePart == nil || p.TablePart.Where == nil || p.LinkedDocument != nil ||
+type tablePartOwnerReference struct {
+	owner *metadata.Entity
+	field metadata.Field
+}
+
+func tablePartPolicyTarget(p auth.RowPolicy, source *metadata.Entity, lookup EntityLookup) (*metadata.Entity, *metadata.TablePart, []tablePartOwnerReference, error) {
+	if source == nil || p.TablePart == nil || p.TablePart.Where == nil || p.LinkedDocument != nil || p.LinkedInfoRegister != nil ||
 		len(p.All) != 0 || len(p.Any) != 0 || p.Not != nil || p.Field != "" || p.Op != "" ||
 		p.TextReference != "" || p.SameAs != "" || p.SoleRoleRead != nil || p.Value.User != "" || p.Value.UserAttr != "" ||
 		p.Value.UserCard != nil || p.Value.LiteralSet || p.Value.Literal != nil || p.Value.List != nil {
-		return nil, fmt.Errorf("table_part_exists requires only a table part name and a where policy")
+		return nil, nil, nil, fmt.Errorf("invalid table_part_exists policy")
+	}
+	owner := source
+	var path []tablePartOwnerReference
+	if value := p.TablePart.OwnerValue; value != nil {
+		if lookup == nil || p.TablePart.OwnerReference != "" {
+			return nil, nil, nil, fmt.Errorf("table_part_exists owner_value requires catalog metadata and its own selector")
+		}
+		owner = lookup.GetEntity(value.Catalog)
+		if owner == nil || owner.Kind != metadata.KindCatalog {
+			return nil, nil, nil, fmt.Errorf("table_part_exists owner_value requires a catalog")
+		}
+	} else if p.TablePart.OwnerReference != "" {
+		for _, name := range strings.Split(p.TablePart.OwnerReference, ".") {
+			field, ok := referenceField(owner, strings.TrimSpace(name))
+			if !ok || lookup == nil {
+				return nil, nil, nil, fmt.Errorf("table_part_exists owner_reference must follow typed references")
+			}
+			owner = lookup.GetEntity(field.RefEntity)
+			if owner == nil || (owner.Kind != metadata.KindCatalog && owner.Kind != metadata.KindDocument) {
+				return nil, nil, nil, fmt.Errorf("table_part_exists owner_reference must point to a catalog or document")
+			}
+			path = append(path, tablePartOwnerReference{owner: owner, field: field})
+		}
 	}
 	for i := range owner.TableParts {
 		if strings.EqualFold(owner.TableParts[i].Name, p.TablePart.Name) {
-			return &owner.TableParts[i], nil
+			return owner, &owner.TableParts[i], path, nil
 		}
 	}
-	return nil, fmt.Errorf("unknown row policy table part %q", p.TablePart.Name)
+	return nil, nil, nil, fmt.Errorf("unknown row policy table part %q", p.TablePart.Name)
 }
 
-func compileTablePartExists(ctx context.Context, p auth.RowPolicy, owner *metadata.Entity, user *auth.User, dc DecisionContext, op string, lint bool) (storage.Predicate, error) {
+func compileTablePartExists(ctx context.Context, p auth.RowPolicy, source *metadata.Entity, user *auth.User, dc DecisionContext, op string, lint bool) (storage.Predicate, error) {
 	deny := storage.Predicate{Deny: true}
 	if op != "read" {
 		return deny, fmt.Errorf("table_part_exists is supported for read policies")
 	}
-	part, err := tablePartPolicyTarget(p, owner)
+	owner, part, path, err := tablePartPolicyTarget(p, source, dc.Lookup)
 	if err != nil {
 		return deny, err
 	}
@@ -51,6 +79,28 @@ func compileTablePartExists(ctx context.Context, p auth.RowPolicy, owner *metada
 		return deny, err
 	}
 	exists := &storage.TablePartExists{Owner: owner, Part: part, Scope: &scope}
+	if value := p.TablePart.OwnerValue; value != nil {
+		key, keyOK := concreteField(source, value.SourceField)
+		lookupField, lookupOK := concreteField(owner, value.OwnerField)
+		if !keyOK || key.RefEntity != "" || key.PII || key.ReportPII ||
+			(key.Type != metadata.FieldTypeString && !metadata.IsEnum(key.Type)) ||
+			!lookupOK || lookupField.Type != metadata.FieldTypeString || lookupField.RefEntity != "" || lookupField.PII || lookupField.ReportPII {
+			return deny, fmt.Errorf("table_part_exists owner_value requires ordinary text keys")
+		}
+		exists.OwnerValueField = &lookupField
+		if !lint {
+			reader, ok := dc.TableParts.(interface {
+				HasMatchingTablePartValue(context.Context, *storage.TablePartExists, string) (bool, error)
+			})
+			if !ok {
+				return deny, fmt.Errorf("table_part_exists owner_value storage is unavailable")
+			}
+			exists.MatchOwnerValue = func(value string) (bool, error) {
+				return reader.HasMatchingTablePartValue(ctx, exists, value)
+			}
+		}
+		return storage.Predicate{Field: key.Name, TablePartExists: exists}, nil
+	}
 	if !lint {
 		if dc.TableParts == nil {
 			return deny, fmt.Errorf("table_part_exists storage is unavailable")
@@ -59,5 +109,10 @@ func compileTablePartExists(ctx context.Context, p auth.RowPolicy, owner *metada
 			return dc.TableParts.HasMatchingTablePart(ctx, exists, id)
 		}
 	}
-	return storage.Predicate{TablePartExists: exists}, nil
+	policy := storage.Predicate{TablePartExists: exists}
+	for i := len(path) - 1; i >= 0; i-- {
+		step, inner := path[i], policy
+		policy = storage.Predicate{Field: step.field.Name, RefEntity: step.owner, RefPredicate: &inner}
+	}
+	return policy, nil
 }

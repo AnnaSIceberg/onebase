@@ -11,10 +11,12 @@ import (
 
 // TablePartExists restricts a parent to those with at least one matching row.
 type TablePartExists struct {
-	Owner *metadata.Entity
-	Part  *metadata.TablePart
-	Scope *Predicate
-	Match func(uuid.UUID) (bool, error)
+	Owner           *metadata.Entity
+	Part            *metadata.TablePart
+	Scope           *Predicate
+	Match           func(uuid.UUID) (bool, error)
+	OwnerValueField *metadata.Field
+	MatchOwnerValue func(string) (bool, error)
 }
 
 func (p *TablePartExists) predicateSQL(d Dialect, parent, outerAlias string, correlated bool, args []any, nextArg int) (string, []any, int, error) {
@@ -40,6 +42,34 @@ func (p *TablePartExists) predicateSQL(d Dialect, parent, outerAlias string, cor
 	}
 	condition := parent + " IN (SELECT " + alias + ".parent_id FROM " + table + " " + alias + " WHERE " + where + ")"
 	return "COALESCE((" + condition + "), FALSE)", append(args, params...), next, nil
+}
+
+func (p *TablePartExists) ownerValueSQL(d Dialect, valueExpr string, args []any, nextArg int) (string, []any, int, error) {
+	if p.Owner == nil || p.Owner.Kind != metadata.KindCatalog || p.OwnerValueField == nil {
+		return "", nil, nextArg, fmt.Errorf("table-part owner value requires a catalog field")
+	}
+	const ownerAlias = "ob_rls_tp_owner"
+	where, values, next, err := p.predicateSQL(d, ownerAlias+".id", ownerAlias, true, args, nextArg)
+	if err != nil {
+		return "", nil, nextArg, err
+	}
+	key := "TRIM(" + ownerAlias + "." + metadata.ColumnName(*p.OwnerValueField) + ")"
+	sql := "COALESCE((" + valueExpr + " IN (SELECT " + key + " FROM " + metadata.TableName(p.Owner.Name) + " AS " +
+		ownerAlias + " WHERE " + ownerAlias + ".deletion_mark = " + boolFalseLit(d) + " AND " + where + ")), FALSE)"
+	return sql, values, next, nil
+}
+
+func (db *DB) HasMatchingTablePartValue(ctx context.Context, p *TablePartExists, value string) (bool, error) {
+	if value == "" {
+		return false, nil
+	}
+	condition, args, _, err := p.ownerValueSQL(db.dialect, db.dialect.Placeholder(1), []any{value}, 2)
+	if err != nil {
+		return false, err
+	}
+	var match bool
+	err = db.QueryRow(ctx, "SELECT "+condition, args...).Scan(&match)
+	return match, err
 }
 
 func (db *DB) HasMatchingTablePart(ctx context.Context, p *TablePartExists, parent uuid.UUID) (bool, error) {
