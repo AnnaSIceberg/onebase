@@ -840,7 +840,7 @@ func (w *docWriter) read() error {
 	}
 	tpRows := make(map[string][]map[string]any, len(w.entity.TableParts))
 	for _, tp := range w.entity.TableParts {
-		rows, err := w.s.store.GetTablePartRows(w.ctx(), w.entity.Name, tp.Name, w.obj.ID, tp)
+		rows, err := w.s.getTablePartRowsForRead(w.ctx(), w.entity, tp, w.obj.ID)
 		if err != nil {
 			return fmt.Errorf("табличная часть %s: %w", tp.Name, err)
 		}

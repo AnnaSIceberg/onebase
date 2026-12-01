@@ -23,6 +23,9 @@ func (p reportParamUI) ChoiceContext(reportName string, allParams ...[]reportpkg
 	}
 	sources := map[string]string{}
 	for _, f := range p.Choice.ChoiceFilter {
+		if f.ExcludeIfReferencedBy != "" {
+			continue
+		}
 		trusted := false
 		for _, params := range allParams {
 			for _, source := range params {
@@ -52,6 +55,14 @@ func reportChoiceParam(rep *reportpkg.Report, name string) *reportpkg.Param {
 func (s *Server) reportChoicePredicates(ctx context.Context, p reportpkg.Param, target *metadata.Entity, values map[string]any) ([]storage.ChoicePredicate, error) {
 	var out []storage.ChoicePredicate
 	for _, f := range p.ChoiceFilter {
+		if f.ExcludeIfReferencedBy != "" {
+			source, field, err := reportpkg.ResolveChoiceExclusion(f, target.Name, s.reg.GetEntity)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, storage.ChoicePredicate{Exclusion: &storage.ChoiceExclusion{Catalog: source, Field: field}})
+			continue
+		}
 		field, ok := entityFieldByName(target, f.Field)
 		if !ok || field.RefEntity == "" {
 			return nil, fmt.Errorf("invalid report choice field: %s", f.Field)
@@ -223,6 +234,9 @@ func (s *Server) resolveReportChoiceRequest(r *http.Request, target *metadata.En
 	values := map[string]any{}
 	expected := map[string]bool{}
 	for _, f := range p.ChoiceFilter {
+		if f.ExcludeIfReferencedBy != "" {
+			continue
+		}
 		source := reportChoiceParam(rep, f.Param)
 		if source == nil {
 			return nil, fmt.Errorf("unknown report choice source")

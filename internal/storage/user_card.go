@@ -14,17 +14,56 @@ import (
 // UserCardDescriptor contains only statically resolved metadata. It grants a
 // narrow infrastructure read, independent of RBAC/RLS of the catalog itself.
 type UserCardDescriptor struct {
-	Catalog      *metadata.Entity
-	AccountField metadata.Field
-	Field        metadata.Field
-	TablePart    *metadata.TablePart
-	Through      *UserCardReference
+	Catalog             *metadata.Entity
+	AccountField        metadata.Field
+	Field               metadata.Field
+	TablePart           *metadata.TablePart
+	Through             *UserCardReference
+	MatchCatalog        *UserCardCatalogMatch
+	FallbackToReference bool
+	AllowEmpty          bool
 }
 
 // UserCardReference selects a field of the catalog referenced by a table-part column.
 type UserCardReference struct {
 	Catalog *metadata.Entity
 	Column  metadata.Field
+	Next    *UserCardReference
+}
+
+type UserCardCatalogMatch struct {
+	Source *metadata.Entity
+	Target *metadata.Entity
+	Column metadata.Field
+	Pairs  []UserCardFieldPair
+}
+
+type UserCardFieldPair struct {
+	Source metadata.Field
+	Target metadata.Field
+}
+
+func (d UserCardDescriptor) CatalogMatchKey() string {
+	if d.MatchCatalog == nil {
+		return ""
+	}
+	match := d.MatchCatalog
+	key := match.Source.Name + "\x00" + match.Target.Name
+	for _, pair := range match.Pairs {
+		key += "\x00" + pair.Source.Name + "\x00" + pair.Target.Name
+	}
+	return key
+}
+
+func (d UserCardDescriptor) ColumnPath() string {
+	if d.MatchCatalog != nil {
+		return d.MatchCatalog.Column.Name
+	}
+	var parts []string
+	for ref := d.Through; ref != nil; ref = ref.Next {
+		parts = append(parts, ref.Column.Name)
+	}
+	return strings.Join(append(parts, d.Field.Name), ".")
 }
 
 type UserCardValue struct {
@@ -72,20 +111,58 @@ func (db *DB) ReadUserCardSource(ctx context.Context, desc UserCardDescriptor, u
 	if desc.TablePart == nil {
 		sqlText += fmt.Sprintf(` SELECT c.n, m.id, m.value
  FROM %s AS c LEFT JOIN %s AS m ON c.n = 1`, countCTE, matched)
+	} else if desc.MatchCatalog != nil {
+		match := desc.MatchCatalog
+		if match.Source == nil || match.Target == nil || len(match.Pairs) < 2 {
+			return UserCardValue{}, fmt.Errorf("invalid user_card catalog match")
+		}
+		pairs := make([]string, 0, len(match.Pairs))
+		for _, pair := range match.Pairs {
+			pairs = append(pairs, "s."+metadata.ColumnName(pair.Source)+" = f."+metadata.ColumnName(pair.Target))
+		}
+		sourceFolderScope := ""
+		if match.Source.Hierarchical {
+			sourceFolderScope = " AND s.is_folder = " + boolFalseLit(d)
+		}
+		// Form tuples on the same assigned direction. Distinct folder IDs
+		// avoid counting the same match repeatedly when source rows repeat.
+		sqlText += fmt.Sprintf(`
+ SELECT c.n, f.id, f.id
+ FROM %s AS c LEFT JOIN (
+  SELECT DISTINCT f.id
+  FROM %s AS v JOIN %s AS m ON v.parent_id = m.id
+  JOIN %s AS s ON s.id = v.%s
+  JOIN %s AS f ON %s
+  WHERE f.is_folder = %s
+    AND (f.deletion_mark IS NULL OR f.deletion_mark = %s)
+    AND (s.deletion_mark IS NULL OR s.deletion_mark = %s)%s
+  ORDER BY f.id LIMIT 1001
+ ) AS f ON c.n = 1 ORDER BY f.id`, countCTE, tpTable, matched,
+			metadata.TableName(match.Source.Name), metadata.ColumnName(match.Column),
+			metadata.TableName(match.Target.Name), strings.Join(pairs, " AND "),
+			boolTrueLit(d), boolFalseLit(d), boolFalseLit(d), sourceFolderScope)
 	} else {
 		valueColumn := "v." + metadata.ColumnName(desc.Field)
 		join, scope := "", ""
-		if desc.Through != nil {
-			if desc.Through.Catalog == nil || desc.Through.Catalog.Kind != metadata.KindCatalog {
+		previous := "v"
+		for index, ref := 0, desc.Through; ref != nil; index, ref = index+1, ref.Next {
+			if ref.Catalog == nil || ref.Catalog.Kind != metadata.KindCatalog {
 				return UserCardValue{}, fmt.Errorf("invalid user_card reference")
 			}
-			valueColumn = "projected." + metadata.ColumnName(desc.Field)
-			join = fmt.Sprintf(" JOIN %s AS projected ON projected.id = v.%s",
-				metadata.TableName(desc.Through.Catalog.Name), metadata.ColumnName(desc.Through.Column))
-			scope = " AND " + valueColumn + " IS NOT NULL"
-			if desc.Through.Catalog.Hierarchical {
-				scope += " AND projected.is_folder = " + boolFalseLit(d)
+			alias := fmt.Sprintf("projected_%d", index)
+			join += fmt.Sprintf(" JOIN %s AS %s ON %s.id = %s.%s",
+				metadata.TableName(ref.Catalog.Name), alias, alias, previous, metadata.ColumnName(ref.Column))
+			if ref.Catalog.Hierarchical {
+				scope += " AND " + alias + ".is_folder = " + boolFalseLit(d)
 			}
+			previous = alias
+		}
+		if desc.Through != nil {
+			valueColumn = previous + "." + metadata.ColumnName(desc.Field)
+			if desc.FallbackToReference {
+				valueColumn = "COALESCE(" + valueColumn + ", " + previous + ".id)"
+			}
+			scope += " AND " + valueColumn + " IS NOT NULL"
 		}
 		// Limit RAW rows before deduplication. A NULL row ID after the left
 		// join denotes an empty table part, not a selected empty value.
@@ -116,8 +193,12 @@ func (db *DB) ReadUserCardSource(ctx context.Context, desc UserCardDescriptor, u
 		if err := rows.Scan(&count, &rowID, &raw); err != nil {
 			return UserCardValue{}, err
 		}
-		if count != 1 || rowID == nil {
+		if count != 1 {
 			invalid = true
+			continue
+		}
+		if rowID == nil {
+			invalid = invalid || desc.TablePart == nil || (!desc.AllowEmpty && desc.MatchCatalog == nil)
 			continue
 		}
 		rawCount++
@@ -145,7 +226,7 @@ func (db *DB) ReadUserCardSource(ctx context.Context, desc UserCardDescriptor, u
 	if err := rows.Err(); err != nil {
 		return UserCardValue{}, err
 	}
-	if invalid || rawCount == 0 || (desc.TablePart != nil && rawCount > 1000) {
+	if invalid || rawCount > 1000 {
 		return UserCardValue{}, nil
 	}
 	result.Available = true

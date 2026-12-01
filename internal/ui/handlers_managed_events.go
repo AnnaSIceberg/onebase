@@ -1198,7 +1198,7 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 			canonicalFields["_version"] = version
 		}
 		for _, tp := range entity.TableParts {
-			rows, rowsErr := s.store.GetTablePartRows(r.Context(), entity.Name, tp.Name, obj.ID, tp)
+			rows, rowsErr := s.getTablePartRowsForRead(r.Context(), entity, tp, obj.ID)
 			if rowsErr != nil {
 				w.WriteHeader(http.StatusInternalServerError)
 				resp := s.serializeManagedFormEventState(r.Context(), form, entity, obj, nil, msgs).response(false)
@@ -1865,7 +1865,7 @@ func (s *Server) mergePersistedTablePartsUnchanged(
 		if !tpRowsEqual(obj.TablePartRows[tp.Name], lastSaved[tp.Name], tp) {
 			continue
 		}
-		fresh, err := s.store.GetTablePartRows(ctx, entity.Name, tp.Name, obj.ID, tp)
+		fresh, err := s.getTablePartRowsForRead(ctx, entity, tp, obj.ID)
 		if err != nil {
 			continue
 		}
@@ -3169,6 +3169,12 @@ func (s *Server) handleProcessorFormEventMode(w http.ResponseWriter, r *http.Req
 			respondJSON(enc, formEventResponse{Error: err.Error()})
 			return
 		}
+		snapshot, err := s.processorTabularSnapshot(opCtx, form, virtEntity, eventTarget.element)
+		if err != nil {
+			opStatus = "error"
+			respondJSON(enc, formEventResponse{Error: "не удалось проверить область табличного документа"})
+			return
+		}
 		// Присланные значения реквизитов уже приняты в пределах границы ввода
 		// (processorFormObjectFromRequest); недостающие — из перенесённого
 		// состояния.
@@ -3455,7 +3461,7 @@ func (s *Server) handleProcessorFormEventMode(w http.ResponseWriter, r *http.Req
 		}
 		filterDeferredResponse(deferredBaseline, &resp)
 		if closeInv == nil && resp.OK {
-			scope := tabularScope{Kind: "processor", Name: proc.Name, Form: form.Name}
+			scope := tabularScope{Kind: "processor", Name: proc.Name, Form: form.Name, MandatoryRowSnapshot: snapshot}
 			s.attachTabularResults(w, r, scope, thisObj, &resp)
 			attachWorkbook(scope, workbook, &resp)
 		}

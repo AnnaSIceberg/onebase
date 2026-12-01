@@ -46,3 +46,43 @@ func TestAPIV2ReportParameterChoice(t *testing.T) {
 		}
 	}
 }
+
+// A choice exclusion is an internal lookup. The report runner can select the
+// ordinary warehouse without gaining read access to the master directory.
+func TestAPIV2ReportParameterChoiceExcludesReferencedWarehouse(t *testing.T) {
+	warehouses := &metadata.Entity{Name: "Warehouses", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+		{Name: "Name", Type: metadata.FieldTypeString},
+	}}
+	masters := &metadata.Entity{Name: "Masters", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+		{Name: "Warehouse", Type: metadata.FieldType("reference:Warehouses"), RefEntity: warehouses.Name},
+	}}
+	rep := &reportpkg.Report{Name: "WarehouseChoices", Query: "ВЫБРАТЬ Name ИЗ Справочник.Warehouses",
+		Params: []reportpkg.Param{{Name: "Warehouse", Type: "reference:Warehouses",
+			ChoiceFilter: []reportpkg.ParamChoiceFilter{{ExcludeIfReferencedBy: "Masters.Warehouse"}}}}}
+	h, ctx := newAPITestHandlerWithReports(t, []*metadata.Entity{warehouses, masters}, []*reportpkg.Report{rep}, nil)
+	ordinary, master := uuid.New(), uuid.New()
+	for _, id := range []uuid.UUID{ordinary, master} {
+		if err := h.store.Upsert(ctx, warehouses.Name, id, map[string]any{"Name": "Warehouse"}, warehouses); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := h.store.Upsert(ctx, masters.Name, uuid.New(), map[string]any{"Warehouse": master}, masters); err != nil {
+		t.Fatal(err)
+	}
+	user := apiUser("runner", auth.Permission{
+		Reports:  map[string][]string{rep.Name: {"run"}},
+		Catalogs: map[string][]string{warehouses.Name: {"read"}},
+	})
+	for _, tc := range []struct {
+		id   string
+		want int
+	}{{"", 200}, {ordinary.String(), 200}, {master.String(), 400}} {
+		q := url.Values{"Warehouse": {tc.id}}
+		req := reqWithEntity("GET", "/api/v2/report/WarehouseChoices?"+q.Encode(), nil, map[string]string{"name": rep.Name}, nil)
+		w := httptest.NewRecorder()
+		h.runReportV2().ServeHTTP(w, withUser(req, user))
+		if w.Code != tc.want {
+			t.Fatalf("warehouse %q: HTTP %d, want %d: %s", tc.id, w.Code, tc.want, w.Body.String())
+		}
+	}
+}

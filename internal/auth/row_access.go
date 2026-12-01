@@ -19,15 +19,21 @@ func (ra RowAccess) IsZero() bool {
 type RowPolicies map[string]RowPolicy
 
 type RowPolicy struct {
-	LinkedDocument *RowLinkedDocument `yaml:"linked_document,omitempty" json:"linked_document,omitempty"`
-	All            []RowPolicy        `yaml:"all,omitempty" json:"all,omitempty"`
-	Any            []RowPolicy        `yaml:"any,omitempty" json:"any,omitempty"`
-	Not            *RowPolicy         `yaml:"not,omitempty" json:"not,omitempty"`
-	Field          string             `yaml:"field,omitempty" json:"field,omitempty"`
-	Op             string             `yaml:"op,omitempty" json:"op,omitempty"`
-	Value          RowValue           `yaml:"value,omitempty" json:"value,omitempty"`
-	SoleRoleRead   *RowPolicy         `yaml:"sole_role_read,omitempty" json:"sole_role_read,omitempty"`
-	SameAs         string             `yaml:"same_as,omitempty" json:"same_as,omitempty"`
+	ReferenceAncestors bool                   `yaml:"reference_ancestors,omitempty" json:"reference_ancestors,omitempty"`
+	ReferenceWhere     *RowPolicy             `yaml:"reference_where,omitempty" json:"reference_where,omitempty"`
+	TablePart          *RowTablePart          `yaml:"table_part_exists,omitempty" json:"table_part_exists,omitempty"`
+	LinkedDocument     *RowLinkedDocument     `yaml:"linked_document,omitempty" json:"linked_document,omitempty"`
+	All                []RowPolicy            `yaml:"all,omitempty" json:"all,omitempty"`
+	Any                []RowPolicy            `yaml:"any,omitempty" json:"any,omitempty"`
+	Not                *RowPolicy             `yaml:"not,omitempty" json:"not,omitempty"`
+	Field              string                 `yaml:"field,omitempty" json:"field,omitempty"`
+	TextReference      string                 `yaml:"text_reference,omitempty" json:"text_reference,omitempty"`
+	Op                 string                 `yaml:"op,omitempty" json:"op,omitempty"`
+	Value              RowValue               `yaml:"value,omitempty" json:"value,omitempty"`
+	SoleRoleRead       *RowPolicy             `yaml:"sole_role_read,omitempty" json:"sole_role_read,omitempty"`
+	SameAs             string                 `yaml:"same_as,omitempty" json:"same_as,omitempty"`
+	LinkedInfoRegister *RowLinkedInfoRegister `yaml:"linked_inforeg,omitempty" json:"linked_inforeg,omitempty"`
+	SameReference      string                 `yaml:"same_reference,omitempty" json:"same_reference,omitempty"`
 }
 
 // RowLinkedDocument requires a visible, live document to reference the same
@@ -35,6 +41,29 @@ type RowPolicy struct {
 type RowLinkedDocument struct {
 	Name   string   `yaml:"name" json:"name"`
 	Fields []string `yaml:"fields" json:"fields"`
+}
+
+// RowTablePart restricts a parent to those with a matching child row.
+type RowTablePart struct {
+	Name           string                  `yaml:"name" json:"name"`
+	OwnerReference string                  `yaml:"owner_reference,omitempty" json:"owner_reference,omitempty"`
+	OwnerValue     *RowTablePartOwnerValue `yaml:"owner_value,omitempty" json:"owner_value,omitempty"`
+	Where          *RowPolicy              `yaml:"where" json:"where"`
+}
+
+// RowTablePartOwnerValue links a row to a catalog by matching text keys.
+type RowTablePartOwnerValue struct {
+	Catalog     string `yaml:"catalog" json:"catalog"`
+	SourceField string `yaml:"source_field" json:"source_field"`
+	OwnerField  string `yaml:"owner_field" json:"owner_field"`
+}
+
+// RowLinkedInfoRegister matches a reference in a readable information register.
+type RowLinkedInfoRegister struct {
+	Name        string     `yaml:"name" json:"name"`
+	Field       string     `yaml:"field" json:"field"`
+	AtField     string     `yaml:"at_field,omitempty" json:"at_field,omitempty"`
+	WhenMissing *RowPolicy `yaml:"when_missing,omitempty" json:"when_missing,omitempty"`
 }
 
 type RowValue struct {
@@ -81,7 +110,22 @@ func normalizeRowPolicyMap(in map[string]RowPolicies) map[string]RowPolicies {
 }
 
 func normalizeRowPolicy(p RowPolicy) RowPolicy {
+	if p.ReferenceWhere != nil {
+		where := normalizeRowPolicy(*p.ReferenceWhere)
+		p.ReferenceWhere = &where
+	}
+	if p.TablePart != nil {
+		part := *p.TablePart
+		part.Name = strings.TrimSpace(part.Name)
+		if part.Where != nil {
+			where := normalizeRowPolicy(*part.Where)
+			part.Where = &where
+		}
+		p.TablePart = &part
+	}
 	p.Field = strings.TrimSpace(p.Field)
+	p.TextReference = strings.TrimSpace(p.TextReference)
+	p.SameReference = strings.TrimSpace(p.SameReference)
 	p.Op = strings.ToLower(strings.TrimSpace(p.Op))
 	p.SameAs = strings.ToLower(strings.TrimSpace(p.SameAs))
 	for i := range p.All {

@@ -26,5 +26,5 @@ func ScalarUserCardDescriptor(src *auth.UserCardSource, lookup EntityLookup) (st
 	if tp != nil {
 		return storage.UserCardDescriptor{}, fmt.Errorf("user_card: scalar field required")
 	}
-	return userCardDescriptor(src, &metadata.Entity{Fields: []metadata.Field{value}}, value.Name, lookup, "eq")
+	return userCardDescriptor(src, &metadata.Entity{Fields: []metadata.Field{value}}, value.Name, lookup, "eq", "")
 }

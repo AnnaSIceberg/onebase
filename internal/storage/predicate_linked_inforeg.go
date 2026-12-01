@@ -1,0 +1,121 @@
+package storage
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/ivantit66/onebase/internal/metadata"
+)
+
+// LinkedInfoRegister supports text UUID matching and a dated typed reference.
+type LinkedInfoRegister struct {
+	Register    *metadata.InfoRegister
+	Link        metadata.Field
+	Scope       *Predicate
+	Match       func(uuid.UUID) (bool, error)
+	AtField     string
+	WhenMissing *Predicate
+	MatchAt     func(uuid.UUID, any) (*bool, error)
+}
+
+func (l *LinkedInfoRegister) predicateSQL(d Dialect, key string, args []any, nextArg int) (string, []any, int, error) {
+	if l.Register == nil || l.Link.RefEntity == "" {
+		return "", nil, nextArg, fmt.Errorf("invalid linked_inforeg")
+	}
+	const alias = "ob_link_inforeg"
+	project := alias + "." + metadata.ColumnName(l.Link)
+	where := project + " IS NOT NULL"
+	scope, params, next, err := PredicateSQLQualified(d, InfoRegisterPredicateEntity(l.Register), l.Scope, nextArg, alias)
+	if err != nil {
+		return "", nil, nextArg, err
+	}
+	if scope != "" {
+		where += " AND (" + scope + ")"
+	}
+	source := "SELECT CAST(" + project + " AS TEXT) FROM " + metadata.InfoRegTableName(l.Register.Name) + " " + alias + " WHERE " + where
+	return "COALESCE((LOWER(TRIM(" + key + ")) IN (" + source + ")), FALSE)", append(args, params...), next, nil
+}
+
+func (l *LinkedInfoRegister) datedPredicateSQL(d Dialect, entity *metadata.Entity, keyColumn, qualifier string, nextArg int) (string, []any, int, error) {
+	dateColumn, dateField, ok := predicateColumn(entity, l.AtField)
+	if !ok || dateField == nil || dateField.Type != metadata.FieldTypeDate ||
+		l.Register == nil || !l.Register.Periodic || l.Link.RefEntity == "" {
+		return "", nil, nextArg, fmt.Errorf("invalid dated linked_inforeg")
+	}
+	if qualifier == "" {
+		switch entity.Kind {
+		case "inforeg":
+			qualifier = metadata.InfoRegTableName(entity.Name)
+		case "register":
+			qualifier = metadata.RegisterTableName(entity.Name)
+		case metadata.KindCatalog, metadata.KindDocument:
+			qualifier = metadata.TableName(entity.Name)
+		default:
+			return "", nil, nextArg, fmt.Errorf("dated linked_inforeg requires a qualified source")
+		}
+	}
+	alias := "ob_dated_inforeg"
+	if strings.EqualFold(strings.Trim(qualifier, `"`), alias) {
+		alias = "ob_dated_inforeg_scope"
+	}
+	scope, args, next, err := PredicateSQLQualified(d, InfoRegisterPredicateEntity(l.Register), l.Scope, nextArg, alias)
+	if err != nil {
+		return "", nil, nextArg, err
+	}
+	fallback, params, after, err := PredicateSQLQualified(d, entity, l.WhenMissing, next, qualifier)
+	if err != nil {
+		return "", nil, nextArg, err
+	}
+	if fallback == "" {
+		fallback = "FALSE"
+	}
+	key := qualifyPredicateColumn(qualifier, keyColumn)
+	date := qualifyPredicateColumn(qualifier, dateColumn)
+	subquery := l.latestScopeSQL(key, date, scope, alias)
+	return "(" + key + " IS NOT NULL AND " + date + " IS NOT NULL AND COALESCE((" + subquery + "), (" +
+		fallback + "), FALSE))", append(args, params...), after, nil
+}
+
+// The predicate is computed on the selected row so a later inaccessible
+// assignment cannot make an earlier accessible row current again.
+func (l *LinkedInfoRegister) latestScopeSQL(key, date, scope, alias string) string {
+	if scope == "" {
+		scope = "TRUE"
+	}
+	return fmt.Sprintf("SELECT CASE WHEN (%s) THEN TRUE ELSE FALSE END FROM %s AS %s WHERE %s.%s = %s AND %s.period <= %s ORDER BY %s.period DESC LIMIT 1",
+		scope, metadata.InfoRegTableName(l.Register.Name), alias, alias, metadata.ColumnName(l.Link), key, alias, date, alias)
+}
+
+func (db *DB) LinkedInfoRegisterMatchAt(ctx context.Context, linked *LinkedInfoRegister, id uuid.UUID, at any) (*bool, error) {
+	if linked.Register == nil || !linked.Register.Periodic || linked.Link.RefEntity == "" {
+		return nil, fmt.Errorf("invalid dated linked_inforeg")
+	}
+	const alias = "ob_dated_inforeg"
+	d := db.dialect
+	scope, args, next, err := PredicateSQLQualified(d, InfoRegisterPredicateEntity(linked.Register), linked.Scope, 1, alias)
+	if err != nil {
+		return nil, err
+	}
+	subquery := linked.latestScopeSQL(d.Placeholder(next), d.Placeholder(next+1), scope, alias)
+	var match sql.NullBool
+	if err := db.QueryRow(ctx, "SELECT ("+subquery+")", append(args, idArg(d, id), at)...).Scan(&match); err != nil {
+		return nil, err
+	}
+	if !match.Valid {
+		return nil, nil
+	}
+	return &match.Bool, nil
+}
+
+func (db *DB) HasLinkedInfoRegister(ctx context.Context, linked *LinkedInfoRegister, id uuid.UUID) (bool, error) {
+	condition, args, _, err := linked.predicateSQL(db.dialect, db.dialect.Placeholder(1), []any{id.String()}, 2)
+	if err != nil {
+		return false, err
+	}
+	var matched bool
+	err = db.QueryRow(ctx, "SELECT "+condition, args...).Scan(&matched)
+	return matched, err
+}

@@ -75,6 +75,56 @@ func TestReportTrustedContext(t *testing.T) {
 	}
 }
 
+func TestReportMandatoryRowAccessContext(t *testing.T) {
+	reg := runtime.NewRegistry()
+	reg.Load(runtime.LoadOptions{
+		Entities: []*metadata.Entity{{Name: "Staff", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+			{Name: "Account", Type: "reference:_users", RefEntity: "_users"},
+			{Name: "Service", Type: metadata.FieldTypeBool},
+		}}},
+	})
+	reg.SetMandatoryRowAccess(&auth.MandatoryRowAccess{
+		ExceptRoles: []string{"Operator"},
+		ServiceFlag: &auth.UserCardSource{Catalog: "Staff", AccountField: "Account", Field: "Service"},
+	})
+	rep, err := report.ParseBytes([]byte("name: Context\nparams:\n  - name: Scoped\n    type: bool\n    context: {user: mandatory_row_access}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := uuid.NewString()
+	for _, tt := range []struct {
+		name   string
+		user   *auth.User
+		card   storage.UserCardValue
+		scoped bool
+		reads  int
+	}{
+		{name: "administrator", user: &auth.User{ID: id, IsAdmin: true}},
+		{name: "exempt role", user: &auth.User{ID: id, Roles: []*auth.Role{{Name: "Operator"}}}},
+		{name: "service", user: &auth.User{ID: id}, card: storage.UserCardValue{Available: true, Value: true}, reads: 1},
+		{name: "ordinary", user: &auth.User{ID: id}, card: storage.UserCardValue{Available: true, Value: false}, scoped: true, reads: 1},
+		{name: "missing or ambiguous card", user: &auth.User{ID: id}, scoped: true, reads: 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := auth.ContextWithUser(context.Background(), tt.user)
+			reader := &contextReader{value: tt.card}
+			params, err := report.ResolveContextParams(ctx, rep, map[string]any{"sCoPeD": !tt.scoped}, reg, reader)
+			if err != nil || len(params) != 1 || params["Scoped"] != tt.scoped || reader.calls != tt.reads {
+				t.Fatalf("scope=%v calls=%d error=%v", params, reader.calls, err)
+			}
+		})
+	}
+	ctx := auth.ContextWithUser(context.Background(), &auth.User{ID: id})
+	reader := &contextReader{err: errors.New("private SQL error")}
+	if _, err := report.ResolveContextParams(ctx, rep, nil, reg, reader); !errors.Is(err, report.ErrContextUnavailable) {
+		t.Fatalf("expected controlled context error, got %v", err)
+	}
+	rep.Params[0].Type = "string"
+	if err := report.ValidateContextParams(rep, reg); err == nil {
+		t.Fatal("enabled mandatory row access with a string parameter")
+	}
+}
+
 func TestReportContextYAML(t *testing.T) {
 	for _, source := range []string{
 		`{user: login}`,

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/ivantit66/onebase/internal/access"
 	"github.com/ivantit66/onebase/internal/auth"
@@ -236,6 +237,14 @@ func prepareServerProject(ctx context.Context, db *storage.DB, cfg serverLaunchC
 	}
 	if os.Getenv("ONEBASE_STRICT_RLS") != "" {
 		guarded := access.GuardedEntitiesFromRoles(roles)
+		if mandatory := appCfg.MandatoryRowAccess; mandatory != nil {
+			for name := range mandatory.Rules.Catalogs {
+				guarded[strings.ToLower(name)] = true
+			}
+			for name := range mandatory.Rules.Documents {
+				guarded[strings.ToLower(name)] = true
+			}
+		}
 		db.SetStrictRLSGuard(func(name string) bool { return guarded[name] })
 	}
 	if err := db.EnsureAccountsTable(ctx); err != nil {
@@ -249,6 +258,7 @@ func prepareServerProject(ctx context.Context, db *storage.DB, cfg serverLaunchC
 	}
 
 	reg := registryFromProject(proj)
+	reg.SetMandatoryRowAccess(appCfg.MandatoryRowAccess)
 	extRepo := extform.New(db)
 	if err := extRepo.EnsureSchema(ctx); err != nil {
 		return fail(fmt.Errorf("extform schema: %w", err))

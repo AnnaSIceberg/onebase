@@ -431,6 +431,9 @@ func (h *Handlers) completeChallengeSession(w http.ResponseWriter, r *http.Reque
 		h.internalError(w, r, "чтение пользователя после второго фактора", err)
 		return challengeOutcome{}, err
 	}
+	if err := h.checkLoginGate(w, r, user, false); err != nil {
+		return challengeOutcome{}, err
+	}
 	sessionToken, err := h.Repo.CreateSession(r.Context(), user.ID, sessionMetaFromRequest(r))
 	if err != nil {
 		h.internalError(w, r, "создание сессии после второго фактора", err)
@@ -525,6 +528,9 @@ func (h *Handlers) TwoFactorJSON(w http.ResponseWriter, r *http.Request) {
 	user, err := h.Repo.GetByID(r.Context(), ch.UserID)
 	if err != nil {
 		h.internalErrorJSON(w, r, "чтение пользователя после второго фактора", err)
+		return
+	}
+	if err := h.checkLoginGate(w, r, user, true); err != nil {
 		return
 	}
 	sessionToken, err := h.Repo.CreateSession(r.Context(), user.ID, sessionMetaFromRequest(r))

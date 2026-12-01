@@ -452,11 +452,6 @@ func (s *Server) rowAllowedContextResult(ctx context.Context, entity *metadata.E
 	return s.matchRowPredicateResult(ctx, row, dec.Predicate)
 }
 
-func (s *Server) rowAllowedFor(w http.ResponseWriter, r *http.Request, kind, name, op string, meta *metadata.Entity, row map[string]any) bool {
-	dec, err := s.rowDecisionFor(r.Context(), kind, name, op, meta)
-	return s.renderRowDecision(w, r, dec, err, row)
-}
-
 func (s *Server) renderRowDecision(w http.ResponseWriter, r *http.Request, dec access.Decision, err error, row map[string]any) bool {
 	if err != nil || !dec.Allowed {
 		s.renderForbidden(w, r)
@@ -576,7 +571,10 @@ func (s *Server) rowAccessRestricted(ctx context.Context, entity *metadata.Entit
 	if entity == nil {
 		return false
 	}
-	return access.HasRestrictedPolicy(auth.UserFromContext(ctx), string(entity.Kind), entity.Name, op)
+	u := auth.UserFromContext(ctx)
+	kind := string(entity.Kind)
+	return access.HasMandatoryRowPolicy(u, s.reg, kind, entity.Name, op) ||
+		access.HasRestrictedPolicy(u, kind, entity.Name, op)
 }
 
 func (s *Server) rowAllowsSelected(ctx context.Context, entity *metadata.Entity, row map[string]any) bool {

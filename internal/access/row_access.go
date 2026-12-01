@@ -29,6 +29,14 @@ func DecideWithLookup(u *auth.User, kind, entity, op string, meta *metadata.Enti
 }
 
 func DecideWithContext(ctx context.Context, u *auth.User, kind, entity, op string, meta *metadata.Entity, dc DecisionContext) (Decision, error) {
+	decision, err := decideRoleAccess(ctx, u, kind, entity, op, meta, dc)
+	if err != nil || !decision.Allowed {
+		return decision, err
+	}
+	return applyMandatoryRowAccess(ctx, u, kind, entity, op, meta, dc, decision)
+}
+
+func decideRoleAccess(ctx context.Context, u *auth.User, kind, entity, op string, meta *metadata.Entity, dc DecisionContext) (Decision, error) {
 	lookup := dc.Lookup
 	if u == nil || u.IsAdmin {
 		return Decision{Allowed: true, Unrestricted: true}, nil
@@ -67,7 +75,7 @@ func DecideWithContext(ctx context.Context, u *auth.User, kind, entity, op strin
 			predicates = append(predicates, storage.Predicate{Deny: true})
 			continue
 		}
-		pred, err := compilePolicy(prepared, u, meta, lookup, linkedDocumentCompiler(ctx, u, dc, op, false))
+		pred, err := compilePolicy(prepared, u, meta, lookup, rowLinkCompiler(ctx, u, dc, meta, op, false))
 		if err != nil {
 			return Decision{}, err
 		}
@@ -140,7 +148,7 @@ func ValidatePolicyWithLookup(p auth.RowPolicy, meta *metadata.Entity, lookup En
 	if err != nil {
 		return err
 	}
-	pred, err := compilePolicy(prepared, lintUser(), meta, lookup, linkedDocumentCompiler(context.Background(), lintUser(), DecisionContext{Lookup: lookup}, "read", true))
+	pred, err := compilePolicy(prepared, lintUser(), meta, lookup, rowLinkCompiler(context.Background(), lintUser(), DecisionContext{Lookup: lookup}, meta, "read", true))
 	if err != nil {
 		return err
 	}
@@ -161,8 +169,29 @@ func lintUser() *auth.User {
 	}
 }
 
-func compilePolicy(p auth.RowPolicy, u *auth.User, meta *metadata.Entity, lookup EntityLookup, relate compileLinkedDocument) (storage.Predicate, error) {
-	if p.LinkedDocument != nil {
+func compilePolicy(p auth.RowPolicy, u *auth.User, meta *metadata.Entity, lookup EntityLookup, relate compileRowLink) (storage.Predicate, error) {
+	if p.SameReference != "" {
+		return compileReferenceEquality(p, meta, lookup)
+	}
+	if p.ReferenceAncestors && p.ReferenceWhere == nil {
+		return storage.Predicate{}, fmt.Errorf("reference_ancestors requires reference_where")
+	}
+	if p.ReferenceWhere != nil {
+		reference, err := referenceWhereTarget(p, meta, lookup)
+		if err != nil {
+			return storage.Predicate{}, err
+		}
+		inner, err := compilePolicy(*p.ReferenceWhere, u, reference.RefEntity, lookup, relate)
+		if err != nil {
+			return storage.Predicate{}, err
+		}
+		reference.RefPredicate = &inner
+		return reference, nil
+	}
+	if p.TextReference != "" && (p.LinkedDocument != nil || p.LinkedInfoRegister != nil || p.TablePart != nil || len(p.All) > 0 || len(p.Any) > 0 || p.Not != nil || !strings.Contains(p.Field, ".")) {
+		return storage.Predicate{}, fmt.Errorf("text_reference requires a field path on one predicate")
+	}
+	if p.LinkedDocument != nil || p.LinkedInfoRegister != nil || p.TablePart != nil {
 		return relate(p, meta)
 	}
 	if len(p.All) > 0 {
@@ -248,39 +277,101 @@ func validatePolicyNumberValues(field *metadata.Field, op string, value any, val
 	}
 }
 
-func compileReferencePolicy(p auth.RowPolicy, u *auth.User, meta *metadata.Entity, lookup EntityLookup, fieldPath string, relate compileLinkedDocument) (storage.Predicate, error) {
-	parts := strings.Split(fieldPath, ".")
-	if len(parts) != 2 || strings.TrimSpace(parts[0]) == "" || strings.TrimSpace(parts[1]) == "" {
-		return storage.Predicate{}, fmt.Errorf("row policy reference field %q must use one-level path Ref.Field", fieldPath)
+func compileReferencePolicy(p auth.RowPolicy, u *auth.User, meta *metadata.Entity, lookup EntityLookup, fieldPath string, relate compileRowLink) (storage.Predicate, error) {
+	refFieldName, rest, _ := strings.Cut(fieldPath, ".")
+	refFieldName, rest = strings.TrimSpace(refFieldName), strings.TrimSpace(rest)
+	if refFieldName == "" || rest == "" {
+		return storage.Predicate{}, fmt.Errorf("row policy reference field %q must use a path of references ending in a field", fieldPath)
 	}
-	refFieldName := strings.TrimSpace(parts[0])
-	refField, ok := referenceField(meta, refFieldName)
+	reference, err := referencePolicyTarget(meta, refFieldName, p.TextReference, lookup)
+	if err != nil {
+		return storage.Predicate{}, err
+	}
+	innerPolicy := p
+	innerPolicy.Field = rest
+	innerPolicy.TextReference = ""
+	inner, err := compilePolicy(innerPolicy, u, reference.RefEntity, lookup, relate)
+	if err != nil {
+		return storage.Predicate{}, err
+	}
+	reference.RefPredicate = &inner
+	return reference, nil
+}
+
+func referenceWhereTarget(p auth.RowPolicy, meta *metadata.Entity, lookup EntityLookup) (storage.Predicate, error) {
+	field := strings.TrimSpace(p.Field)
+	if p.ReferenceWhere == nil || meta == nil || field == "" || strings.Contains(field, ".") ||
+		p.TablePart != nil || p.LinkedDocument != nil || p.LinkedInfoRegister != nil || p.Not != nil || len(p.All) != 0 || len(p.Any) != 0 ||
+		p.Op != "" || p.SameAs != "" || p.SoleRoleRead != nil || p.Value.User != "" || p.Value.UserAttr != "" ||
+		p.Value.UserCard != nil || p.Value.LiteralSet || p.Value.Literal != nil || p.Value.List != nil {
+		return storage.Predicate{}, fmt.Errorf("reference_where requires one reference field and a nested policy")
+	}
+	if p.ReferenceAncestors && (p.TextReference != "" || !strings.EqualFold(field, metadata.FormChoiceParentField) ||
+		metadata.FormChoiceParentFieldOf(meta) == nil) {
+		return storage.Predicate{}, fmt.Errorf("reference_ancestors requires parent_id of a hierarchical catalog")
+	}
+	ref, err := referencePolicyTarget(meta, field, p.TextReference, lookup)
+	ref.RefAncestors = p.ReferenceAncestors
+	return ref, err
+}
+
+func referencePolicyTarget(meta *metadata.Entity, refFieldName, textReference string, lookup EntityLookup) (storage.Predicate, error) {
+	refField, ok := policyReferenceField(meta, refFieldName, textReference)
 	if !ok {
 		return storage.Predicate{}, fmt.Errorf("row policy reference field %q is not a reference", refFieldName)
 	}
 	if lookup == nil {
-		return storage.Predicate{}, fmt.Errorf("row policy reference field %q requires entity lookup", fieldPath)
+		return storage.Predicate{}, fmt.Errorf("row policy reference field %q requires entity lookup", refFieldName)
 	}
 	refEntity := lookup.GetEntity(refField.RefEntity)
 	if refEntity == nil {
 		return storage.Predicate{}, fmt.Errorf("row policy reference field %q targets unknown entity %q", refFieldName, refField.RefEntity)
 	}
-	innerPolicy := p
-	innerPolicy.Field = strings.TrimSpace(parts[1])
-	inner, err := compilePolicy(innerPolicy, u, refEntity, lookup, relate)
-	if err != nil {
-		return storage.Predicate{}, err
+	_, textKind := splitTextReference(textReference)
+	if textKind != "" && refEntity.Kind != textKind {
+		return storage.Predicate{}, fmt.Errorf("typed text_reference target %q must be a %s", refEntity.Name, textKind)
+	}
+	if textReference != "" && refEntity.Kind != metadata.KindCatalog && refEntity.Kind != metadata.KindDocument {
+		return storage.Predicate{}, fmt.Errorf("text_reference target %q must be a catalog or document", refEntity.Name)
 	}
 	return storage.Predicate{
-		Field:        refField.Name,
-		RefEntity:    refEntity,
-		RefPredicate: &inner,
+		Field:             refField.Name,
+		RefEntity:         refEntity,
+		TextReference:     textReference != "",
+		TextReferenceKind: textKind,
 	}, nil
+}
+
+func policyReferenceField(entity *metadata.Entity, name, textReference string) (metadata.Field, bool) {
+	if textReference == "" {
+		return referenceField(entity, name)
+	}
+	field, ok := concreteField(entity, name)
+	if !ok || field.Type != metadata.FieldTypeString || field.RefEntity != "" {
+		return metadata.Field{}, false
+	}
+	field.RefEntity, _ = splitTextReference(textReference)
+	return field, true
+}
+
+func splitTextReference(value string) (string, metadata.Kind) {
+	if name, ok := strings.CutPrefix(value, "Документ."); ok {
+		return name, metadata.KindDocument
+	}
+	if name, ok := strings.CutPrefix(value, "Справочник."); ok {
+		return name, metadata.KindCatalog
+	}
+	return value, ""
 }
 
 func referenceField(entity *metadata.Entity, field string) (metadata.Field, bool) {
 	if entity == nil {
 		return metadata.Field{}, false
+	}
+	if strings.EqualFold(field, metadata.FormChoiceParentField) {
+		if parent := metadata.FormChoiceParentFieldOf(entity); parent != nil {
+			return *parent, true
+		}
 	}
 	for _, f := range entity.Fields {
 		if strings.EqualFold(f.Name, field) && f.RefEntity != "" {

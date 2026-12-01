@@ -12,11 +12,13 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/ivantit66/onebase/internal/access"
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
 	"github.com/ivantit66/onebase/internal/i18n/i18nerr"
 	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/processor"
+	"github.com/ivantit66/onebase/internal/query"
 	"github.com/ivantit66/onebase/internal/report"
 	"github.com/ivantit66/onebase/internal/richtext"
 	"github.com/ivantit66/onebase/internal/runtime"
@@ -1351,12 +1353,16 @@ func (s *Server) resolveRefs(ctx context.Context, entity *metadata.Entity, rows 
 			continue
 		}
 		labels := make(map[string]string, len(idset))
-		s.batchLabels(ctx, refEntity, idset, labels)
+		restricted := s.batchLabels(ctx, refEntity, idset, labels)
 		// replace UUIDs with labels in all rows
 		for _, row := range rows {
 			if idStr, _, ok := uuidFromValue(row[f.Name]); ok {
 				if label, ok := labels[idStr]; ok {
 					row[f.Name] = label
+				} else if restricted {
+					row[f.Name] = ""
+					cellValues, _ := row["_ob_cell_values"].(map[string]string)
+					delete(cellValues, f.Name)
 				}
 			}
 		}
@@ -1368,14 +1374,19 @@ func (s *Server) resolveRefs(ctx context.Context, entity *metadata.Entity, rows 
 // still collapsing an N+1 into O(ids/batch) queries. План 111 (P1-1).
 const refLabelBatchSize = 500
 
-// batchLabels resolves a set of unique ids (canonical string → id) against one
-// entity, writing display labels into out keyed by canonical id string. Ids not
-// present in the entity are simply absent from out. Runs one query per batch of
-// refLabelBatchSize ids. General entity lists use this historical target-RBAC/
-// RLS-unrestricted helper; register-family UI resolvers use batchReadableLabels.
-func (s *Server) batchLabels(ctx context.Context, e *metadata.Entity, idset map[string]uuid.UUID, out map[string]string) {
-	if e == nil || len(idset) == 0 {
-		return
+// batchLabels resolves display names in batches. For targets protected by
+// the mandatory scope, the user's query predicate also applies to the label.
+// A true result suppresses raw UUID fallbacks for unavailable scoped records.
+func (s *Server) batchLabels(ctx context.Context, e *metadata.Entity, idset map[string]uuid.UUID, out map[string]string) bool {
+	user := auth.UserFromContext(ctx)
+	source := query.SourceRef{Kind: string(e.Kind), Name: e.Name}
+	var predicate *storage.Predicate
+	if access.HasMandatoryRowPolicy(user, s.reg, source.Kind, source.Name, "read") {
+		filters, err := access.QueryRowFiltersWithContext(ctx, user, []*metadata.Entity{e}, nil, nil, nil, access.RuntimeContext(s.reg, s.store))
+		if err != nil {
+			return true
+		}
+		predicate = filters[source]
 	}
 	ids := make([]uuid.UUID, 0, len(idset))
 	for _, id := range idset {
@@ -1383,18 +1394,16 @@ func (s *Server) batchLabels(ctx context.Context, e *metadata.Entity, idset map[
 	}
 	fields := displayField(e)
 	for start := 0; start < len(ids); start += refLabelBatchSize {
-		end := start + refLabelBatchSize
-		if end > len(ids) {
-			end = len(ids)
-		}
-		refRows, err := s.store.GetFieldsByIDs(ctx, e, ids[start:end], fields)
+		end := min(start+refLabelBatchSize, len(ids))
+		refRows, err := s.store.GetFieldsByIDsFiltered(ctx, e, ids[start:end], fields, predicate)
 		if err != nil {
-			return
+			return predicate != nil
 		}
 		for idStr, refRow := range refRows {
 			out[idStr] = s.maskedRecordLabel(ctx, e, refRow)
 		}
 	}
+	return predicate != nil
 }
 
 // readableFieldsByIDs applies target-object RBAC and RLS before a UI resolver

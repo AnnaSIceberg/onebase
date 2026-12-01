@@ -195,6 +195,30 @@ type TablePart struct {
 	Title  string
 	Titles map[string]string
 	Fields []Field
+	// ReadRowsByReference applies the referenced entity's row access to this part.
+	ReadRowsByReference string
+	// RowReferenceTarget names the entity stored as UUID text in that column.
+	RowReferenceTarget string
+	WriteVisibleRows   bool
+}
+
+func (tp TablePart) RowReadReference() (Field, bool) {
+	for _, f := range tp.Fields {
+		if !strings.EqualFold(f.Name, tp.ReadRowsByReference) {
+			continue
+		}
+		if tp.RowReferenceTarget != "" {
+			if f.RefEntity == "" && f.Type == FieldTypeString {
+				f.RefEntity = tp.RowReferenceTarget
+				return f, true
+			}
+			break
+		}
+		if f.RefEntity != "" && !strings.HasPrefix(f.RefEntity, "_") {
+			return f, true
+		}
+	}
+	return Field{}, false
 }
 
 // DisplayName возвращает представление табличной части для интерфейса.

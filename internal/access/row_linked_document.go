@@ -15,28 +15,44 @@ type linkedDocumentResolver interface {
 	HasLinkedDocument(context.Context, *storage.LinkedDocument, uuid.UUID) (bool, error)
 }
 
-type compileLinkedDocument func(auth.RowPolicy, *metadata.Entity) (storage.Predicate, error)
+type compileRowLink func(auth.RowPolicy, *metadata.Entity) (storage.Predicate, error)
 
 type linkedDocumentScopeKey struct{}
 
-func linkedDocumentCompiler(ctx context.Context, user *auth.User, dc DecisionContext, op string, lint bool) compileLinkedDocument {
+func rowLinkCompiler(ctx context.Context, user *auth.User, dc DecisionContext, root *metadata.Entity, op string, lint bool) compileRowLink {
 	return func(p auth.RowPolicy, source *metadata.Entity) (storage.Predicate, error) {
+		if p.LinkedInfoRegister != nil {
+			return compileInfoRegisterLink(ctx, user, dc, op, lint, p, source)
+		}
+		if p.TablePart != nil {
+			// A reference policy reads the existing related object even when
+			// authorizing a write to its dependent record.
+			relationOp := op
+			if op == "write" && !strings.EqualFold(source.Name, root.Name) {
+				relationOp = "read"
+			}
+			return compileTablePartExists(ctx, p, source, user, dc, relationOp, lint)
+		}
 		deny := storage.Predicate{Deny: true}
 		src := p.LinkedDocument
-		if op != "read" || dc.Lookup == nil || len(p.All) != 0 || len(p.Any) != 0 || p.Not != nil ||
+		useRowID := source != nil && (source.Kind == metadata.KindCatalog || source.Kind == metadata.KindDocument) && strings.EqualFold(p.Field, "id")
+		if (op != "read" && !(op == "write" && useRowID)) || dc.Lookup == nil || len(p.All) != 0 || len(p.Any) != 0 || p.Not != nil ||
 			p.Op != "" || p.SameAs != "" || p.Value.User != "" || p.Value.UserAttr != "" ||
 			p.Value.UserCard != nil || p.Value.LiteralSet || p.Value.Literal != nil || p.Value.List != nil {
-			return deny, fmt.Errorf("linked_document is a read predicate on a reference field")
+			return deny, fmt.Errorf("linked_document requires a read reference or an immutable row id")
 		}
 		if ctx.Value(linkedDocumentScopeKey{}) != nil {
 			return deny, fmt.Errorf("nested linked_document is not supported")
 		}
 		ref, ok := referenceField(source, strings.TrimSpace(p.Field))
+		if useRowID {
+			ref, ok = metadata.Field{Name: "id", RefEntity: source.Name}, true
+		}
 		doc := dc.Lookup.GetEntity(strings.TrimSpace(src.Name))
 		if !ok || doc == nil || doc.Kind != metadata.KindDocument || len(src.Fields) == 0 {
 			return deny, fmt.Errorf("linked_document requires a reference, a document and its reference paths")
 		}
-		linked := &storage.LinkedDocument{Document: doc}
+		linked := &storage.LinkedDocument{Document: doc, RequireAll: op == "write"}
 		for _, path := range src.Fields {
 			var tp *metadata.TablePart
 			var field *metadata.Field

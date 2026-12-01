@@ -47,6 +47,16 @@ func (h *handler) validateReportChoiceValues(ctx context.Context, rep *reportpkg
 		}
 		var predicates []storage.ChoicePredicate
 		for _, f := range p.ChoiceFilter {
+			if f.ExcludeIfReferencedBy != "" {
+				source, field, err := reportpkg.ResolveChoiceExclusion(f, target.Name, h.reg.GetEntity)
+				if err != nil {
+					return err
+				}
+				predicates = append(predicates, storage.ChoicePredicate{
+					Exclusion: &storage.ChoiceExclusion{Catalog: source, Field: field},
+				})
+				continue
+			}
 			var source *metadata.Entity
 			for _, field := range target.Fields {
 				if strings.EqualFold(field.Name, f.Field) && field.RefEntity != "" {

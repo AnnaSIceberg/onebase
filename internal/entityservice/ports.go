@@ -58,8 +58,10 @@ type EntityStore interface {
 	EntityVersion(ctx context.Context, entityName string, id uuid.UUID) (int64, error)
 	// GetTablePartRows читает строки табличной части родителя.
 	GetTablePartRows(ctx context.Context, entityName, tpName string, parentID uuid.UUID, tp metadata.TablePart) ([]map[string]any, error)
+	GetTablePartRowsForRead(ctx context.Context, entityName, tpName string, parentID uuid.UUID, tp metadata.TablePart, filter *storage.Predicate) ([]map[string]any, error)
 	// UpsertTablePartRows заменяет все строки табличной части родителя.
 	UpsertTablePartRows(ctx context.Context, entityName, tpName string, parentID uuid.UUID, rows []map[string]any, tp metadata.TablePart) error
+	ReplaceVisibleTablePartRows(ctx context.Context, entityName string, parentID uuid.UUID, rows []map[string]any, tp metadata.TablePart, visible *storage.Predicate) error
 	// Delete удаляет строку сущности (предопределённые — ошибка).
 	Delete(ctx context.Context, entityName string, id uuid.UUID) error
 	// DeleteVersioned удаляет строку только при совпадении _version; при

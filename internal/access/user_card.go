@@ -24,9 +24,11 @@ func (e rowSourceError) Error() string { return "row access source is temporaril
 func (e rowSourceError) Unwrap() error { return e.cause }
 
 type DecisionContext struct {
-	Lookup          EntityLookup
-	Resolver        UserCardResolver
-	LinkedDocuments linkedDocumentResolver
+	Lookup              EntityLookup
+	Resolver            UserCardResolver
+	LinkedDocuments     linkedDocumentResolver
+	TableParts          tablePartResolver
+	LinkedInfoRegisters linkedInfoRegisterResolver
 }
 
 // RuntimeContext also supports storage ports without the optional reader;
@@ -34,13 +36,21 @@ type DecisionContext struct {
 func RuntimeContext(lookup EntityLookup, store any) DecisionContext {
 	resolver, _ := store.(UserCardResolver)
 	links, _ := store.(linkedDocumentResolver)
-	return DecisionContext{Lookup: lookup, Resolver: resolver, LinkedDocuments: links}
+	tableParts, _ := store.(tablePartResolver)
+	registerLinks, _ := store.(linkedInfoRegisterResolver)
+	return DecisionContext{Lookup: lookup, Resolver: resolver, LinkedDocuments: links, TableParts: tableParts, LinkedInfoRegisters: registerLinks}
 }
 
-func userCardDescriptor(src *auth.UserCardSource, target *metadata.Entity, field string, lookup EntityLookup, op string) (storage.UserCardDescriptor, error) {
+func userCardDescriptor(src *auth.UserCardSource, target *metadata.Entity, field string, lookup EntityLookup, op, textReference string) (storage.UserCardDescriptor, error) {
 	desc, err := selectUserCardDescriptor(src, lookup)
 	if err != nil {
 		return storage.UserCardDescriptor{}, err
+	}
+	if desc.AllowEmpty && op != "in" {
+		return storage.UserCardDescriptor{}, fmt.Errorf("user_card: allow_empty requires in")
+	}
+	if desc.MatchCatalog != nil && op != "in" {
+		return storage.UserCardDescriptor{}, fmt.Errorf("user_card: match_catalog requires in")
 	}
 	if desc.TablePart != nil {
 		if op != "in" && op != "not_in" {
@@ -53,22 +63,28 @@ func userCardDescriptor(src *auth.UserCardSource, target *metadata.Entity, field
 		return storage.UserCardDescriptor{}, fmt.Errorf("user_card: %s", msg)
 	}
 	// Dot navigation on the target is resolved independently of the source.
-	if strings.Contains(field, ".") {
-		parts := strings.Split(field, ".")
-		if len(parts) != 2 {
-			return fail("invalid target field")
+	for {
+		head, rest, nested := strings.Cut(field, ".")
+		if !nested {
+			break
 		}
-		ref, ok := referenceField(target, parts[0])
+		ref, ok := policyReferenceField(target, strings.TrimSpace(head), textReference)
+		textReference = ""
 		if !ok {
 			return fail("unknown target reference")
 		}
 		target = lookup.GetEntity(ref.RefEntity)
-		field = parts[1]
+		field = strings.TrimSpace(rest)
 	}
 	if target == nil {
 		return fail("unknown target")
 	}
 	tf, ok := concreteField(target, field)
+	if !ok && (strings.EqualFold(field, "id") || strings.EqualFold(field, "Ссылка")) &&
+		strings.EqualFold(desc.Field.RefEntity, target.Name) {
+		// Primary keys are references to their own entity for membership tests.
+		return desc, nil
+	}
 	if !ok {
 		return fail("target must be an ordinary field")
 	}
@@ -118,18 +134,41 @@ func selectUserCardDescriptor(src *auth.UserCardSource, lookup EntityLookup) (st
 	if err != nil {
 		return fail(err.Error())
 	}
-	desc := storage.UserCardDescriptor{Catalog: catalog, AccountField: account, Field: value, TablePart: tablePart}
+	if src.AllowEmpty && tablePart == nil {
+		return fail("allow_empty requires a table-part source")
+	}
+	desc := storage.UserCardDescriptor{Catalog: catalog, AccountField: account, Field: value, TablePart: tablePart, AllowEmpty: src.AllowEmpty}
+	var projectedCatalog *metadata.Entity
 	if projected {
-		entity := lookup.GetEntity(value.RefEntity)
-		if entity == nil || entity.Kind != metadata.KindCatalog || tablePart == nil {
-			return fail("projected column requires a table-part catalog reference")
+		next := &desc.Through
+		for _, segment := range strings.Split(referencedField, ".") {
+			projectedCatalog = lookup.GetEntity(desc.Field.RefEntity)
+			if projectedCatalog == nil || projectedCatalog.Kind != metadata.KindCatalog || tablePart == nil {
+				return fail("projected column requires a table-part catalog reference")
+			}
+			field, ok := concreteField(projectedCatalog, segment)
+			if !ok {
+				return fail("unknown projected field")
+			}
+			ref := &storage.UserCardReference{Catalog: projectedCatalog, Column: desc.Field}
+			*next = ref
+			next = &ref.Next
+			desc.Field = field
 		}
-		field, ok := concreteField(entity, referencedField)
-		if !ok {
-			return fail("unknown projected field")
+	}
+	if src.MatchCatalog != nil {
+		match, err := selectUserCardCatalogMatch(src.MatchCatalog, desc, lookup)
+		if err != nil || src.FallbackToReference {
+			return fail("match_catalog requires a direct catalog reference column and at least two compatible field pairs to a hierarchical catalog")
 		}
-		desc.Through = &storage.UserCardReference{Catalog: entity, Column: value}
-		desc.Field = field
+		desc.MatchCatalog = match
+		desc.Field = metadata.Field{Name: "id", Type: metadata.FieldType("reference:" + match.Target.Name), RefEntity: match.Target.Name}
+	}
+	if src.FallbackToReference {
+		if projectedCatalog == nil || !strings.EqualFold(desc.Field.RefEntity, projectedCatalog.Name) {
+			return fail("fallback_to_reference requires a projected reference to its own catalog")
+		}
+		desc.FallbackToReference = true
 	}
 	switch {
 	case desc.Field.RefEntity != "", metadata.IsEnum(desc.Field.Type):
@@ -139,6 +178,28 @@ func selectUserCardDescriptor(src *auth.UserCardSource, lookup EntityLookup) (st
 		return fail("unsupported scalar type")
 	}
 	return desc, nil
+}
+
+func selectUserCardCatalogMatch(src *auth.UserCardCatalogMatch, desc storage.UserCardDescriptor, lookup EntityLookup) (*storage.UserCardCatalogMatch, error) {
+	source := lookup.GetEntity(desc.Field.RefEntity)
+	target := lookup.GetEntity(src.Catalog)
+	if desc.TablePart == nil || desc.Through != nil || source == nil || source.Kind != metadata.KindCatalog ||
+		target == nil || target.Kind != metadata.KindCatalog || !target.Hierarchical || len(src.Pairs) < 2 {
+		return nil, fmt.Errorf("incompatible catalog match")
+	}
+	match := &storage.UserCardCatalogMatch{Source: source, Target: target, Column: desc.Field}
+	sourceFields, targetFields := map[string]bool{}, map[string]bool{}
+	for _, pair := range src.Pairs {
+		from, fromOK := concreteField(source, pair.Source)
+		to, toOK := concreteField(target, pair.Target)
+		if !fromOK || !toOK || !strings.EqualFold(string(from.Type), string(to.Type)) ||
+			!strings.EqualFold(from.RefEntity, to.RefEntity) || sourceFields[from.Name] || targetFields[to.Name] {
+			return nil, fmt.Errorf("incompatible catalog match fields")
+		}
+		sourceFields[from.Name], targetFields[to.Name] = true, true
+		match.Pairs = append(match.Pairs, storage.UserCardFieldPair{Source: from, Target: to})
+	}
+	return match, nil
 }
 
 // Select only ordinary metadata fields. A partial or mixed selector must never
@@ -175,6 +236,33 @@ func userCardSelection(src *auth.UserCardSource, catalog *metadata.Entity) (meta
 // prepareCardPolicy walks every branch before boolean evaluation. Unavailable
 // reaches the root of this role, including through NOT and permissive ANY.
 func prepareCardPolicy(ctx context.Context, p auth.RowPolicy, u *auth.User, meta *metadata.Entity, dc DecisionContext, validate bool) (auth.RowPolicy, bool, error) {
+	if p.LinkedInfoRegister != nil && p.LinkedInfoRegister.WhenMissing != nil {
+		local := *p.LinkedInfoRegister
+		fallback, unavailable, err := prepareCardPolicy(ctx, *local.WhenMissing, u, meta, dc, validate)
+		local.WhenMissing = &fallback
+		p.LinkedInfoRegister = &local
+		return p, unavailable, err
+	}
+	if p.ReferenceWhere != nil {
+		reference, err := referenceWhereTarget(p, meta, dc.Lookup)
+		if err != nil {
+			return p, false, err
+		}
+		where, unavailable, err := prepareCardPolicy(ctx, *p.ReferenceWhere, u, reference.RefEntity, dc, validate)
+		p.ReferenceWhere = &where
+		return p, unavailable, err
+	}
+	if p.TablePart != nil {
+		_, part, _, err := tablePartPolicyTarget(p, meta, dc.Lookup)
+		if err != nil {
+			return p, false, err
+		}
+		where, unavailable, err := prepareCardPolicy(ctx, *p.TablePart.Where, u, tablePartRow(part), dc, validate)
+		local := *p.TablePart
+		local.Where = &where
+		p.TablePart = &local
+		return p, unavailable, err
+	}
 	unavailable := false
 	walk := func(in auth.RowPolicy) (auth.RowPolicy, error) {
 		out, missing, err := prepareCardPolicy(ctx, in, u, meta, dc, validate)
@@ -209,7 +297,7 @@ func prepareCardPolicy(ctx context.Context, p auth.RowPolicy, u *auth.User, meta
 		if p.Value.User != "" || p.Value.UserAttr != "" || p.Value.List != nil || p.Value.LiteralSet || p.Value.Literal != nil {
 			return p, false, fmt.Errorf("user_card conflicts with another value source")
 		}
-		desc, err := userCardDescriptor(p.Value.UserCard, meta, p.Field, dc.Lookup, p.Op)
+		desc, err := userCardDescriptor(p.Value.UserCard, meta, p.Field, dc.Lookup, p.Op, p.TextReference)
 		if err != nil {
 			return p, false, err
 		}
@@ -243,6 +331,9 @@ func prepareCardPolicy(ctx context.Context, p auth.RowPolicy, u *auth.User, meta
 				result.Values = []any{result.Value}
 			}
 			p.Value = auth.RowValue{List: result.Values}
+			if (desc.MatchCatalog != nil || desc.AllowEmpty) && result.Available && len(result.Values) == 0 {
+				p.Value = auth.RowValue{Literal: []any{}, LiteralSet: true}
+			}
 		} else {
 			p.Value = auth.RowValue{Literal: result.Value, LiteralSet: true}
 		}
@@ -255,6 +346,31 @@ func prepareCardPolicy(ctx context.Context, p auth.RowPolicy, u *auth.User, meta
 func CanonicalRowAccess(in auth.RowAccess, lookup EntityLookup) (auth.RowAccess, error) {
 	var canonical func(auth.RowPolicy) (auth.RowPolicy, error)
 	canonical = func(p auth.RowPolicy) (auth.RowPolicy, error) {
+		if p.LinkedInfoRegister != nil && p.LinkedInfoRegister.WhenMissing != nil {
+			local := *p.LinkedInfoRegister
+			fallback, err := canonical(*local.WhenMissing)
+			if err != nil {
+				return p, err
+			}
+			local.WhenMissing = &fallback
+			p.LinkedInfoRegister = &local
+		}
+		if p.ReferenceWhere != nil {
+			where, err := canonical(*p.ReferenceWhere)
+			if err != nil {
+				return p, err
+			}
+			p.ReferenceWhere = &where
+		}
+		if p.TablePart != nil && p.TablePart.Where != nil {
+			local := *p.TablePart
+			where, err := canonical(*local.Where)
+			if err != nil {
+				return p, err
+			}
+			local.Where = &where
+			p.TablePart = &local
+		}
 		if p.Value.UserCard != nil {
 			src := p.Value.UserCard
 			if lookup == nil {
@@ -268,9 +384,15 @@ func CanonicalRowAccess(in auth.RowAccess, lookup EntityLookup) (auth.RowAccess,
 			if desc.TablePart != nil {
 				p.Value.UserCard.Field = ""
 				p.Value.UserCard.TablePart = desc.TablePart.Name
-				p.Value.UserCard.Column = desc.Field.Name
-				if desc.Through != nil {
-					p.Value.UserCard.Column = desc.Through.Column.Name + "." + desc.Field.Name
+				p.Value.UserCard.Column = desc.ColumnPath()
+				p.Value.UserCard.FallbackToReference = desc.FallbackToReference
+				p.Value.UserCard.AllowEmpty = desc.AllowEmpty
+				if match := desc.MatchCatalog; match != nil {
+					spec := &auth.UserCardCatalogMatch{Catalog: match.Target.Name}
+					for _, pair := range match.Pairs {
+						spec.Pairs = append(spec.Pairs, auth.UserCardFieldPair{Source: pair.Source.Name, Target: pair.Target.Name})
+					}
+					p.Value.UserCard.MatchCatalog = spec
 				}
 			}
 		}

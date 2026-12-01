@@ -319,7 +319,15 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 		}
 		queryValues[p.Name] = v
 	}
+	var snapshot [32]byte
 	if rep.ResultProc != "" {
+		var err error
+		snapshot, err = access.MandatoryRowSnapshot(opCtx, auth.UserFromContext(opCtx), s.reg, s.store)
+		if err != nil {
+			opStatus = "error"
+			s.writeTabularReportError(w, r, err)
+			return
+		}
 		resultQuery, _, variantErr := rep.QueryForVariant(variant, queryValues)
 		if variantErr == nil && strings.TrimSpace(resultQuery) == "" {
 			if settings != nil && len(settings.Filters) > 0 {
@@ -327,7 +335,7 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 				http.Error(w, "source filters cannot be applied to a queryless result_proc", http.StatusUnprocessableEntity)
 				return
 			}
-			if err := s.runTabularReport(w, r.WithContext(opCtx), rep, queryValues, nil); err != nil {
+			if err := s.runTabularReport(w, r.WithContext(opCtx), rep, queryValues, nil, snapshot); err != nil {
 				opStatus = "error"
 				s.writeTabularReportError(w, r, err)
 			}
@@ -434,7 +442,7 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 			return
 		}
 		resultContext := s.withReportSourceFilters(opCtx, compiled, settings)
-		if err := s.runTabularReport(w, r.WithContext(resultContext), rep, queryValues, rows); err != nil {
+		if err := s.runTabularReport(w, r.WithContext(resultContext), rep, queryValues, rows, snapshot); err != nil {
 			opStatus = "error"
 			s.writeTabularReportError(w, r, err)
 		}
