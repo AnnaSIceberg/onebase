@@ -129,7 +129,7 @@ func (s *Server) loadPrintContext(r *http.Request, entity *metadata.Entity, id u
 	tpRows := make(map[string][]map[string]any)
 	for _, tp := range entity.TableParts {
 		rows, _ := s.getTablePartRowsForRead(r.Context(), entity, tp, id)
-		tpRows[tp.Name] = rows
+		tpRows[tp.Name] = s.tablePartDisplayRows(r.Context(), entity, tp, rows)
 	}
 	refs := s.buildPrintRefs(r.Context(), row, entity, tpRows)
 	constants, _ := s.store.ListConstants(r.Context())
@@ -475,7 +475,7 @@ func (s *Server) buildDSLPF(w http.ResponseWriter, r *http.Request, entity *meta
 	tpRows := make(map[string][]map[string]any)
 	for _, tp := range entity.TableParts {
 		rows, _ := s.getTablePartRowsForRead(r.Context(), entity, tp, id)
-		tpRows[tp.Name] = rows
+		tpRows[tp.Name] = s.tablePartDisplayRows(r.Context(), entity, tp, rows)
 	}
 
 	// 5. Resolve references so DSL can access Документ.Организация.Наименование etc.
