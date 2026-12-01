@@ -1030,6 +1030,17 @@ func (s *Service) unpostInTx(
 	if err := s.checkScopedTablePartOwner(txCtx, entity, id); err != nil {
 		return err
 	}
+	for _, part := range entity.TableParts {
+		if !part.WriteVisibleRows {
+			continue
+		}
+		if err := s.Store.LockMovementRecorder(txCtx, entity, id); err != nil {
+			return err
+		}
+		if err := s.checkPostingTablePart(txCtx, entity, id, part, nil, true); err != nil {
+			return err
+		}
+	}
 	if err := s.clearMovements(txCtx, entity.Name, id); err != nil {
 		return postingPeriodRefusal(err)
 	}
