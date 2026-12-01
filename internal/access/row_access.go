@@ -75,7 +75,7 @@ func decideRoleAccess(ctx context.Context, u *auth.User, kind, entity, op string
 			predicates = append(predicates, storage.Predicate{Deny: true})
 			continue
 		}
-		pred, err := compilePolicy(prepared, u, meta, lookup, linkedDocumentCompiler(ctx, u, dc, op, false))
+		pred, err := compilePolicy(prepared, u, meta, lookup, linkedDocumentCompiler(ctx, u, dc, meta, op, false))
 		if err != nil {
 			return Decision{}, err
 		}
@@ -148,7 +148,7 @@ func ValidatePolicyWithLookup(p auth.RowPolicy, meta *metadata.Entity, lookup En
 	if err != nil {
 		return err
 	}
-	pred, err := compilePolicy(prepared, lintUser(), meta, lookup, linkedDocumentCompiler(context.Background(), lintUser(), DecisionContext{Lookup: lookup}, "read", true))
+	pred, err := compilePolicy(prepared, lintUser(), meta, lookup, linkedDocumentCompiler(context.Background(), lintUser(), DecisionContext{Lookup: lookup}, meta, "read", true))
 	if err != nil {
 		return err
 	}

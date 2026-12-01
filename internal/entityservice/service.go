@@ -477,6 +477,51 @@ func canInsert(ctx context.Context, ent *metadata.Entity) bool {
 	return !user.UpdateOnly(string(ent.Kind), ent.Name)
 }
 
+// Scoped table parts update accessible rows in place. Authorize the stored
+// owner under the same row lock as its replacement so a hidden owner cannot
+// be changed through a partial update which omits all its table parts.
+func (s *Service) checkScopedTablePartOwner(ctx context.Context, req SaveRequest) error {
+	user := auth.UserFromContext(ctx)
+	if req.IsNew || user == nil || user.IsAdmin {
+		return nil
+	}
+	hasScopedPart := false
+	for _, part := range req.Entity.TableParts {
+		if part.WriteVisibleRows {
+			hasScopedPart = true
+			break
+		}
+	}
+	if !hasScopedPart {
+		return nil
+	}
+	dc := access.RuntimeContext(s.Reg, s.Store)
+	decision, err := access.DecideWithContext(ctx, user, string(req.Entity.Kind), req.Entity.Name, "read", req.Entity, dc)
+	if err != nil {
+		return err
+	}
+	if !decision.Allowed {
+		return storage.ErrScopedTablePartWriteDenied
+	}
+	if decision.Unrestricted {
+		return nil
+	}
+	if err := s.Store.LockMovementRecorder(ctx, req.Entity, req.ID); err != nil {
+		return err
+	}
+	row, err := s.Store.GetByID(ctx, req.Entity.Name, req.ID, req.Entity)
+	if err != nil {
+		return err
+	}
+	if !storage.MatchPredicateWithRefs(row, decision.Predicate, func(entity *metadata.Entity, id uuid.UUID) (map[string]any, bool) {
+		related, err := s.Store.GetByID(ctx, entity.Name, id, entity)
+		return related, err == nil
+	}) {
+		return storage.ErrScopedTablePartWriteDenied
+	}
+	return nil
+}
+
 func (s *Service) Save(ctx context.Context, req SaveRequest) (SaveResult, error) {
 	serverAssigned := req.ServerAssignments.Consume(req.Entity, req.ID)
 	if req.IsNew && !canInsert(ctx, req.Entity) {
@@ -535,6 +580,9 @@ func (s *Service) Save(ctx context.Context, req SaveRequest) (SaveResult, error)
 			if err := s.Store.LockMovementRecorder(txCtx, req.Entity, req.ID); err != nil {
 				return err
 			}
+		}
+		if err := s.checkScopedTablePartOwner(txCtx, req); err != nil {
+			return err
 		}
 		txCtx = withHookObjectState(txCtx, obj, req.IsNew)
 		if s.ChangePublisher != nil && req.Entity.NotifyChanges && !req.IsNew {

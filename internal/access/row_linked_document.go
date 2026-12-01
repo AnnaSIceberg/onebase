@@ -19,10 +19,16 @@ type compileLinkedDocument func(auth.RowPolicy, *metadata.Entity) (storage.Predi
 
 type linkedDocumentScopeKey struct{}
 
-func linkedDocumentCompiler(ctx context.Context, user *auth.User, dc DecisionContext, op string, lint bool) compileLinkedDocument {
+func linkedDocumentCompiler(ctx context.Context, user *auth.User, dc DecisionContext, root *metadata.Entity, op string, lint bool) compileLinkedDocument {
 	return func(p auth.RowPolicy, source *metadata.Entity) (storage.Predicate, error) {
 		if p.TablePart != nil {
-			return compileTablePartExists(ctx, p, source, user, dc, op, lint)
+			// A reference policy reads the existing related object even when
+			// authorizing a write to its dependent record.
+			relationOp := op
+			if op == "write" && !strings.EqualFold(source.Name, root.Name) {
+				relationOp = "read"
+			}
+			return compileTablePartExists(ctx, p, source, user, dc, relationOp, lint)
 		}
 		deny := storage.Predicate{Deny: true}
 		src := p.LinkedDocument
