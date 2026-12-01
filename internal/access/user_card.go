@@ -195,6 +195,15 @@ func userCardSelection(src *auth.UserCardSource, catalog *metadata.Entity) (meta
 // prepareCardPolicy walks every branch before boolean evaluation. Unavailable
 // reaches the root of this role, including through NOT and permissive ANY.
 func prepareCardPolicy(ctx context.Context, p auth.RowPolicy, u *auth.User, meta *metadata.Entity, dc DecisionContext, validate bool) (auth.RowPolicy, bool, error) {
+	if p.ReferenceWhere != nil {
+		reference, err := referenceWhereTarget(p, meta, dc.Lookup)
+		if err != nil {
+			return p, false, err
+		}
+		where, unavailable, err := prepareCardPolicy(ctx, *p.ReferenceWhere, u, reference.RefEntity, dc, validate)
+		p.ReferenceWhere = &where
+		return p, unavailable, err
+	}
 	if p.TablePart != nil {
 		part, err := tablePartPolicyTarget(p, meta)
 		if err != nil {
@@ -286,6 +295,13 @@ func prepareCardPolicy(ctx context.Context, p auth.RowPolicy, u *auth.User, meta
 func CanonicalRowAccess(in auth.RowAccess, lookup EntityLookup) (auth.RowAccess, error) {
 	var canonical func(auth.RowPolicy) (auth.RowPolicy, error)
 	canonical = func(p auth.RowPolicy) (auth.RowPolicy, error) {
+		if p.ReferenceWhere != nil {
+			where, err := canonical(*p.ReferenceWhere)
+			if err != nil {
+				return p, err
+			}
+			p.ReferenceWhere = &where
+		}
 		if p.TablePart != nil && p.TablePart.Where != nil {
 			local := *p.TablePart
 			where, err := canonical(*local.Where)
