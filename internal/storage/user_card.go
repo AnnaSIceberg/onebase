@@ -14,14 +14,15 @@ import (
 // UserCardDescriptor contains only statically resolved metadata. It grants a
 // narrow infrastructure read, independent of RBAC/RLS of the catalog itself.
 type UserCardDescriptor struct {
-	Catalog             *metadata.Entity
-	AccountField        metadata.Field
-	Field               metadata.Field
-	TablePart           *metadata.TablePart
-	Through             *UserCardReference
-	MatchCatalog        *UserCardCatalogMatch
-	FallbackToReference bool
-	AllowEmpty          bool
+	Catalog              *metadata.Entity
+	AccountField         metadata.Field
+	Field                metadata.Field
+	TablePart            *metadata.TablePart
+	Through              *UserCardReference
+	MatchCatalog         *UserCardCatalogMatch
+	FallbackToReference  bool
+	AllowEmpty           bool
+	UniqueProjectedValue bool
 }
 
 // UserCardReference selects a field of the catalog referenced by a table-part column.
@@ -145,13 +146,15 @@ func (db *DB) ReadUserCardSource(ctx context.Context, desc UserCardDescriptor, u
 		valueColumn := "v." + metadata.ColumnName(desc.Field)
 		join, scope := "", ""
 		previous := "v"
+		var projectedTable string
 		for index, ref := 0, desc.Through; ref != nil; index, ref = index+1, ref.Next {
 			if ref.Catalog == nil || ref.Catalog.Kind != metadata.KindCatalog {
 				return UserCardValue{}, fmt.Errorf("invalid user_card reference")
 			}
 			alias := fmt.Sprintf("projected_%d", index)
+			projectedTable = metadata.TableName(ref.Catalog.Name)
 			join += fmt.Sprintf(" JOIN %s AS %s ON %s.id = %s.%s",
-				metadata.TableName(ref.Catalog.Name), alias, alias, previous, metadata.ColumnName(ref.Column))
+				projectedTable, alias, alias, previous, metadata.ColumnName(ref.Column))
 			if ref.Catalog.Hierarchical {
 				scope += " AND " + alias + ".is_folder = " + boolFalseLit(d)
 			}
@@ -167,6 +170,10 @@ func (db *DB) ReadUserCardSource(ctx context.Context, desc UserCardDescriptor, u
 				// An optional string at the end of a reference path may be stored
 				// as NULL or as an empty string. Neither supplies a value.
 				scope += " AND " + valueColumn + " <> ''"
+			}
+			if desc.UniqueProjectedValue {
+				scope += fmt.Sprintf(" AND NOT EXISTS (SELECT 1 FROM %s AS peer WHERE peer.%s = %s AND peer.id <> %s.id)",
+					projectedTable, metadata.ColumnName(desc.Field), valueColumn, previous)
 			}
 		}
 		// Limit RAW rows before deduplication. A NULL row ID after the left
