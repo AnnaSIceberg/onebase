@@ -52,7 +52,7 @@ func rowLinkCompiler(ctx context.Context, user *auth.User, dc DecisionContext, r
 		if !ok || doc == nil || doc.Kind != metadata.KindDocument || len(src.Fields) == 0 {
 			return deny, fmt.Errorf("linked_document requires a reference, a document and its reference paths")
 		}
-		linked := &storage.LinkedDocument{Document: doc}
+		linked := &storage.LinkedDocument{Document: doc, RequireAll: op == "write"}
 		for _, path := range src.Fields {
 			var tp *metadata.TablePart
 			var field *metadata.Field
