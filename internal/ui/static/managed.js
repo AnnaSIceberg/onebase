@@ -1862,14 +1862,33 @@ window.obManagedApplyHints = obManagedApplyHints;
       } else if (snapshot.workbookSave && res.ok && data.ok && !data.error && !data.cancel && !data.question) {
         flash('Книга XLSX не сформирована.', 'err');
       }
-      // Обработчики ожидания: подключение/отключение таймеров из ответа.
-      if (data.idle && typeof window.obManagedApplyIdle === 'function') window.obManagedApplyIdle(data.idle);
       var idleSnapshot = !snapshot.elementName && snapshot.eventName === 'ОбработкаОжидания';
+      var idleResultToken = idleSnapshot && data.resultForm && window.parent && window.parent !== window
+        ? data.resultForm.token : '';
+      // Keep the receipt poll running until the shell actually closes this
+      // source. A newer edit can veto the handoff after the server prepared it.
+      if (data.idle && typeof window.obManagedApplyIdle === 'function') {
+        var idleCommands = data.idle;
+        if (idleResultToken && extraParams && extraParams._idle_proc) {
+          var idleProcedure = String(extraParams._idle_proc).toLowerCase();
+          idleCommands = idleCommands.filter(function(command) {
+            return !command.off || String(command.proc).toLowerCase() !== idleProcedure;
+          });
+        }
+        window.obManagedApplyIdle(idleCommands);
+      }
+      function releaseUnusedIdleResult() {
+        if (idleResultToken) {
+          fetch('/ui/_form-result/' + encodeURIComponent(idleResultToken) + '/release',
+            {method:'POST', credentials:'same-origin'}).catch(function(){});
+        }
+      }
       // An active grid editor may not have emitted onCellChange yet. Commit
       // it before checking the edit clock or applying an older tick response.
       // A veto leaves the current editor and its input intact.
       if (idleSnapshot && window.obGridSync && window.obGridSync() === false) {
         setManagedFormDirty(true);
+        releaseUnusedIdleResult();
         return;
       }
       if (typeof data.formTitle === "string" && formEditState.revision === snapshot.editRevision && window.obApplyFormTitle) window.obApplyFormTitle(data.formTitle);
@@ -2035,11 +2054,16 @@ window.obManagedApplyHints = obManagedApplyHints;
           resultMessage.sourceURL = window.location.href;
           resultMessage.documentToken = window.obFrameCloseDocumentToken;
           setTimeout(function(){
-            if (formEditState.revision === snapshot.editRevision) window.parent.postMessage(resultMessage,window.location.origin);
+            if (formEditState.revision === snapshot.editRevision) {
+              window.parent.postMessage(resultMessage,window.location.origin);
+            } else {
+              releaseUnusedIdleResult();
+            }
           },0);
           return;
         }
       }
+      releaseUnusedIdleResult();
       if (data.question && !beforePostSnapshot(snapshot)) {
         if (window.obOpenTabularQuestion && window.obOpenTabularQuestion(data.question, elementName, snapshot.eventName, extraParams, fireFormEvent)) return;
         if (window.obOpenQuestion) window.obOpenQuestion(data.question, elementName);
