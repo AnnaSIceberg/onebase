@@ -173,6 +173,9 @@ func compilePolicy(p auth.RowPolicy, u *auth.User, meta *metadata.Entity, lookup
 	if p.SameReference != "" {
 		return compileReferenceEquality(p, meta, lookup)
 	}
+	if p.SameReferenceTextTarget != "" {
+		return storage.Predicate{}, fmt.Errorf("same_reference_text_target requires same_reference")
+	}
 	if p.ReferenceAncestors && p.ReferenceWhere == nil {
 		return storage.Predicate{}, fmt.Errorf("reference_ancestors requires reference_where")
 	}

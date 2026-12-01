@@ -1,6 +1,7 @@
 package access
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -108,6 +109,93 @@ func TestSameReferencePolicyChecksPersistedProvenance(t *testing.T) {
 		}
 		if count != 1 {
 			t.Fatalf("unaliased row filter matched %d rows, want 1", count)
+		}
+	})
+}
+
+func TestSameReferencePolicyComparesPlain1CGUIDsWithTypedPaths(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		ctx := t.Context()
+		branch := &metadata.Entity{Name: "ArchiveBranch", Kind: metadata.KindCatalog}
+		direction := &metadata.Entity{Name: "ArchiveDirection", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+			{Name: "Branch", Type: metadata.FieldTypeString, RefEntity: branch.Name},
+			{Name: "Direction", Type: metadata.FieldTypeString},
+		}}
+		reg := &metadata.InfoRegister{Name: "ArchiveScope", Dimensions: []metadata.Field{
+			{Name: "Marker", Type: metadata.FieldTypeString},
+		}, Resources: []metadata.Field{
+			{Name: "Branch", Type: metadata.FieldTypeString},
+			{Name: "Direction", Type: metadata.FieldTypeString},
+		}}
+		if err := db.Migrate(ctx, []*metadata.Entity{branch, direction}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.MigrateInfoRegisters(ctx, []*metadata.InfoRegister{reg}); err != nil {
+			t.Fatal(err)
+		}
+		source := storage.InfoRegisterPredicateEntity(reg)
+		lookup := entitySliceLookup{branch, direction}
+		policy := auth.RowPolicy{Field: "Direction.Branch", TextReference: direction.Name,
+			SameReference: "Branch", SameReferenceTextTarget: branch.Name}
+		rule, err := compilePolicy(policy, lintUser(), source, lookup, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, bad := range []auth.RowPolicy{
+			{Field: "Direction.Branch", TextReference: direction.Name, SameReference: "Branch"},
+			{Field: "Direction.Branch", TextReference: direction.Name, SameReference: "Branch", SameReferenceTextTarget: direction.Name},
+			{Field: "Branch", Op: "empty", SameReferenceTextTarget: branch.Name},
+		} {
+			if err := ValidatePolicyWithLookup(bad, source, lookup); err == nil {
+				t.Fatalf("invalid policy accepted: %+v", bad)
+			}
+		}
+
+		lpc, spb := uuid.New(), uuid.New()
+		lpcDirection, spbDirection, noBranch := uuid.New(), uuid.New(), uuid.New()
+		for _, id := range []uuid.UUID{lpc, spb} {
+			if err := db.Upsert(ctx, branch.Name, id, nil, branch); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for id, parent := range map[uuid.UUID]any{lpcDirection: lpc, spbDirection: spb, noBranch: nil} {
+			fields := map[string]any{"Branch": parent, "Direction": "same column name as the outer key"}
+			if err := db.Upsert(ctx, direction.Name, id, fields, direction); err != nil {
+				t.Fatal(err)
+			}
+		}
+		resolver := func(meta *metadata.Entity, id uuid.UUID) (map[string]any, bool) {
+			row, err := db.GetByID(ctx, meta.Name, id, meta)
+			return row, err == nil && row != nil
+		}
+		for _, c := range []struct {
+			marker, branchKey, directionKey string
+			want                            bool
+		}{
+			{"lpc", lpc.String(), lpcDirection.String(), true},
+			{"spb", " " + strings.ToUpper(spb.String()) + " ", strings.ToUpper(spbDirection.String()), true},
+			{"mismatch", spb.String(), lpcDirection.String(), false},
+			{"blank", "", lpcDirection.String(), false},
+			{"no-parent", lpc.String(), noBranch.String(), false},
+			{"missing-direction", lpc.String(), uuid.NewString(), false},
+			{"missing-branch", uuid.NewString(), lpcDirection.String(), false},
+			{"malformed", lpc.String(), "{" + lpcDirection.String() + "}", false},
+		} {
+			row := map[string]any{"Marker": c.marker, "Branch": c.branchKey, "Direction": c.directionKey}
+			if got := storage.MatchPredicateWithRefs(row, &rule, resolver); got != c.want {
+				t.Fatalf("%s: row match = %t, want %t", c.marker, got, c.want)
+			}
+			if err := db.InfoRegSet(ctx, reg, map[string]any{"Marker": c.marker}, map[string]any{"Branch": c.branchKey, "Direction": c.directionKey}, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rows, err := db.InfoRegList(ctx, reg, storage.RegFilter{RowFilter: &rule})
+		found := map[any]bool{}
+		for _, row := range rows {
+			found[row["Marker"]] = true
+		}
+		if err != nil || len(rows) != 2 || !found["lpc"] || !found["spb"] {
+			t.Fatalf("registry list = %v, %v; wanted two matching branches", rows, err)
 		}
 	})
 }
