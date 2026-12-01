@@ -50,8 +50,9 @@ type RowCatalogKey struct {
 // RowLinkedDocument requires a visible, live document to reference the same
 // row as Field. Each path names a document field or TablePart.Field.
 type RowLinkedDocument struct {
-	Name   string   `yaml:"name" json:"name"`
-	Fields []string `yaml:"fields" json:"fields"`
+	Name    string   `yaml:"name" json:"name"`
+	Fields  []string `yaml:"fields" json:"fields"`
+	TextKey bool     `yaml:"text_key,omitempty" json:"text_key,omitempty"`
 }
 
 // RowTablePart restricts a parent to those with a matching child row.

@@ -113,7 +113,11 @@ func predicateSQL(d Dialect, entity *metadata.Entity, p Predicate, nextArg int, 
 	}
 	if p.LinkedDocument != nil {
 		col, field, ok := predicateColumn(entity, p.Field)
-		if !ok || (col != "id" && (field == nil || field.RefEntity == "")) {
+		if p.LinkedDocument.TextKey {
+			if !ok || field == nil || field.Type != metadata.FieldTypeString || field.RefEntity != "" {
+				return "", nil, nextArg, fmt.Errorf("linked_document text_key requires a string field %q", p.Field)
+			}
+		} else if !ok || (col != "id" && (field == nil || field.RefEntity == "")) {
 			return "", nil, nextArg, fmt.Errorf("linked_document requires a reference field %q", p.Field)
 		}
 		return p.LinkedDocument.predicateSQL(d, qualifyPredicateColumn(qualifier, col), nil, nextArg)
@@ -707,6 +711,20 @@ func matchPredicateTruth(row map[string]any, p Predicate, resolver PredicateRefR
 	}
 	if p.LinkedDocument != nil {
 		value, _ := rowValue(row, p.Field)
+		if p.LinkedDocument.TextKey {
+			key, ok := value.(string)
+			if !ok || key == "" {
+				return predicateFalse
+			}
+			if p.LinkedDocument.MatchText == nil {
+				return predicateUnknown
+			}
+			matches, err := p.LinkedDocument.MatchText(key)
+			if err != nil {
+				return predicateUnknown
+			}
+			return predicateTruthFromBool(matches)
+		}
 		id, ok := parseAnyUUID(value)
 		if !ok || id == uuid.Nil {
 			return predicateFalse

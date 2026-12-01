@@ -13,6 +13,7 @@ import (
 
 type linkedDocumentResolver interface {
 	HasLinkedDocument(context.Context, *storage.LinkedDocument, uuid.UUID) (bool, error)
+	HasLinkedDocumentText(context.Context, *storage.LinkedDocument, string) (bool, error)
 }
 
 type compileRowLink func(auth.RowPolicy, *metadata.Entity) (storage.Predicate, error)
@@ -53,22 +54,32 @@ func rowLinkCompiler(ctx context.Context, user *auth.User, dc DecisionContext, r
 		if ctx.Value(linkedDocumentScopeKey{}) != nil {
 			return deny, fmt.Errorf("nested %s is not supported", rule)
 		}
-		ref, ok := referenceField(source, strings.TrimSpace(p.Field))
-		if useRowID {
+		key := strings.TrimSpace(p.Field)
+		ref, ok := referenceField(source, key)
+		if src.TextKey {
+			if source == nil || op != "read" {
+				return deny, fmt.Errorf("linked_document text_key requires a string field on read")
+			}
+			ref, ok = concreteField(source, key)
+			ok = ok && ref.Type == metadata.FieldTypeString && ref.RefEntity == ""
+		} else if useRowID {
 			ref, ok = metadata.Field{Name: "id", RefEntity: source.Name}, true
 		}
 		doc := dc.Lookup.GetEntity(strings.TrimSpace(src.Name))
 		if !ok || doc == nil || doc.Kind != kind || len(src.Fields) == 0 {
 			return deny, fmt.Errorf("%s requires a reference, a %s and its reference paths", rule, kind)
 		}
-		linked := &storage.LinkedDocument{Document: doc, RequireAll: op == "write"}
+		linked := &storage.LinkedDocument{Document: doc, RequireAll: op == "write" || src.TextKey, TextKey: src.TextKey}
 		for _, path := range src.Fields {
 			var tp *metadata.TablePart
 			var field *metadata.Field
 			if table, column, isPart := strings.Cut(strings.TrimSpace(path), "."); isPart {
 				tp, field = storage.ChoiceTablePartColumn(doc, table, column)
-			} else if f, found := referenceField(doc, table); found {
+			} else if f, found := concreteField(doc, table); found {
 				field = &f
+			}
+			if src.TextKey && (field == nil || field.Type != metadata.FieldTypeString || field.RefEntity != "") {
+				return deny, fmt.Errorf("linked_document text_key path %q must be a string field", path)
 			}
 			if field == nil || !strings.EqualFold(field.RefEntity, ref.RefEntity) {
 				return deny, fmt.Errorf("%s path %q must reference %q", rule, path, ref.RefEntity)
@@ -84,8 +95,14 @@ func rowLinkCompiler(ctx context.Context, user *auth.User, dc DecisionContext, r
 				return deny, err
 			}
 			linked.Scope = decision.Predicate
-			linked.Match = func(id uuid.UUID) (bool, error) {
-				return dc.LinkedDocuments.HasLinkedDocument(ctx, linked, id)
+			if src.TextKey {
+				linked.MatchText = func(key string) (bool, error) {
+					return dc.LinkedDocuments.HasLinkedDocumentText(ctx, linked, key)
+				}
+			} else {
+				linked.Match = func(id uuid.UUID) (bool, error) {
+					return dc.LinkedDocuments.HasLinkedDocument(ctx, linked, id)
+				}
 			}
 		}
 		return storage.Predicate{Field: ref.Name, LinkedDocument: linked}, nil
