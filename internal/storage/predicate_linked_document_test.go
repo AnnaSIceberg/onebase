@@ -36,6 +36,7 @@ func TestLinkedDocumentReadPredicate(t *testing.T) {
 		}
 		linked.Match = func(id uuid.UUID) (bool, error) { return db.HasLinkedDocument(ctx, linked, id) }
 		pred := &storage.Predicate{Field: "Call", LinkedDocument: linked}
+		ownID := &storage.Predicate{Field: "id", LinkedDocument: linked}
 		for _, tc := range cases {
 			callID, docID, recID := uuid.New(), uuid.New(), uuid.New()
 			if err := db.Upsert(ctx, call.Name, callID, nil, call); err != nil {
@@ -59,10 +60,17 @@ func TestLinkedDocumentReadPredicate(t *testing.T) {
 			if got := storage.MatchPredicate(map[string]any{"Call": callID}, pred); got != tc.visible {
 				t.Errorf("direct %s/%s: %v", tc.link, tc.scope, got)
 			}
+			if got := storage.MatchPredicate(map[string]any{"id": callID}, ownID); got != tc.visible {
+				t.Errorf("direct primary key %s/%s: %v", tc.link, tc.scope, got)
+			}
 		}
 		rows, err := db.List(ctx, recording.Name, recording, storage.ListParams{RowFilter: pred, RowFilterEvaluated: true})
 		if err != nil || len(rows) != 2 {
 			t.Fatalf("list allows two visible links: got %d, %v", len(rows), err)
+		}
+		rows, err = db.List(ctx, call.Name, call, storage.ListParams{RowFilter: ownID, RowFilterEvaluated: true})
+		if err != nil || len(rows) != 2 {
+			t.Fatalf("list by primary key allows two visible links: got %d, %v", len(rows), err)
 		}
 	})
 }

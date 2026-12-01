@@ -105,7 +105,7 @@ func predicateSQL(d Dialect, entity *metadata.Entity, p Predicate, nextArg int, 
 	}
 	if p.LinkedDocument != nil {
 		col, field, ok := predicateColumn(entity, p.Field)
-		if !ok || field == nil || field.RefEntity == "" {
+		if !ok || (col != "id" && (field == nil || field.RefEntity == "")) {
 			return "", nil, nextArg, fmt.Errorf("linked_document requires a reference field %q", p.Field)
 		}
 		return p.LinkedDocument.predicateSQL(d, qualifyPredicateColumn(qualifier, col), nil, nextArg)
