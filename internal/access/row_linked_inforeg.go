@@ -15,6 +15,10 @@ type linkedInfoRegisterResolver interface {
 	HasLinkedInfoRegister(context.Context, *storage.LinkedInfoRegister, uuid.UUID) (bool, error)
 }
 
+type datedInfoRegisterResolver interface {
+	LinkedInfoRegisterMatchAt(context.Context, *storage.LinkedInfoRegister, uuid.UUID, any) (*bool, error)
+}
+
 type linkedInfoRegisterLookup interface {
 	GetInfoRegister(string) *metadata.InfoRegister
 }
@@ -28,24 +32,21 @@ func compileInfoRegisterLink(ctx context.Context, user *auth.User, dc DecisionCo
 		len(p.All) != 0 || len(p.Any) != 0 || p.Not != nil ||
 		p.Op != "" || p.SameAs != "" || p.Value.User != "" || p.Value.UserAttr != "" ||
 		p.Value.UserCard != nil || p.Value.LiteralSet || p.Value.Literal != nil || p.Value.List != nil {
-		return deny, fmt.Errorf("linked_inforeg requires a read predicate on one string field")
+		return deny, fmt.Errorf("linked_inforeg requires a read predicate on one field")
 	}
 	if ctx.Value(linkedInfoRegisterScopeKey{}) != nil {
 		return deny, fmt.Errorf("nested linked_inforeg is not supported")
 	}
 
-	var key *metadata.Field
-	for i := range source.Fields {
-		f := &source.Fields[i]
-		if strings.EqualFold(f.Name, strings.TrimSpace(p.Field)) && f.Type == metadata.FieldTypeString && f.RefEntity == "" {
-			key = f
-			break
-		}
-	}
 	src := p.LinkedInfoRegister
+	key, keyOK := concreteField(source, strings.TrimSpace(p.Field))
 	register := lookup.GetInfoRegister(strings.TrimSpace(src.Name))
-	if key == nil || register == nil {
-		return deny, fmt.Errorf("linked_inforeg requires a string field and an information register")
+	if !keyOK || register == nil {
+		return deny, fmt.Errorf("linked_inforeg requires an existing field and information register")
+	}
+	atFieldName := strings.TrimSpace(src.AtField)
+	if atFieldName == "" && (key.Type != metadata.FieldTypeString || key.RefEntity != "" || src.WhenMissing != nil) {
+		return deny, fmt.Errorf("linked_inforeg without at_field requires a string field")
 	}
 
 	var link *metadata.Field
@@ -65,6 +66,22 @@ func compileInfoRegisterLink(ctx context.Context, user *auth.User, dc DecisionCo
 	}
 
 	related := &storage.LinkedInfoRegister{Register: register, Link: *link}
+	if atFieldName != "" {
+		dateField, ok := concreteField(source, atFieldName)
+		if !ok || dateField.Type != metadata.FieldTypeDate || dateField.PII || dateField.ReportPII ||
+			!register.Periodic || len(register.Dimensions) != 1 || !strings.EqualFold(key.RefEntity, link.RefEntity) {
+			return deny, fmt.Errorf("linked_inforeg with at_field requires a date and a matching single reference dimension in a periodic register")
+		}
+		related.AtField = dateField.Name
+		if src.WhenMissing != nil {
+			fallback, err := compilePolicy(*src.WhenMissing, user, source, dc.Lookup, rowLinkCompiler(
+				context.WithValue(ctx, linkedInfoRegisterScopeKey{}, true), user, dc, source, op, lint))
+			if err != nil {
+				return deny, err
+			}
+			related.WhenMissing = &fallback
+		}
+	}
 	if !lint {
 		if dc.LinkedInfoRegisters == nil {
 			return deny, fmt.Errorf("linked_inforeg storage is unavailable")
@@ -76,8 +93,18 @@ func compileInfoRegisterLink(ctx context.Context, user *auth.User, dc DecisionCo
 			return deny, err
 		}
 		related.Scope = decision.Predicate
-		related.Match = func(id uuid.UUID) (bool, error) {
-			return dc.LinkedInfoRegisters.HasLinkedInfoRegister(ctx, related, id)
+		if related.AtField != "" {
+			resolver, ok := dc.LinkedInfoRegisters.(datedInfoRegisterResolver)
+			if !ok {
+				return deny, fmt.Errorf("dated linked_inforeg storage is unavailable")
+			}
+			related.MatchAt = func(id uuid.UUID, at any) (*bool, error) {
+				return resolver.LinkedInfoRegisterMatchAt(ctx, related, id, at)
+			}
+		} else {
+			related.Match = func(id uuid.UUID) (bool, error) {
+				return dc.LinkedInfoRegisters.HasLinkedInfoRegister(ctx, related, id)
+			}
 		}
 	}
 	return storage.Predicate{Field: key.Name, LinkedInfoRegister: related}, nil

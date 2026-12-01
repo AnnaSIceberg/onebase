@@ -236,6 +236,13 @@ func userCardSelection(src *auth.UserCardSource, catalog *metadata.Entity) (meta
 // prepareCardPolicy walks every branch before boolean evaluation. Unavailable
 // reaches the root of this role, including through NOT and permissive ANY.
 func prepareCardPolicy(ctx context.Context, p auth.RowPolicy, u *auth.User, meta *metadata.Entity, dc DecisionContext, validate bool) (auth.RowPolicy, bool, error) {
+	if p.LinkedInfoRegister != nil && p.LinkedInfoRegister.WhenMissing != nil {
+		local := *p.LinkedInfoRegister
+		fallback, unavailable, err := prepareCardPolicy(ctx, *local.WhenMissing, u, meta, dc, validate)
+		local.WhenMissing = &fallback
+		p.LinkedInfoRegister = &local
+		return p, unavailable, err
+	}
 	if p.ReferenceWhere != nil {
 		reference, err := referenceWhereTarget(p, meta, dc.Lookup)
 		if err != nil {
@@ -339,6 +346,15 @@ func prepareCardPolicy(ctx context.Context, p auth.RowPolicy, u *auth.User, meta
 func CanonicalRowAccess(in auth.RowAccess, lookup EntityLookup) (auth.RowAccess, error) {
 	var canonical func(auth.RowPolicy) (auth.RowPolicy, error)
 	canonical = func(p auth.RowPolicy) (auth.RowPolicy, error) {
+		if p.LinkedInfoRegister != nil && p.LinkedInfoRegister.WhenMissing != nil {
+			local := *p.LinkedInfoRegister
+			fallback, err := canonical(*local.WhenMissing)
+			if err != nil {
+				return p, err
+			}
+			local.WhenMissing = &fallback
+			p.LinkedInfoRegister = &local
+		}
 		if p.ReferenceWhere != nil {
 			where, err := canonical(*p.ReferenceWhere)
 			if err != nil {

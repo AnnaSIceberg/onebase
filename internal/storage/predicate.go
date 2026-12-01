@@ -85,7 +85,11 @@ func predicateSQL(d Dialect, entity *metadata.Entity, p Predicate, nextArg int, 
 	}
 	if p.LinkedInfoRegister != nil {
 		col, field, ok := predicateColumn(entity, p.Field)
-		if !ok || field == nil || field.Type != metadata.FieldTypeString || field.RefEntity != "" {
+		if ok && field != nil && p.LinkedInfoRegister.AtField != "" && field.RefEntity != "" &&
+			strings.EqualFold(field.RefEntity, p.LinkedInfoRegister.Link.RefEntity) {
+			return p.LinkedInfoRegister.datedPredicateSQL(d, entity, col, qualifier, nextArg)
+		}
+		if !ok || field == nil || field.Type != metadata.FieldTypeString || field.RefEntity != "" || p.LinkedInfoRegister.AtField != "" {
 			return "", nil, nextArg, fmt.Errorf("linked_inforeg requires a string field %q", p.Field)
 		}
 		return p.LinkedInfoRegister.predicateSQL(d, qualifyPredicateColumn(qualifier, col), nil, nextArg)
@@ -645,6 +649,27 @@ func matchPredicateTruth(row map[string]any, p Predicate, resolver PredicateRefR
 	}
 	if p.LinkedInfoRegister != nil {
 		value, _ := rowValue(row, p.Field)
+		if linked := p.LinkedInfoRegister; linked.AtField != "" {
+			id, ok := parseAnyUUID(value)
+			at, _ := rowValue(row, linked.AtField)
+			if !ok || id == uuid.Nil || isPredicateNull(at) {
+				return predicateFalse
+			}
+			if linked.MatchAt == nil {
+				return predicateUnknown
+			}
+			matches, err := linked.MatchAt(id, at)
+			if err != nil {
+				return predicateUnknown
+			}
+			if matches != nil {
+				return predicateTruthFromBool(*matches)
+			}
+			if linked.WhenMissing == nil {
+				return predicateFalse
+			}
+			return matchPredicateTruth(row, *linked.WhenMissing, resolver)
+		}
 		key, ok := value.(string)
 		if !ok {
 			return predicateFalse
