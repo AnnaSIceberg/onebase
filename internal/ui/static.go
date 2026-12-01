@@ -13,6 +13,9 @@ import (
 //go:embed static/ui.js
 var uiJS []byte
 
+//go:embed static/form-color-contrast.js
+var formColorContrastJS []byte
+
 //go:embed static/audio.js
 var audioJS []byte
 
@@ -52,6 +55,7 @@ var reportParamsJS []byte
 // ETag'и приложенческого JS считаются один раз при старте по содержимому.
 var (
 	audioJSETag             = assetETag(audioJS)
+	formColorContrastJSETag = assetETag(formColorContrastJS)
 	uiJSETag                = assetETag(uiJS)
 	managedJSETag           = assetETag(managedJS)
 	managedTablePaperJSETag = assetETag(managedTablePaperJS)
@@ -99,6 +103,9 @@ func mountStatic(r chi.Router) {
 
 	r.Get("/static/list-controls.js", func(w http.ResponseWriter, req *http.Request) {
 		serveAppJS(w, req, listControlsJS, listControlsJSETag)
+	})
+	r.Get("/static/form-color-contrast.js", func(w http.ResponseWriter, req *http.Request) {
+		serveAppJS(w, req, formColorContrastJS, formColorContrastJSETag)
 	})
 	r.Get("/static/audio.js", func(w http.ResponseWriter, req *http.Request) {
 		serveAppJS(w, req, audioJS, audioJSETag)
