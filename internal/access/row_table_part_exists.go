@@ -25,7 +25,7 @@ type tablePartOwnerReference struct {
 }
 
 func tablePartPolicyTarget(p auth.RowPolicy, source *metadata.Entity, lookup EntityLookup) (*metadata.Entity, *metadata.TablePart, []tablePartOwnerReference, error) {
-	if source == nil || p.TablePart == nil || p.TablePart.Where == nil || p.LinkedDocument != nil || p.LinkedInfoRegister != nil ||
+	if source == nil || p.TablePart == nil || p.TablePart.Where == nil || p.LinkedDocument != nil || p.LinkedCatalog != nil || p.LinkedInfoRegister != nil ||
 		len(p.All) != 0 || len(p.Any) != 0 || p.Not != nil || p.Field != "" || p.Op != "" ||
 		p.TextReference != "" || p.SameAs != "" || p.SoleRoleRead != nil || p.Value.User != "" || p.Value.UserAttr != "" ||
 		p.Value.UserCard != nil || p.Value.LiteralSet || p.Value.Literal != nil || p.Value.List != nil {

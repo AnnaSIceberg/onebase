@@ -28,7 +28,7 @@ type linkedInfoRegisterScopeKey struct{}
 func compileInfoRegisterLink(ctx context.Context, user *auth.User, dc DecisionContext, op string, lint bool, p auth.RowPolicy, source *metadata.Entity) (storage.Predicate, error) {
 	deny := storage.Predicate{Deny: true}
 	lookup, ok := dc.Lookup.(linkedInfoRegisterLookup)
-	if !ok || source == nil || op != "read" || p.LinkedDocument != nil ||
+	if !ok || source == nil || op != "read" || p.LinkedDocument != nil || p.LinkedCatalog != nil ||
 		len(p.All) != 0 || len(p.Any) != 0 || p.Not != nil ||
 		p.Op != "" || p.SameAs != "" || p.Value.User != "" || p.Value.UserAttr != "" ||
 		p.Value.UserCard != nil || p.Value.LiteralSet || p.Value.Literal != nil || p.Value.List != nil {
