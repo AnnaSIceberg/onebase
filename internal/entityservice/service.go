@@ -391,6 +391,39 @@ func (s *Service) PersistTablePartRows(ctx context.Context, entity *metadata.Ent
 	return s.Store.UpsertTablePartRows(ctx, entity.Name, tp.Name, id, rows, tp)
 }
 
+// checkPostingTablePart protects the full replacement used by the posting
+// prelude. A posting hook must never see or replace rows outside its scope.
+func (s *Service) checkPostingTablePart(ctx context.Context, entity *metadata.Entity, id uuid.UUID, tp metadata.TablePart, rows []map[string]any, checkStored bool) error {
+	if tp.ReadRowsByReference == "" {
+		return nil
+	}
+	filter, err := access.TablePartReadFilter(ctx, auth.UserFromContext(ctx), tp, access.RuntimeContext(s.Reg, s.Store))
+	if err != nil || filter == nil {
+		return err
+	}
+	match := func(records []map[string]any) error {
+		for _, row := range records {
+			if !storage.MatchPredicateWithRefs(row, filter, func(target *metadata.Entity, ref uuid.UUID) (map[string]any, bool) {
+				related, err := s.Store.GetByID(ctx, target.Name, ref, target)
+				return related, err == nil
+			}) {
+				return fmt.Errorf("%s: %w", tp.Name, storage.ErrScopedTablePartWriteDenied)
+			}
+		}
+		return nil
+	}
+	if checkStored {
+		previous, err := s.Store.GetTablePartRows(ctx, entity.Name, tp.Name, id, tp)
+		if err != nil {
+			return err
+		}
+		if err := match(previous); err != nil {
+			return err
+		}
+	}
+	return match(rows)
+}
+
 // SaveRequest — входной DTO для Service.Save.
 type SaveRequest struct {
 	Entity *metadata.Entity
@@ -709,7 +742,11 @@ func (s *Service) Save(ctx context.Context, req SaveRequest) (SaveResult, error)
 				return err
 			}
 			for _, tp := range req.Entity.TableParts {
-				if rows, provided := obj.TablePartRows[tp.Name]; provided {
+				rows, provided := obj.TablePartRows[tp.Name]
+				if err := s.checkPostingTablePart(txCtx, req.Entity, req.ID, tp, rows, !req.IsNew); err != nil {
+					return err
+				}
+				if provided {
 					if err := s.Store.UpsertPostingPreludeTablePartRows(txCtx, req.Entity.Name, tp.Name, req.ID, rows, tp); err != nil {
 						return err
 					}
@@ -795,6 +832,9 @@ func (s *Service) Save(ctx context.Context, req SaveRequest) (SaveResult, error)
 			// req.TablePartRows can then still point at the pre-hook map.
 			rows, ok := obj.TablePartRows[tp.Name]
 			if isPosting {
+				if err := s.checkPostingTablePart(txCtx, req.Entity, req.ID, tp, rows, false); err != nil {
+					return err
+				}
 				if err := s.Store.FinalizePostingPreludeTablePartRows(txCtx, req.Entity.Name, tp.Name, req.ID, rows, ok, tp); err != nil {
 					return err
 				}
