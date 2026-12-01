@@ -18,8 +18,8 @@ import (
 // queryMaskPlan is the REST report field gate (план 88E): a protected field in a
 // plain projection column comes back masked, one that drives a filter, grouping
 // or aggregate denies the query (plan.Denied).
-func (h *handler) queryMaskPlan(ctx context.Context, res query.Result) access.QueryMaskPlan {
-	return access.ReportOutputQueryMaskPlan(auth.UserFromContext(ctx), res, h.sourceMeta)
+func (h *handler) queryMaskPlan(ctx context.Context, res query.Result, internalFields []string) access.QueryMaskPlan {
+	return access.FixedReportOutputQueryMaskPlan(auth.UserFromContext(ctx), res, h.sourceMeta, internalFields)
 }
 
 func (h *handler) sourceMeta(kind, name string) *metadata.Entity {

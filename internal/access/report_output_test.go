@@ -210,3 +210,57 @@ func TestReportOutputLabelProtectedUsesShownField(t *testing.T) {
 		t.Fatal("personal name label must stay protected")
 	}
 }
+
+func TestFixedReportInternalFields(t *testing.T) {
+	feedback := &metadata.Entity{Name: "Feedback", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+		{Name: "Phone", Type: metadata.FieldTypeString, PII: true},
+		{Name: "Amount", Type: metadata.FieldTypeNumber},
+	}}
+	customer := &metadata.Entity{Name: "Customer", Kind: metadata.KindCatalog, Fields: feedback.Fields}
+	meta := map[string]*metadata.Entity{feedback.Name: feedback, customer.Name: customer}
+	lookup := func(_, name string) *metadata.Entity { return meta[name] }
+	user := &auth.User{Roles: []*auth.Role{{Permissions: auth.Permission{Catalogs: map[string][]string{
+		feedback.Name: {"read"}, customer.Name: {"read"},
+	}}}}}
+	for _, tc := range []struct {
+		name, query string
+		allowed     bool
+	}{
+		{
+			name: "internal grouping",
+			query: `ВЫБРАТЬ Т.N КАК N ИЗ
+				(ВЫБРАТЬ КОЛИЧЕСТВО(*) КАК N ИЗ Справочник.Feedback КАК P СГРУППИРОВАТЬ ПО P.Phone) КАК Т`,
+			allowed: true,
+		},
+		{
+			name: "direct disclosure",
+			query: `ВЫБРАТЬ Т.Hidden ИЗ
+				(ВЫБРАТЬ P.Phone КАК Hidden ИЗ Справочник.Feedback КАК P) КАК Т`,
+		},
+		{
+			name: "phone parameter through alias",
+			query: `ВЫБРАТЬ Т.N ИЗ
+				(ВЫБРАТЬ P.Phone КАК Hidden, P.Amount КАК N ИЗ Справочник.Feedback КАК P) КАК Т
+				ГДЕ Т.Hidden = &PhoneParam`,
+		},
+		{
+			name: "same field on other source",
+			query: `ВЫБРАТЬ Т.N КАК N ИЗ
+				(ВЫБРАТЬ КОЛИЧЕСТВО(*) КАК N ИЗ Справочник.Customer КАК P СГРУППИРОВАТЬ ПО P.Phone) КАК Т`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := query.Compile(tc.query, query.CompileOpts{Entities: []*metadata.Entity{feedback, customer}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan := access.FixedReportOutputQueryMaskPlan(user, result, lookup, []string{"catalog:Feedback.Phone"})
+			if (plan.Denied == "") != tc.allowed {
+				t.Fatalf("fixed report allowed=%v, expected %v (denied %q)", plan.Denied == "", tc.allowed, plan.Denied)
+			}
+			if access.ReportOutputQueryMaskPlan(user, result, lookup).Denied == "" {
+				t.Fatal("ordinary report masking admitted the query")
+			}
+		})
+	}
+}

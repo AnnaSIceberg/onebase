@@ -522,10 +522,11 @@ func reportYAMLSchema() *yamlLintSchema {
 		"detail_required_field": nil,
 	})
 	return with(obj("name", "title", "query", "chart_proc", "result_proc", "compare_phone_field", "compare_request_phones", "output_format"), map[string]*yamlLintSchema{
-		"source_read":             {values: seq(nil)},
-		"fixed_query_source_read": {values: seq(nil)},
-		"form_actions":            obj("primary_background", "cancel"),
-		"titles":                  freeMap(),
+		"source_read":                 {values: seq(nil)},
+		"fixed_query_source_read":     {values: seq(nil)},
+		"fixed_query_internal_fields": seq(nil),
+		"form_actions":                obj("primary_background", "cancel"),
+		"titles":                      freeMap(),
 		"drilldowns": seq(with(obj("field", "title", "id_field", "type_field"), map[string]*yamlLintSchema{
 			"target": obj("kind", "entity"), "targets": {values: obj("kind", "entity")},
 		})),
