@@ -499,7 +499,7 @@ func (h *handler) runReportV2() http.HandlerFunc {
 					Page:       1,
 					Limit:      total,
 					TotalPages: totalPages(total, total),
-					Columns:    reportPublicColumns(comp, cols, nil),
+					Columns:    reportPublicColumns(rep, cols, nil),
 					Composed:   true,
 					Variant:    variant,
 					Kind:       kind,
@@ -530,7 +530,7 @@ func (h *handler) runReportV2() http.HandlerFunc {
 			writeError(w, http.StatusForbidden, "masked field: "+err.Error(), "", 0)
 			return
 		}
-		cols = reportPublicColumns(rep.ActiveComposition(variant), cols, rows)
+		cols = reportPublicColumns(rep, cols, rows)
 		writeJSONV2(w, http.StatusOK, restV2Envelope{
 			Data: rows,
 			Meta: &restV2Meta{

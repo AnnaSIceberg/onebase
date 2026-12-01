@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/ivantit66/onebase/internal/access"
 	"github.com/ivantit66/onebase/internal/auth"
@@ -97,23 +98,39 @@ func (h *handler) runReportResultFilteredV2(w http.ResponseWriter, r *http.Reque
 			writeError(w, http.StatusBadRequest, "report composition error: "+err.Error(), "", 0)
 			return
 		}
-		writeJSONV2(w, http.StatusOK, restV2Envelope{Data: data, Meta: &restV2Meta{Total: result.Total, Page: 1, Limit: result.Total, TotalPages: totalPages(result.Total, result.Total), Columns: reportPublicColumns(composition, result.Columns, nil), Composed: true, Variant: variant, Kind: kind}})
+		writeJSONV2(w, http.StatusOK, restV2Envelope{Data: data, Meta: &restV2Meta{Total: result.Total, Page: 1, Limit: result.Total, TotalPages: totalPages(result.Total, result.Total), Columns: reportPublicColumns(rep, result.Columns, nil), Composed: true, Variant: variant, Kind: kind}})
 		return
 	}
-	columns := reportPublicColumns(composition, result.Columns, result.Rows)
+	columns := reportPublicColumns(rep, result.Columns, result.Rows)
 	writeJSONV2(w, http.StatusOK, restV2Envelope{Data: result.Rows, Meta: &restV2Meta{Total: result.Total, Page: page, Limit: limit, TotalPages: totalPages(result.Total, limit), Columns: columns, Truncated: result.Truncated}})
 }
 
-func reportPublicColumns(comp *reportpkg.Composition, columns []string, rows []map[string]any) []string {
-	if comp == nil || len(comp.GroupingKeys) == 0 {
+func reportPublicColumns(rep *reportpkg.Report, columns []string, rows []map[string]any) []string {
+	keys := make(map[string]bool)
+	addKeys := func(comp *reportpkg.Composition) {
+		if comp != nil {
+			for _, name := range comp.GroupingKeys {
+				keys[strings.ToLower(name)] = true
+			}
+		}
+	}
+	addKeys(rep.Composition)
+	for _, variant := range rep.Variants {
+		addKeys(variant.Composition)
+	}
+	if len(keys) == 0 {
 		return columns
 	}
+
+	// Variants can inherit the same query. A key reserved for one variant
+	// stays private when the caller uses another composition or requests raw rows.
+	isKey := func(name string) bool { return keys[strings.ToLower(name)] }
 	for _, row := range rows {
 		for key := range row {
-			if comp.IsGroupingKeyColumn(key) {
+			if isKey(key) {
 				delete(row, key)
 			}
 		}
 	}
-	return slices.DeleteFunc(slices.Clone(columns), comp.IsGroupingKeyColumn)
+	return slices.DeleteFunc(slices.Clone(columns), isKey)
 }

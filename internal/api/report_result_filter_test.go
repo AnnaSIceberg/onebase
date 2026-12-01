@@ -144,3 +144,22 @@ func TestReportResultFilterAPICompositionBeforeTotals(t *testing.T) {
 		t.Fatalf("unfiltered totals: %s", w.Body.String())
 	}
 }
+
+func TestReportPublicColumnsHideKeysOfEveryVariant(t *testing.T) {
+	rep := &reportpkg.Report{
+		Composition: &reportpkg.Composition{GroupingKeys: map[string]string{"Defect": "DefectID"}},
+		Variants: []reportpkg.ReportVariant{
+			{Name: "By master", Composition: &reportpkg.Composition{GroupingKeys: map[string]string{"Master": "MasterID"}}},
+			{Name: "Flat"},
+		},
+	}
+	columns := []string{"defect", "defectid", "MASTERID", "count"}
+	row := map[string]any{"defect": "Same name", "DefectID": "D1", "masterid": "M1", "count": 2}
+	got := reportPublicColumns(rep, columns, []map[string]any{row})
+	if len(got) != 2 || got[0] != "defect" || got[1] != "count" || len(row) != 2 || row["count"] != 2 || row["defect"] != "Same name" {
+		t.Fatalf("public output exposes private variant keys: %v, %v", got, row)
+	}
+	if len(columns) != 4 || columns[1] != "defectid" {
+		t.Fatalf("source column list was mutated: %v", columns)
+	}
+}
