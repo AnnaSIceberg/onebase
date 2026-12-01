@@ -37,7 +37,7 @@ func formColorContrastCSS(user *auth.User, byRole map[string]float64) template.C
 	var css strings.Builder
 	css.WriteString("@supports (color:color(from white srgb r g b)){:root{--ob-form-color-contrast:")
 	css.WriteString(strconv.FormatFloat(factor, 'g', -1, 64))
-	css.WriteString("}")
+	css.WriteString("}#main-form{--ob-form-standard-border:color(from #e2e8f0 srgb " + channels + " / alpha)}")
 	for _, rule := range []struct {
 		selector, property, source string
 	}{
