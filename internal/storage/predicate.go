@@ -70,7 +70,7 @@ func predicateSQL(d Dialect, entity *metadata.Entity, p Predicate, nextArg int, 
 		if entity == nil || p.TablePartExists.Owner == nil || entity.Name != p.TablePartExists.Owner.Name {
 			return "", nil, nextArg, fmt.Errorf("table-part predicate applied to a different entity")
 		}
-		return p.TablePartExists.predicateSQL(d, qualifyPredicateColumn(qualifier, "id"), qualifier != "", nil, nextArg)
+		return p.TablePartExists.predicateSQL(d, qualifyPredicateColumn(qualifier, "id"), qualifier, qualifier != "", nil, nextArg)
 	}
 	if p.LinkedDocument != nil {
 		col, field, ok := predicateColumn(entity, p.Field)

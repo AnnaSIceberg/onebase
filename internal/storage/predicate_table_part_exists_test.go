@@ -84,5 +84,19 @@ func TestTablePartExistsAgreesForListAndCard(t *testing.T) {
 		if err != nil || len(rows) != 2 {
 			t.Fatalf("list must exclude mixed and unresolved lines: got %d, %v", len(rows), err)
 		}
+		for _, alias := range []string{"warehouse", "ob_rls_part", "OB_RLS_PART", `"ob_rls_part"`} {
+			where, args, _, err := storage.PredicateSQLQualified(db.Dialect(), vendor, allVisible, 1, alias)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var visible int
+			query := "SELECT COUNT(*) FROM " + metadata.TableName(vendor.Name) + " AS " + alias + " WHERE " + where
+			if err := db.QueryRow(ctx, query, args...).Scan(&visible); err != nil {
+				t.Fatal(err)
+			}
+			if visible != 2 {
+				t.Errorf("alias %s: got %d visible documents, want 2", alias, visible)
+			}
+		}
 	})
 }

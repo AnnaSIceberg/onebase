@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/metadata"
@@ -16,11 +17,14 @@ type TablePartExists struct {
 	Match func(uuid.UUID) (bool, error)
 }
 
-func (p *TablePartExists) predicateSQL(d Dialect, parent string, correlated bool, args []any, nextArg int) (string, []any, int, error) {
+func (p *TablePartExists) predicateSQL(d Dialect, parent, outerAlias string, correlated bool, args []any, nextArg int) (string, []any, int, error) {
 	if p.Owner == nil || p.Part == nil || p.Scope == nil {
 		return "", nil, nextArg, fmt.Errorf("table-part existence predicate requires a scoped table part")
 	}
-	const alias = "ob_rls_part"
+	alias := "ob_rls_part"
+	if strings.EqualFold(strings.Trim(outerAlias, `"`), alias) {
+		alias = "ob_rls_part_scope"
+	}
 	row := &metadata.Entity{Fields: p.Part.Fields}
 	where, params, next, err := PredicateSQLQualified(d, row, p.Scope, nextArg, alias)
 	if err != nil {
@@ -40,7 +44,7 @@ func (p *TablePartExists) predicateSQL(d Dialect, parent string, correlated bool
 
 func (db *DB) HasMatchingTablePart(ctx context.Context, p *TablePartExists, parent uuid.UUID) (bool, error) {
 	d := db.dialect
-	sql, args, _, err := p.predicateSQL(d, d.Placeholder(1), true, []any{idArg(d, parent)}, 2)
+	sql, args, _, err := p.predicateSQL(d, d.Placeholder(1), "", true, []any{idArg(d, parent)}, 2)
 	if err != nil {
 		return false, err
 	}
