@@ -156,6 +156,12 @@ func selectUserCardDescriptor(src *auth.UserCardSource, lookup EntityLookup) (st
 			desc.Field = field
 		}
 	}
+	if src.UniqueProjectedValue {
+		if !projected || !src.AllowEmpty || desc.Field.Type != metadata.FieldTypeString || src.MatchCatalog != nil {
+			return fail("unique_projected_value requires a projected string and allow_empty, without match_catalog")
+		}
+		desc.UniqueProjectedValue = true
+	}
 	if src.MatchCatalog != nil {
 		match, err := selectUserCardCatalogMatch(src.MatchCatalog, desc, lookup)
 		if err != nil || src.FallbackToReference {
@@ -387,6 +393,7 @@ func CanonicalRowAccess(in auth.RowAccess, lookup EntityLookup) (auth.RowAccess,
 				p.Value.UserCard.Column = desc.ColumnPath()
 				p.Value.UserCard.FallbackToReference = desc.FallbackToReference
 				p.Value.UserCard.AllowEmpty = desc.AllowEmpty
+				p.Value.UserCard.UniqueProjectedValue = desc.UniqueProjectedValue
 				if match := desc.MatchCatalog; match != nil {
 					spec := &auth.UserCardCatalogMatch{Catalog: match.Target.Name}
 					for _, pair := range match.Pairs {
