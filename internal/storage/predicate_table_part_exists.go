@@ -1,0 +1,57 @@
+package storage
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/ivantit66/onebase/internal/metadata"
+)
+
+// TablePartExists restricts a parent to those with at least one matching row.
+type TablePartExists struct {
+	Owner *metadata.Entity
+	Part  *metadata.TablePart
+	Scope *Predicate
+	Match func(uuid.UUID) (bool, error)
+}
+
+func (p *TablePartExists) predicateSQL(d Dialect, parent, outerAlias string, correlated bool, args []any, nextArg int) (string, []any, int, error) {
+	if p.Owner == nil || p.Part == nil || p.Scope == nil {
+		return "", nil, nextArg, fmt.Errorf("table-part existence predicate requires a scoped table part")
+	}
+	alias := "ob_rls_part"
+	if strings.EqualFold(strings.Trim(outerAlias, `"`), alias) {
+		alias = "ob_rls_part_scope"
+	}
+	row := &metadata.Entity{Fields: p.Part.Fields}
+	where, params, next, err := PredicateSQLQualified(d, row, p.Scope, nextArg, alias)
+	if err != nil {
+		return "", nil, nextArg, err
+	}
+	if where == "" {
+		return "", nil, nextArg, fmt.Errorf("table-part existence predicate has an empty scope")
+	}
+	table := metadata.TablePartTableName(p.Owner.Name, p.Part.Name)
+	if correlated {
+		condition := "EXISTS (SELECT 1 FROM " + table + " " + alias + " WHERE " + alias + ".parent_id = " + parent + " AND (" + where + "))"
+		return condition, append(args, params...), next, nil
+	}
+	condition := parent + " IN (SELECT " + alias + ".parent_id FROM " + table + " " + alias + " WHERE " + where + ")"
+	return "COALESCE((" + condition + "), FALSE)", append(args, params...), next, nil
+}
+
+func (db *DB) HasMatchingTablePart(ctx context.Context, p *TablePartExists, parent uuid.UUID) (bool, error) {
+	d := db.dialect
+	sql, args, _, err := p.predicateSQL(d, d.Placeholder(1), "", true, []any{idArg(d, parent)}, 2)
+	if err != nil {
+		return false, err
+	}
+	rows, err := db.Query(ctx, "SELECT 1 WHERE "+sql, args...)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	return rows.Next(), rows.Err()
+}

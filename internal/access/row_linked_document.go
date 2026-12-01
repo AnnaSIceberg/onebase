@@ -24,6 +24,9 @@ func rowLinkCompiler(ctx context.Context, user *auth.User, dc DecisionContext, o
 		if p.LinkedInfoRegister != nil {
 			return compileInfoRegisterLink(ctx, user, dc, op, lint, p, source)
 		}
+		if p.TablePart != nil {
+			return compileTablePartExists(ctx, p, source, user, dc, op, lint)
+		}
 		deny := storage.Predicate{Deny: true}
 		src := p.LinkedDocument
 		if op != "read" || dc.Lookup == nil || len(p.All) != 0 || len(p.Any) != 0 || p.Not != nil ||

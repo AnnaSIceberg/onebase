@@ -19,6 +19,7 @@ func (ra RowAccess) IsZero() bool {
 type RowPolicies map[string]RowPolicy
 
 type RowPolicy struct {
+	TablePart          *RowTablePart          `yaml:"table_part_exists,omitempty" json:"table_part_exists,omitempty"`
 	LinkedDocument     *RowLinkedDocument     `yaml:"linked_document,omitempty" json:"linked_document,omitempty"`
 	LinkedInfoRegister *RowLinkedInfoRegister `yaml:"linked_inforeg,omitempty" json:"linked_inforeg,omitempty"`
 	All                []RowPolicy            `yaml:"all,omitempty" json:"all,omitempty"`
@@ -44,6 +45,12 @@ type RowLinkedDocument struct {
 type RowLinkedInfoRegister struct {
 	Name  string `yaml:"name" json:"name"`
 	Field string `yaml:"field" json:"field"`
+}
+
+// RowTablePart restricts a parent to those with a matching child row.
+type RowTablePart struct {
+	Name  string     `yaml:"name" json:"name"`
+	Where *RowPolicy `yaml:"where" json:"where"`
 }
 
 type RowValue struct {
@@ -90,6 +97,15 @@ func normalizeRowPolicyMap(in map[string]RowPolicies) map[string]RowPolicies {
 }
 
 func normalizeRowPolicy(p RowPolicy) RowPolicy {
+	if p.TablePart != nil {
+		part := *p.TablePart
+		part.Name = strings.TrimSpace(part.Name)
+		if part.Where != nil {
+			where := normalizeRowPolicy(*part.Where)
+			part.Where = &where
+		}
+		p.TablePart = &part
+	}
 	p.Field = strings.TrimSpace(p.Field)
 	p.SameReference = strings.TrimSpace(p.SameReference)
 	p.TextReference = strings.TrimSpace(p.TextReference)

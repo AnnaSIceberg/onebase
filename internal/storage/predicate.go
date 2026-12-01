@@ -30,6 +30,7 @@ type Predicate struct {
 	LinkedDocument     *LinkedDocument     `json:"-" yaml:"-"`
 	LinkedInfoRegister *LinkedInfoRegister `json:"-" yaml:"-"`
 	ReferenceEquality  *ReferenceEquality  `json:"-" yaml:"-"`
+	TablePartExists    *TablePartExists    `json:"-" yaml:"-"`
 }
 
 // PredicateSQL compiles p to a SQL WHERE fragment and arguments. nextArg is
@@ -75,6 +76,12 @@ func predicateSQL(d Dialect, entity *metadata.Entity, p Predicate, nextArg int, 
 			}
 		}
 		return p.ReferenceEquality.sql(qualifier), nil, nextArg, nil
+	}
+	if p.TablePartExists != nil {
+		if entity == nil || p.TablePartExists.Owner == nil || entity.Name != p.TablePartExists.Owner.Name {
+			return "", nil, nextArg, fmt.Errorf("table-part predicate applied to a different entity")
+		}
+		return p.TablePartExists.predicateSQL(d, qualifyPredicateColumn(qualifier, "id"), qualifier, qualifier != "", nil, nextArg)
 	}
 	if p.LinkedDocument != nil {
 		col, field, ok := predicateColumn(entity, p.Field)
@@ -600,6 +607,21 @@ func matchPredicateTruth(row map[string]any, p Predicate, resolver PredicateRefR
 	}
 	if p.ReferenceEquality != nil {
 		return predicateTruthFromBool(p.ReferenceEquality.match(row, resolver))
+	}
+	if p.TablePartExists != nil {
+		value, _ := rowValue(row, "id")
+		id, ok := parseAnyUUID(value)
+		if !ok || id == uuid.Nil {
+			return predicateFalse
+		}
+		if p.TablePartExists.Match == nil {
+			return predicateUnknown
+		}
+		matches, err := p.TablePartExists.Match(id)
+		if err != nil {
+			return predicateUnknown
+		}
+		return predicateTruthFromBool(matches)
 	}
 	if p.LinkedDocument != nil {
 		value, _ := rowValue(row, p.Field)

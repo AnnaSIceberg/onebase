@@ -12,7 +12,7 @@ import (
 func compileReferenceEquality(p auth.RowPolicy, source *metadata.Entity, lookup EntityLookup) (storage.Predicate, error) {
 	deny := storage.Predicate{Deny: true}
 	if lookup == nil || source == nil || len(p.All) != 0 || len(p.Any) != 0 || p.Not != nil ||
-		p.TextReference != "" || p.LinkedDocument != nil || p.LinkedInfoRegister != nil ||
+		p.TextReference != "" || p.LinkedDocument != nil || p.TablePart != nil || p.LinkedInfoRegister != nil ||
 		p.Op != "" || p.SameAs != "" || p.Value.User != "" || p.Value.UserAttr != "" ||
 		p.Value.UserCard != nil || p.Value.LiteralSet || p.Value.Literal != nil || p.Value.List != nil {
 		return deny, fmt.Errorf("same_reference requires precisely two typed reference paths")
