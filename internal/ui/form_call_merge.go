@@ -21,8 +21,22 @@ import (
 
 const callFormProofField = "_ob_call_business"
 
-func isCallServiceField(name string) bool {
-	switch strings.ToLower(name) {
+func hasBidReceipt(entity *metadata.Entity) bool {
+	return entity != nil && strings.EqualFold(entity.Name, "А_Заявка")
+}
+
+func isIntegrationFormField(entity *metadata.Entity, name string) bool {
+	name = strings.ToLower(name)
+	if hasBidReceipt(entity) {
+		switch name {
+		case "номерв1с", "ссылкав1с", "ошибкавыгрузкив1с", "итогприёмав1с",
+			"идзаданияприёмав1с", "идпопыткиприёмав1с":
+			return true
+		default:
+			return false
+		}
+	}
+	switch name {
 	case "состояние", "времязавершения", "длительность", "тарифныесекунды", "исход",
 		"номерв1с", "ссылкав1с", "ошибкавыгрузкив1с", "идзаписи",
 		"переведённа", "стадиязавершения", "причиназавершения", "результатamd",
@@ -33,11 +47,11 @@ func isCallServiceField(name string) bool {
 	}
 }
 
-// Only the operator call card has concurrent integrations which own these fields.
-// Table parts and posting state are protected by the same baseline as the header.
-func operatorCall(ctx context.Context, entity *metadata.Entity) bool {
-	if entity == nil || entity.Kind != metadata.KindDocument || !strings.EqualFold(entity.Name, "А_Звонок") ||
-		entity.Posting {
+// These operator forms have asynchronous writers for a fixed set of fields.
+// Table parts and posting state use the same baseline as the header.
+func operatorFormWithIntegrationFields(ctx context.Context, entity *metadata.Entity) bool {
+	if entity == nil || entity.Kind != metadata.KindDocument || entity.Posting ||
+		(!strings.EqualFold(entity.Name, "А_Звонок") && !hasBidReceipt(entity)) {
 		return false
 	}
 	user := auth.UserFromContext(ctx)
@@ -59,7 +73,7 @@ func callBusinessDigest(entity *metadata.Entity, row map[string]any, tables map[
 	values := map[string]any{"posted": asBool(row["posted"]), "deletion_mark": asBool(row["deletion_mark"])}
 	index := newCIIndex(row, equalFoldKey)
 	for _, field := range entity.Fields {
-		if !isCallServiceField(field.Name) {
+		if !isIntegrationFormField(entity, field.Name) {
 			_, value, _ := ciGet(row, index, field.Name)
 			values[field.Name] = value
 		}
@@ -113,7 +127,7 @@ type callFormMerge struct {
 }
 
 func (s *Server) prepareCallFormMerge(r *http.Request, entity *metadata.Entity, id uuid.UUID, version *int64) *callFormMerge {
-	if !operatorCall(r.Context(), entity) {
+	if !operatorFormWithIntegrationFields(r.Context(), entity) {
 		return nil
 	}
 	merge := &callFormMerge{server: s, request: r, entity: entity, id: id}
@@ -125,23 +139,31 @@ func (s *Server) prepareCallFormMerge(r *http.Request, entity *metadata.Entity, 
 	return merge
 }
 
-func mergeCallServiceFields(entity *metadata.Entity, current, fields map[string]any, keep func(string) bool) {
+func mergeCallServiceFields(entity *metadata.Entity, current, fields map[string]any, keep func(string) bool, rejectChangedAssignment bool) error {
 	storedKeys := newCIIndex(current, equalFoldKey)
 	fieldKeys := newCIIndex(fields, equalFoldKey)
 	for _, field := range entity.Fields {
-		if !isCallServiceField(field.Name) || keep != nil && keep(field.Name) {
+		if !isIntegrationFormField(entity, field.Name) {
 			continue
 		}
 		_, value, exists := ciGet(current, storedKeys, field.Name)
 		if !exists {
 			continue
 		}
-		key, _, exists := ciGet(fields, fieldKeys, field.Name)
+		key, submitted, exists := ciGet(fields, fieldKeys, field.Name)
 		if !exists {
 			key = field.Name
 		}
+		if keep != nil && keep(field.Name) {
+			if rejectChangedAssignment &&
+				!reflect.DeepEqual(normalizeRestoredValue(field, submitted), normalizeRestoredValue(field, value)) {
+				return storage.ErrVersionConflict
+			}
+			continue
+		}
 		fields[key] = normalizeRestoredValue(field, value)
 	}
+	return nil
 }
 
 // Reuse the transactional partial-update path. It reads under the recorder
@@ -156,13 +178,17 @@ func (m *callFormMerge) bind(req *entityservice.SaveRequest, keep func(string) b
 		req.MergeExistingFields = true
 		req.PreparePartialUpdate = func(ctx context.Context, current, fields map[string]any) error {
 			// Table parts can be updated without advancing the document revision.
-			if len(m.entity.TableParts) != 0 || persistedEntityVersion(current) != expected {
+			versionChanged := persistedEntityVersion(current) != expected
+			if len(m.entity.TableParts) != 0 || versionChanged {
 				digest, ok := m.server.storedCallDigest(ctx, m.entity, m.id, current)
 				if !ok || !m.accepts(expected, digest) {
 					return storage.ErrVersionConflict
 				}
 			}
-			mergeCallServiceFields(m.entity, current, fields, keep)
+			// A stale command cannot start another 1C attempt over a newer receipt.
+			if err := mergeCallServiceFields(m.entity, current, fields, keep, hasBidReceipt(m.entity) && versionChanged); err != nil {
+				return err
+			}
 			if err := m.server.checkDSLRowAccess(ctx, m.entity, "write", m.id, fields); err != nil {
 				return errSubmitRowAccessDenied
 			}
@@ -208,7 +234,13 @@ func (m *callFormMerge) acceptsCommitted(ctx context.Context, row map[string]any
 		return false
 	}
 	digest, ok := m.server.storedCallDigest(ctx, m.entity, m.id, row)
-	return ok && digest == m.savedDigest
+	if !ok || digest != m.savedDigest {
+		return false
+	}
+	if hasBidReceipt(m.entity) {
+		m.savedVersion = persistedEntityVersion(row)
+	}
+	return true
 }
 
 func (m *callFormMerge) nextProof(version int64) string {
@@ -218,7 +250,7 @@ func (m *callFormMerge) nextProof(version int64) string {
 	return m.server.callFormProof(m.request, m.id, version, m.savedDigest)
 }
 
-// A loaded DSL object in this same call form can also age while waiting for
+// A loaded DSL object in the same form can also age while waiting for
 // 1C. Its server-side snapshot supplies the baseline without a browser proof.
 func (w *docWriter) rebaseLoadedCall(ctx context.Context) (*int64, error) {
 	expected := w.expectedVersion
@@ -237,11 +269,20 @@ func (w *docWriter) rebaseLoadedCall(ctx context.Context) (*int64, error) {
 	if !ok || w.callBaselineDigest != digest {
 		return nil, storage.ErrVersionConflict
 	}
-	mergeCallServiceFields(w.entity, current, w.obj.Fields, func(name string) bool {
+	err = mergeCallServiceFields(w.entity, current, w.obj.Fields, func(name string) bool {
+		if !w.assigned[strings.ToLower(name)] {
+			return false
+		}
+		if hasBidReceipt(w.entity) {
+			return true
+		}
 		before, _ := maskCIKeyValue(w.callBaseline, name)
 		after, _ := maskCIKeyValue(current, name)
-		return w.assigned[strings.ToLower(name)] && reflect.DeepEqual(before, after)
-	})
+		return reflect.DeepEqual(before, after)
+	}, hasBidReceipt(w.entity))
+	if err != nil {
+		return nil, err
+	}
 	return &version, nil
 }
 

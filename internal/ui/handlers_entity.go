@@ -1449,7 +1449,14 @@ func (s *Server) refOptionsJSON(w http.ResponseWriter, r *http.Request) {
 	base, fltOK := refOptionsFilters(ent, r.URL.Query().Get("flt"), storage.ListParams{})
 	items := make([]map[string]any, 0)
 	total := 0
-	if fltOK && (choice == nil || !choice.Empty) {
+	// A collapsed field refresh only checks membership of the selected value.
+	// Its picker still requests pages independently when the user opens it.
+	selectedOnly := choice != nil && r.URL.Query().Get("selected_only") == "1"
+	housePreview := choice != nil && strings.EqualFold(ent.Name, "А_АдресныйКлассификатор") &&
+		strings.EqualFold(r.URL.Query().Get("form_entity"), "А_Заявка") &&
+		strings.EqualFold(r.URL.Query().Get("element"), "ПолеДомКлассификатор") && strings.TrimSpace(r.URL.Query().Get("q")) == ""
+	hasMore := false
+	if !selectedOnly && fltOK && (choice == nil || !choice.Empty) {
 		extra := base
 		if choice != nil {
 			extra.ChoicePredicates = choice.Predicates
@@ -1470,7 +1477,17 @@ func (s *Server) refOptionsJSON(w http.ResponseWriter, r *http.Request) {
 		if choice == nil {
 			extra.AccountPriority = s.listFilterPriorityFromRequest(r, ent)
 		}
-		items, total, err = s.referenceOptionsPageWithParams(optCtx, ent, mode, r.URL.Query().Get("q"), limit, offset, extra)
+		if housePreview {
+			extra.Limit, extra.Offset = limit+1, offset
+			items, err = s.referenceOptionsWithParams(optCtx, ent, mode, extra)
+			hasMore = len(items) > limit
+			if hasMore {
+				items = items[:limit]
+			}
+			total = len(items)
+		} else {
+			items, total, err = s.referenceOptionsPageWithParams(optCtx, ent, mode, r.URL.Query().Get("q"), limit, offset, extra)
+		}
 		if errors.Is(err, errChoiceSearch) {
 			s.choiceSearchUnavailable(w, r)
 			return
@@ -1515,6 +1532,10 @@ func (s *Server) refOptionsJSON(w http.ResponseWriter, r *http.Request) {
 		"offset": offset,
 	}
 	response["preview"] = previewField
+	if housePreview && !selectedOnly {
+		delete(response, "total")
+		response["has_more"] = hasMore
+	}
 	// Выдачу уже подобрала функция поиска: клиент не дофильтровывает её
 	// подстрокой («15к1» не входит в «д.15, корп.1»).
 	if choiceSearchActive(ent, r.URL.Query().Get("q")) {
@@ -1878,7 +1899,7 @@ func (s *Server) formEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var callBaseline map[string]any
-	if operatorCall(r.Context(), entity) {
+	if operatorFormWithIntegrationFields(r.Context(), entity) {
 		callBaseline = cloneRecord(row)
 	}
 	// Маскирование ПДн (план 88): значения строятся из row ниже, поэтому
