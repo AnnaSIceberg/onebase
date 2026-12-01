@@ -163,6 +163,11 @@ func (db *DB) ReadUserCardSource(ctx context.Context, desc UserCardDescriptor, u
 				valueColumn = "COALESCE(" + valueColumn + ", " + previous + ".id)"
 			}
 			scope += " AND " + valueColumn + " IS NOT NULL"
+			if desc.AllowEmpty && desc.Field.Type == metadata.FieldTypeString {
+				// An optional string at the end of a reference path may be stored
+				// as NULL or as an empty string. Neither supplies a value.
+				scope += " AND " + valueColumn + " <> ''"
+			}
 		}
 		// Limit RAW rows before deduplication. A NULL row ID after the left
 		// join denotes an empty table part, not a selected empty value.
