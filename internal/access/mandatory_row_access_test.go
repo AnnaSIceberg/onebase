@@ -198,7 +198,7 @@ func TestMandatoryTextReferenceResolvesUserCardDestination(t *testing.T) {
 	read.TextReference = "Документ." + job.Name
 	scope.Rules.Catalogs[memo.Name]["read"] = read
 	decision, err = DecideWithContext(t.Context(), user, "catalog", memo.Name, "read", memo, dc)
-	if err != nil || decision.Predicate == nil || !decision.Predicate.TextDocumentKey || decision.Predicate.RefEntity != job {
+	if err != nil || decision.Predicate == nil || decision.Predicate.TextReferenceKind != metadata.KindDocument || decision.Predicate.RefEntity != job {
 		t.Fatalf("unexpected typed document decision: %+v, %v", decision, err)
 	}
 	for _, invalid := range []auth.RowPolicy{

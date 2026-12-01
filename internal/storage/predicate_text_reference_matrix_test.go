@@ -12,18 +12,26 @@ import (
 )
 
 func TestInfoRegTextReferencePredicateSQLAndRowMatch(t *testing.T) {
-	testInfoRegTextReferencePredicateSQLAndRowMatch(t, false)
+	testInfoRegTextReferencePredicateSQLAndRowMatch(t, "")
 }
 
 func TestInfoRegTypedDocumentKeyPredicateSQLAndRowMatch(t *testing.T) {
-	testInfoRegTextReferencePredicateSQLAndRowMatch(t, true)
+	testInfoRegTextReferencePredicateSQLAndRowMatch(t, metadata.KindDocument)
 }
 
-func testInfoRegTextReferencePredicateSQLAndRowMatch(t *testing.T, typed bool) {
+func TestInfoRegTypedCatalogKeyPredicateSQLAndRowMatch(t *testing.T) {
+	testInfoRegTextReferencePredicateSQLAndRowMatch(t, metadata.KindCatalog)
+}
+
+func testInfoRegTextReferencePredicateSQLAndRowMatch(t *testing.T, textKind metadata.Kind) {
 	t.Helper()
 	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
 		ctx := t.Context()
-		job := &metadata.Entity{Name: "PolicyJob", Kind: metadata.KindDocument, Fields: []metadata.Field{
+		kind := metadata.KindDocument
+		if textKind == metadata.KindCatalog {
+			kind = metadata.KindCatalog
+		}
+		job := &metadata.Entity{Name: "PolicyJob", Kind: kind, Fields: []metadata.Field{
 			{Name: "Direction", Type: metadata.FieldTypeString},
 		}}
 		log := &metadata.InfoRegister{Name: "JobStatusTextKey", Dimensions: []metadata.Field{
@@ -57,14 +65,20 @@ func testInfoRegTextReferencePredicateSQLAndRowMatch(t *testing.T, typed bool) {
 			{"dashless", strings.ReplaceAll(own.String(), "-", ""), false},
 			{"tab", "\t" + own.String(), false},
 		}
-		if typed {
-			prefix := "Документ." + job.Name + ":"
+		if textKind != "" {
+			prefix, wrongKind := "Документ.", "Справочник."
+			if textKind == metadata.KindCatalog {
+				prefix, wrongKind = wrongKind, prefix
+			}
+			prefix += job.Name + ":"
 			cases = []referenceCase{
 				{"canonical", prefix + own.String(), true},
 				{"upper-uuid-and-spaces", " " + prefix + strings.ToUpper(own.String()) + " ", true},
 				{"foreign", prefix + foreign.String(), false},
 				{"dangling", prefix + uuid.New().String(), false},
-				{"wrong-type-same-id", "Документ.Other:" + own.String(), false},
+				{"wrong-name-same-id", prefix + "Other:" + own.String(), false},
+				{"wrong-kind-same-id", wrongKind + job.Name + ":" + own.String(), false},
+				{"lowercase-prefix", strings.ToLower(prefix) + own.String(), textKind == metadata.KindCatalog},
 				{"missing-prefix", own.String(), false},
 				{"missing", nil, false},
 				{"malformed", prefix + own.String() + ":1", false},
@@ -72,7 +86,7 @@ func testInfoRegTextReferencePredicateSQLAndRowMatch(t *testing.T, typed bool) {
 			}
 		}
 		policy := &storage.Predicate{
-			Field: "JobKey", RefEntity: job, TextReference: true, TextDocumentKey: typed,
+			Field: "JobKey", RefEntity: job, TextReference: true, TextReferenceKind: textKind,
 			RefPredicate: &storage.Predicate{Field: "Direction", Op: "eq", Value: "mine"},
 		}
 		resolver := func(_ *metadata.Entity, id uuid.UUID) (map[string]any, bool) {

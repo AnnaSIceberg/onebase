@@ -324,18 +324,18 @@ func referencePolicyTarget(meta *metadata.Entity, refFieldName, textReference st
 	if refEntity == nil {
 		return storage.Predicate{}, fmt.Errorf("row policy reference field %q targets unknown entity %q", refFieldName, refField.RefEntity)
 	}
-	_, typedDocumentKey := strings.CutPrefix(textReference, "Документ.")
-	if typedDocumentKey && refEntity.Kind != metadata.KindDocument {
-		return storage.Predicate{}, fmt.Errorf("typed text_reference target %q must be a document", refEntity.Name)
+	_, textKind := splitTextReference(textReference)
+	if textKind != "" && refEntity.Kind != textKind {
+		return storage.Predicate{}, fmt.Errorf("typed text_reference target %q must be a %s", refEntity.Name, textKind)
 	}
 	if textReference != "" && refEntity.Kind != metadata.KindCatalog && refEntity.Kind != metadata.KindDocument {
 		return storage.Predicate{}, fmt.Errorf("text_reference target %q must be a catalog or document", refEntity.Name)
 	}
 	return storage.Predicate{
-		Field:           refField.Name,
-		RefEntity:       refEntity,
-		TextReference:   textReference != "",
-		TextDocumentKey: typedDocumentKey,
+		Field:             refField.Name,
+		RefEntity:         refEntity,
+		TextReference:     textReference != "",
+		TextReferenceKind: textKind,
 	}, nil
 }
 
@@ -347,8 +347,18 @@ func policyReferenceField(entity *metadata.Entity, name, textReference string) (
 	if !ok || field.Type != metadata.FieldTypeString || field.RefEntity != "" {
 		return metadata.Field{}, false
 	}
-	field.RefEntity, _ = strings.CutPrefix(textReference, "Документ.")
+	field.RefEntity, _ = splitTextReference(textReference)
 	return field, true
+}
+
+func splitTextReference(value string) (string, metadata.Kind) {
+	if name, ok := strings.CutPrefix(value, "Документ."); ok {
+		return name, metadata.KindDocument
+	}
+	if name, ok := strings.CutPrefix(value, "Справочник."); ok {
+		return name, metadata.KindCatalog
+	}
+	return value, ""
 }
 
 func referenceField(entity *metadata.Entity, field string) (metadata.Field, bool) {

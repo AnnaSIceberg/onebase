@@ -28,11 +28,21 @@ type Predicate struct {
 	RefEntity          *metadata.Entity
 	RefPredicate       *Predicate
 	TextReference      bool
-	TextDocumentKey    bool
+	TextReferenceKind  metadata.Kind
 	RefAncestors       bool
 	TablePartExists    *TablePartExists    `json:"-" yaml:"-"`
 	LinkedDocument     *LinkedDocument     `json:"-" yaml:"-"`
 	LinkedInfoRegister *LinkedInfoRegister `json:"-" yaml:"-"`
+}
+
+func (p Predicate) textReferencePrefix() string {
+	switch p.TextReferenceKind {
+	case metadata.KindDocument:
+		return "Документ." + p.RefEntity.Name + ":"
+	case metadata.KindCatalog:
+		return "Справочник." + p.RefEntity.Name + ":"
+	}
+	return ""
 }
 
 // PredicateSQL compiles p to a SQL WHERE fragment and arguments. nextArg is
@@ -179,8 +189,9 @@ func referencePredicateSQL(d Dialect, entity *metadata.Entity, p Predicate, next
 	if strings.EqualFold(qualifier, alias) {
 		alias = "rls_ref_nested"
 	}
+	prefix := p.textReferencePrefix()
 	innerArg := nextArg
-	if p.TextDocumentKey {
+	if prefix != "" {
 		innerArg++
 	}
 	inner, args, next, err := predicateSQL(d, p.RefEntity, *p.RefPredicate, innerArg, alias)
@@ -194,10 +205,14 @@ func referencePredicateSQL(d Dialect, entity *metadata.Entity, p Predicate, next
 		// Compare canonical text so malformed historical keys never reach a UUID cast.
 		key := "TRIM(" + col + ")"
 		prefixCondition := ""
-		if p.TextDocumentKey {
-			prefix := "Документ." + p.RefEntity.Name + ":"
+		if prefix != "" {
 			prefixLen := utf8.RuneCountInString(prefix)
-			prefixCondition = fmt.Sprintf("SUBSTR(%s, 1, %d) = %s AND ", key, prefixLen, d.Placeholder(nextArg))
+			prefixExpr := fmt.Sprintf("SUBSTR(%s, 1, %d)", key, prefixLen)
+			if p.TextReferenceKind == metadata.KindCatalog {
+				prefixExpr = d.LowerLike(prefixExpr)
+				prefix = strings.ToLower(prefix)
+			}
+			prefixCondition = prefixExpr + " = " + d.Placeholder(nextArg) + " AND "
 			key = fmt.Sprintf("SUBSTR(%s, %d)", key, prefixLen+1)
 			args = append([]any{prefix}, args...)
 		}
@@ -705,8 +720,11 @@ func matchPredicateTruth(row map[string]any, p Predicate, resolver PredicateRefR
 				return predicateFalse
 			}
 			key = strings.Trim(key, " ")
-			if p.TextDocumentKey {
-				key, ok = strings.CutPrefix(key, "Документ."+p.RefEntity.Name+":")
+			if prefix := p.textReferencePrefix(); prefix != "" {
+				if p.TextReferenceKind == metadata.KindCatalog {
+					key, prefix = strings.ToLower(key), strings.ToLower(prefix)
+				}
+				key, ok = strings.CutPrefix(key, prefix)
 				if !ok {
 					return predicateFalse
 				}
