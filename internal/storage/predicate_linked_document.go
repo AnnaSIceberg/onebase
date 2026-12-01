@@ -17,9 +17,11 @@ type LinkedDocumentPath struct {
 type LinkedDocument struct {
 	Document   *metadata.Entity
 	RequireAll bool
+	TextKey    bool
 	Links      []LinkedDocumentPath
 	Scope      *Predicate
 	Match      func(uuid.UUID) (bool, error)
+	MatchText  func(string) (bool, error)
 }
 
 // List/query policies and individual object checks use the same visible links.
@@ -45,6 +47,9 @@ func (l *LinkedDocument) predicateSQL(d Dialect, reference string, args []any, n
 			return "", nil, nextArg, err
 		}
 		conditions := owner + ".deletion_mark = FALSE AND " + projection + " IS NOT NULL"
+		if l.TextKey {
+			conditions += " AND " + projection + " <> ''"
+		}
 		if l.RequireAll {
 			visible := "1"
 			if scope != "" {
@@ -67,8 +72,16 @@ func (l *LinkedDocument) predicateSQL(d Dialect, reference string, args []any, n
 }
 
 func (db *DB) HasLinkedDocument(ctx context.Context, linked *LinkedDocument, id uuid.UUID) (bool, error) {
+	return db.hasLinkedDocument(ctx, linked, idArg(db.dialect, id))
+}
+
+func (db *DB) HasLinkedDocumentText(ctx context.Context, linked *LinkedDocument, key string) (bool, error) {
+	return db.hasLinkedDocument(ctx, linked, key)
+}
+
+func (db *DB) hasLinkedDocument(ctx context.Context, linked *LinkedDocument, key any) (bool, error) {
 	d := db.dialect
-	condition, args, _, err := linked.predicateSQL(d, d.Placeholder(1), []any{idArg(d, id)}, 2)
+	condition, args, _, err := linked.predicateSQL(d, d.Placeholder(1), []any{key}, 2)
 	if err != nil {
 		return false, err
 	}

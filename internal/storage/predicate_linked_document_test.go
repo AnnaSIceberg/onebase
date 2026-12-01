@@ -92,3 +92,44 @@ func TestLinkedDocumentReadPredicate(t *testing.T) {
 		}
 	})
 }
+
+func TestLinkedDocumentTextKey(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		ctx := context.Background()
+		key := metadata.Field{Name: "Trace", Type: metadata.FieldTypeString}
+		call := &metadata.Entity{Name: "TraceCall", Kind: metadata.KindDocument,
+			Fields: []metadata.Field{key, {Name: "Scope", Type: metadata.FieldTypeString}},
+		}
+		queue := &metadata.Entity{Name: "TraceEvent", Kind: metadata.KindCatalog, Fields: []metadata.Field{key}}
+		if err := db.Migrate(ctx, []*metadata.Entity{call, queue}); err != nil {
+			t.Fatal(err)
+		}
+		for _, seed := range []struct{ trace, scope string }{
+			{"own", "allowed"}, {"own", "allowed"}, {"mixed", "allowed"}, {"mixed", "denied"},
+			{"blocked", "denied"}, {"", "allowed"},
+		} {
+			if err := db.Upsert(ctx, call.Name, uuid.New(), map[string]any{"Trace": seed.trace, "Scope": seed.scope}, call); err != nil {
+				t.Fatal(err)
+			}
+		}
+		linked := &storage.LinkedDocument{
+			Document: call, RequireAll: true, TextKey: true, Links: []storage.LinkedDocumentPath{{Field: key}},
+			Scope: &storage.Predicate{Field: "Scope", Op: "eq", Value: "allowed"},
+		}
+		linked.MatchText = func(key string) (bool, error) { return db.HasLinkedDocumentText(ctx, linked, key) }
+		pred := &storage.Predicate{Field: key.Name, LinkedDocument: linked}
+		for _, trace := range []string{"own", "OWN", "mixed", "blocked", "", "unbound"} {
+			fields := map[string]any{"Trace": trace}
+			if err := db.Upsert(ctx, queue.Name, uuid.New(), fields, queue); err != nil {
+				t.Fatal(err)
+			}
+			if got := storage.MatchPredicate(fields, pred); got != (trace == "own") {
+				t.Errorf("text link %q: got %v", trace, got)
+			}
+		}
+		rows, err := db.List(ctx, queue.Name, queue, storage.ListParams{RowFilter: pred, RowFilterEvaluated: true})
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("expected one scoped trace: got %d, %v", len(rows), err)
+		}
+	})
+}
