@@ -21,6 +21,9 @@ type linkedDocumentScopeKey struct{}
 
 func rowLinkCompiler(ctx context.Context, user *auth.User, dc DecisionContext, root *metadata.Entity, op string, lint bool) compileRowLink {
 	return func(p auth.RowPolicy, source *metadata.Entity) (storage.Predicate, error) {
+		if p.UniqueCatalogKey != nil {
+			return compileUniqueCatalogKey(ctx, p, source, dc, lint)
+		}
 		if p.LinkedInfoRegister != nil {
 			return compileInfoRegisterLink(ctx, user, dc, op, lint, p, source)
 		}
