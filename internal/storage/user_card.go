@@ -21,6 +21,7 @@ type UserCardDescriptor struct {
 	Through             *UserCardReference
 	FallbackToReference bool
 	LatestInfoRegister  *metadata.InfoRegister
+	AllowEmpty          bool
 }
 
 // UserCardReference selects a field of the catalog referenced by a table-part column.
@@ -148,8 +149,12 @@ func (db *DB) ReadUserCardSource(ctx context.Context, desc UserCardDescriptor, u
 		if err := rows.Scan(&count, &rowID, &raw); err != nil {
 			return UserCardValue{}, err
 		}
-		if count != 1 || rowID == nil {
+		if count != 1 {
 			invalid = true
+			continue
+		}
+		if rowID == nil {
+			invalid = invalid || desc.TablePart == nil || !desc.AllowEmpty
 			continue
 		}
 		rawCount++
@@ -177,7 +182,7 @@ func (db *DB) ReadUserCardSource(ctx context.Context, desc UserCardDescriptor, u
 	if err := rows.Err(); err != nil {
 		return UserCardValue{}, err
 	}
-	if invalid || rawCount == 0 || (desc.TablePart != nil && rawCount > 1000) {
+	if invalid || rawCount > 1000 {
 		return UserCardValue{}, nil
 	}
 	result.Available = true

@@ -17,6 +17,7 @@ type UserCardSource struct {
 	Column              string                      `yaml:"column,omitempty" json:"column,omitempty"`
 	FallbackToReference bool                        `yaml:"fallback_to_reference,omitempty" json:"fallback_to_reference,omitempty"`
 	LatestInfoRegister  *UserCardLatestInfoRegister `yaml:"latest_inforeg,omitempty" json:"latest_inforeg,omitempty"`
+	AllowEmpty          bool                        `yaml:"allow_empty,omitempty" json:"allow_empty,omitempty"`
 	Shorthand           bool                        `yaml:"-" json:"-"`
 }
 
@@ -61,7 +62,7 @@ func (s *UserCardSource) UnmarshalYAML(n *yaml.Node) error {
 		}
 		seen[k] = true
 		switch k {
-		case "catalog", "account_field", "field", "table_part", "column", "fallback_to_reference", "latest_inforeg":
+		case "catalog", "account_field", "field", "table_part", "column", "fallback_to_reference", "latest_inforeg", "allow_empty":
 		default:
 			return fmt.Errorf("unknown user_card key %q", k)
 		}
@@ -69,7 +70,7 @@ func (s *UserCardSource) UnmarshalYAML(n *yaml.Node) error {
 	if seen["field"] && (seen["table_part"] || seen["column"]) {
 		return fmt.Errorf("user_card field and table_part/column are mutually exclusive")
 	}
-	if seen["latest_inforeg"] && (seen["field"] || seen["table_part"] || seen["column"] || seen["fallback_to_reference"]) {
+	if seen["latest_inforeg"] && (seen["field"] || seen["table_part"] || seen["column"] || seen["fallback_to_reference"] || seen["allow_empty"]) {
 		return fmt.Errorf("user_card latest_inforeg requires its own selector")
 	}
 	type plain UserCardSource

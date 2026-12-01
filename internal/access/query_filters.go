@@ -136,6 +136,7 @@ type queryUserCardKey struct {
 	latest               *metadata.InfoRegister
 	columnPath           string
 	fallbackToReference  bool
+	allowEmpty           bool
 }
 
 type queryUserCardResolver struct {
@@ -146,7 +147,7 @@ type queryUserCardResolver struct {
 func (r *queryUserCardResolver) ReadUserCardSource(ctx context.Context, desc storage.UserCardDescriptor, user string) (storage.UserCardValue, error) {
 	key := queryUserCardKey{
 		user: user, card: desc.Catalog, account: desc.AccountField.Name, field: desc.Field.Name, part: desc.TablePart,
-		columnPath: desc.ColumnPath(), fallbackToReference: desc.FallbackToReference, latest: desc.LatestInfoRegister,
+		columnPath: desc.ColumnPath(), fallbackToReference: desc.FallbackToReference, latest: desc.LatestInfoRegister, allowEmpty: desc.AllowEmpty,
 	}
 	if got, ok := r.values[key]; ok {
 		return got, nil

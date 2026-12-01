@@ -46,6 +46,9 @@ func userCardDescriptor(src *auth.UserCardSource, target *metadata.Entity, field
 	if err != nil {
 		return storage.UserCardDescriptor{}, err
 	}
+	if desc.AllowEmpty && op != "in" {
+		return storage.UserCardDescriptor{}, fmt.Errorf("user_card: allow_empty requires in")
+	}
 	if desc.TablePart != nil {
 		if op != "in" && op != "not_in" {
 			return storage.UserCardDescriptor{}, fmt.Errorf("user_card: table-part sources require in or not_in")
@@ -132,7 +135,10 @@ func selectUserCardDescriptor(src *auth.UserCardSource, lookup EntityLookup) (st
 	if err != nil {
 		return fail(err.Error())
 	}
-	desc := storage.UserCardDescriptor{Catalog: catalog, AccountField: account, Field: value, TablePart: tablePart}
+	if src.AllowEmpty && tablePart == nil {
+		return fail("allow_empty requires a table-part source")
+	}
+	desc := storage.UserCardDescriptor{Catalog: catalog, AccountField: account, Field: value, TablePart: tablePart, AllowEmpty: src.AllowEmpty}
 	var projectedCatalog *metadata.Entity
 	if projected {
 		next := &desc.Through
@@ -171,7 +177,7 @@ func latestUserCardDescriptor(src *auth.UserCardSource, card *metadata.Entity, a
 	fail := func(reason string) (storage.UserCardDescriptor, error) {
 		return storage.UserCardDescriptor{}, fmt.Errorf("user_card latest_inforeg: %s", reason)
 	}
-	if src.Shorthand || src.Field != "" || src.Column != "" || src.TablePart != "" || src.FallbackToReference {
+	if src.Shorthand || src.Field != "" || src.Column != "" || src.TablePart != "" || src.FallbackToReference || src.AllowEmpty {
 		return fail("requires its own selector")
 	}
 	registers, ok := lookup.(linkedInfoRegisterLookup)
@@ -307,7 +313,11 @@ func prepareCardPolicy(ctx context.Context, p auth.RowPolicy, u *auth.User, meta
 			if validate {
 				result.Values = []any{result.Value}
 			}
-			p.Value = auth.RowValue{List: result.Values}
+			if result.Available && desc.AllowEmpty && len(result.Values) == 0 {
+				p.Value = auth.RowValue{Literal: []any{}, LiteralSet: true}
+			} else {
+				p.Value = auth.RowValue{List: result.Values}
+			}
 		} else {
 			p.Value = auth.RowValue{Literal: result.Value, LiteralSet: true}
 		}
@@ -350,6 +360,7 @@ func CanonicalRowAccess(in auth.RowAccess, lookup EntityLookup) (auth.RowAccess,
 				p.Value.UserCard.TablePart = desc.TablePart.Name
 				p.Value.UserCard.Column = desc.ColumnPath()
 				p.Value.UserCard.FallbackToReference = desc.FallbackToReference
+				p.Value.UserCard.AllowEmpty = desc.AllowEmpty
 			}
 		}
 		p.All = append([]auth.RowPolicy(nil), p.All...)

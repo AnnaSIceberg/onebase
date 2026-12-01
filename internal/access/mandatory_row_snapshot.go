@@ -39,6 +39,9 @@ func MandatoryRowSnapshot(ctx context.Context, u *auth.User, lookup EntityLookup
 			if latest := src.LatestInfoRegister; latest != nil {
 				key += "\x00" + latest.Name + "\x00" + latest.Dimension + "\x00" + latest.Field
 			}
+			if src.AllowEmpty {
+				key += "\x00allow_empty"
+			}
 			sources[key] = *src
 		}
 		for _, child := range policy.All {
