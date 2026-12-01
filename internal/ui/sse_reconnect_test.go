@@ -107,17 +107,17 @@ func TestEventsClientReconnectLifecycle(t *testing.T) {
 const assert=require('node:assert/strict');const vm=require('node:vm');
 const snippet=%s;
 function harness(embedded=false){
- const sources=[],timers=new Map(),listeners={},events=[],forwarded=[],delays=[];let timerID=0;
+ const sources=[],timers=new Map(),listeners={},events=[],forwarded=[],delays=[];let timerID=0;let sessionChecks=0;
  const win={__obEmbedded:embedded,addEventListener:(n,f)=>listeners[n]=f};
  class Source{constructor(url){this.url=url;this.readyState=0;sources.push(this)}close(){this.closed=true;this.readyState=2}open(){this.readyState=1;this.onopen()}message(name,id,data){this.onmessage({lastEventId:id||'',data:JSON.stringify({name,data})})}generation(value){this.onmessage({data:JSON.stringify({system:'stream-generation',data:value}),lastEventId:''})}error(){this.readyState=2;this.onerror()}}
  const math=Object.create(Math);math.random=()=>0;
- const ctx={window:win,document:{readyState:'complete',body:{getAttribute:()=>null},addEventListener:(n,f)=>listeners[n]=f},EventSource:Source,obShellId:()=>embedded?'':'shell-A',emitOnebaseEvent:(name,data)=>events.push({name,data}),forwardOnebaseEvent:m=>forwarded.push(m),deliverServerMessage:msg=>{if(msg.name){events.push({name:'onebase:'+msg.name,data:msg.data});forwarded.push(msg)}},obHandleDevSystem:()=>false,location:{reload:()=>assert.fail('unexpected reload')},toast:()=>{},Math:math,setTimeout:(f,d)=>{const id=++timerID;timers.set(id,{f,d});delays.push(d);return id},clearTimeout:id=>timers.delete(id)};
+ const ctx={window:win,document:{readyState:'complete',body:{getAttribute:()=>null},addEventListener:(n,f)=>listeners[n]=f},EventSource:Source,obShellId:()=>embedded?'':'shell-A',emitOnebaseEvent:(name,data)=>events.push({name,data}),forwardOnebaseEvent:m=>forwarded.push(m),deliverServerMessage:msg=>{if(msg.name){events.push({name:'onebase:'+msg.name,data:msg.data});forwarded.push(msg)}},obHandleDevSystem:()=>false,location:{reload:()=>assert.fail('unexpected reload')},toast:()=>{},obIsApplicationPage:()=>true,obFetchMessages:()=>{sessionChecks++;return Promise.resolve(null)},Math:math,setTimeout:(f,d)=>{const id=++timerID;timers.set(id,{f,d});delays.push(d);return id},clearTimeout:id=>timers.delete(id)};
  vm.runInNewContext(snippet,ctx);
- return {win,sources,timers,listeners,events,forwarded,delays,next(){assert.equal(timers.size,1);const [id,t]=timers.entries().next().value;timers.delete(id);t.f();return sources.at(-1)}};
+ return {win,sources,timers,listeners,events,forwarded,delays,get sessionChecks(){return sessionChecks},next(){assert.equal(timers.size,1);const [id,t]=timers.entries().next().value;timers.delete(id);t.f();return sources.at(-1)}};
 }
 {
  const h=harness();const first=h.sources[0];first.open();first.generation('before');first.message('seen','99',{});
- first.error();assert.equal(first.closed,true);assert.equal(h.win.__obEvents,null);first.onerror();assert.equal(h.timers.size,1);
+ first.error();assert.equal(first.closed,true);assert.equal(h.win.__obEvents,null);first.onerror();assert.equal(h.timers.size,1);assert.equal(h.sessionChecks,1);
  const failed=h.next();let url=new URL(failed.url,'http://local');assert.equal(url.searchParams.get('last_event_id'),'99');assert.equal(url.searchParams.get('generation'),'before');assert.equal(url.searchParams.get('resume'),'1');assert.equal(url.searchParams.get('shell'),'shell-A');failed.error();
  const restored=h.next();restored.open();restored.generation('after');restored.message('ui.открытьФорму','1',{entity:'SyntheticCall'});
  assert.equal(h.events.filter(x=>x.name==='onebase:ui.открытьФорму').length,1);assert.equal(h.forwarded.filter(x=>x.name==='ui.открытьФорму').length,1);
