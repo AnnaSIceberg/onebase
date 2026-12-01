@@ -49,8 +49,9 @@ type RowLinkedInfoRegister struct {
 
 // RowTablePart restricts a parent to those with a matching child row.
 type RowTablePart struct {
-	Name  string     `yaml:"name" json:"name"`
-	Where *RowPolicy `yaml:"where" json:"where"`
+	Name           string     `yaml:"name" json:"name"`
+	OwnerReference string     `yaml:"owner_reference,omitempty" json:"owner_reference,omitempty"`
+	Where          *RowPolicy `yaml:"where" json:"where"`
 }
 
 type RowValue struct {

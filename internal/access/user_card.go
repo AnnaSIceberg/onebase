@@ -230,7 +230,7 @@ func userCardSelection(src *auth.UserCardSource, catalog *metadata.Entity) (meta
 // reaches the root of this role, including through NOT and permissive ANY.
 func prepareCardPolicy(ctx context.Context, p auth.RowPolicy, u *auth.User, meta *metadata.Entity, dc DecisionContext, validate bool) (auth.RowPolicy, bool, error) {
 	if p.TablePart != nil {
-		part, err := tablePartPolicyTarget(p, meta)
+		_, part, _, err := tablePartPolicyTarget(p, meta, dc.Lookup)
 		if err != nil {
 			return p, false, err
 		}
