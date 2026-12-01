@@ -12,6 +12,15 @@ import (
 )
 
 func TestInfoRegTextReferencePredicateSQLAndRowMatch(t *testing.T) {
+	testInfoRegTextReferencePredicateSQLAndRowMatch(t, false)
+}
+
+func TestInfoRegTypedDocumentKeyPredicateSQLAndRowMatch(t *testing.T) {
+	testInfoRegTextReferencePredicateSQLAndRowMatch(t, true)
+}
+
+func testInfoRegTextReferencePredicateSQLAndRowMatch(t *testing.T, typed bool) {
+	t.Helper()
 	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
 		ctx := t.Context()
 		job := &metadata.Entity{Name: "PolicyJob", Kind: metadata.KindDocument, Fields: []metadata.Field{
@@ -32,11 +41,12 @@ func TestInfoRegTextReferencePredicateSQLAndRowMatch(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		cases := []struct {
+		type referenceCase struct {
 			label string
 			key   any
 			want  bool
-		}{
+		}
+		cases := []referenceCase{
 			{"canonical", own.String(), true},
 			{"upper-and-spaces", " " + strings.ToUpper(own.String()) + " ", true},
 			{"neighbor", foreign.String(), false},
@@ -47,8 +57,22 @@ func TestInfoRegTextReferencePredicateSQLAndRowMatch(t *testing.T) {
 			{"dashless", strings.ReplaceAll(own.String(), "-", ""), false},
 			{"tab", "\t" + own.String(), false},
 		}
+		if typed {
+			prefix := "Документ." + job.Name + ":"
+			cases = []referenceCase{
+				{"canonical", prefix + own.String(), true},
+				{"upper-uuid-and-spaces", " " + prefix + strings.ToUpper(own.String()) + " ", true},
+				{"foreign", prefix + foreign.String(), false},
+				{"dangling", prefix + uuid.New().String(), false},
+				{"wrong-type-same-id", "Документ.Other:" + own.String(), false},
+				{"missing-prefix", own.String(), false},
+				{"missing", nil, false},
+				{"malformed", prefix + own.String() + ":1", false},
+				{"tab", "\t" + prefix + own.String(), false},
+			}
+		}
 		policy := &storage.Predicate{
-			Field: "JobKey", RefEntity: job, TextReference: true,
+			Field: "JobKey", RefEntity: job, TextReference: true, TextDocumentKey: typed,
 			RefPredicate: &storage.Predicate{Field: "Direction", Op: "eq", Value: "mine"},
 		}
 		resolver := func(_ *metadata.Entity, id uuid.UUID) (map[string]any, bool) {

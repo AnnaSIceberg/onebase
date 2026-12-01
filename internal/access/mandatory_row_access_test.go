@@ -195,7 +195,14 @@ func TestMandatoryTextReferenceResolvesUserCardDestination(t *testing.T) {
 		p.RefPredicate.Field != "Direction" || len(p.RefPredicate.Values) != 1 || p.RefPredicate.Values[0] != "mine" {
 		t.Fatalf("unexpected predicate: %+v", p)
 	}
+	read.TextReference = "Документ." + job.Name
+	scope.Rules.Catalogs[memo.Name]["read"] = read
+	decision, err = DecideWithContext(t.Context(), user, "catalog", memo.Name, "read", memo, dc)
+	if err != nil || decision.Predicate == nil || !decision.Predicate.TextDocumentKey || decision.Predicate.RefEntity != job {
+		t.Fatalf("unexpected typed document decision: %+v, %v", decision, err)
+	}
 	for _, invalid := range []auth.RowPolicy{
+		{Field: "JobKey.JobKey", TextReference: "Документ." + memo.Name, Value: auth.RowValue{Literal: "mine"}},
 		{Field: "NumberKey.Direction", TextReference: job.Name, Value: auth.RowValue{Literal: "mine"}},
 		{Field: "JobKey.Direction", TextReference: "Missing", Value: auth.RowValue{Literal: "mine"}},
 		{Field: "JobKey", TextReference: job.Name, Value: auth.RowValue{Literal: "mine"}},

@@ -279,6 +279,10 @@ func compileReferencePolicy(p auth.RowPolicy, u *auth.User, meta *metadata.Entit
 	if refEntity == nil {
 		return storage.Predicate{}, fmt.Errorf("row policy reference field %q targets unknown entity %q", refFieldName, refField.RefEntity)
 	}
+	_, typedDocumentKey := strings.CutPrefix(p.TextReference, "Документ.")
+	if typedDocumentKey && refEntity.Kind != metadata.KindDocument {
+		return storage.Predicate{}, fmt.Errorf("typed text_reference target %q must be a document", refEntity.Name)
+	}
 	if p.TextReference != "" && refEntity.Kind != metadata.KindCatalog && refEntity.Kind != metadata.KindDocument {
 		return storage.Predicate{}, fmt.Errorf("text_reference target %q must be a catalog or document", refEntity.Name)
 	}
@@ -290,10 +294,11 @@ func compileReferencePolicy(p auth.RowPolicy, u *auth.User, meta *metadata.Entit
 		return storage.Predicate{}, err
 	}
 	return storage.Predicate{
-		Field:         refField.Name,
-		RefEntity:     refEntity,
-		RefPredicate:  &inner,
-		TextReference: p.TextReference != "",
+		Field:           refField.Name,
+		RefEntity:       refEntity,
+		RefPredicate:    &inner,
+		TextReference:   p.TextReference != "",
+		TextDocumentKey: typedDocumentKey,
 	}, nil
 }
 
@@ -305,7 +310,7 @@ func policyReferenceField(entity *metadata.Entity, name, textReference string) (
 	if !ok || field.Type != metadata.FieldTypeString || field.RefEntity != "" {
 		return metadata.Field{}, false
 	}
-	field.RefEntity = textReference
+	field.RefEntity, _ = strings.CutPrefix(textReference, "Документ.")
 	return field, true
 }
 

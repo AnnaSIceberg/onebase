@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/metadata"
@@ -31,6 +32,7 @@ type Predicate struct {
 	LinkedInfoRegister *LinkedInfoRegister `json:"-" yaml:"-"`
 	ReferenceEquality  *ReferenceEquality  `json:"-" yaml:"-"`
 	TablePartExists    *TablePartExists    `json:"-" yaml:"-"`
+	TextDocumentKey    bool
 }
 
 // PredicateSQL compiles p to a SQL WHERE fragment and arguments. nextArg is
@@ -186,18 +188,30 @@ func referencePredicateSQL(d Dialect, entity *metadata.Entity, p Predicate, next
 	if strings.EqualFold(qualifier, alias) {
 		alias = "rls_ref_nested"
 	}
-	inner, args, next, err := predicateSQL(d, p.RefEntity, *p.RefPredicate, nextArg, alias)
+	innerArg := nextArg
+	if p.TextDocumentKey {
+		innerArg++
+	}
+	inner, args, next, err := predicateSQL(d, p.RefEntity, *p.RefPredicate, innerArg, alias)
 	if err != nil {
 		return "", nil, nextArg, err
 	}
 	if inner == "" {
-		return "", args, next, nil
+		return "", nil, nextArg, nil
 	}
 	if p.TextReference {
 		// Compare canonical text so malformed historical keys never reach a UUID cast.
-		key := "LOWER(TRIM(" + col + "))"
-		return fmt.Sprintf("(%s IS NOT NULL AND %s IN (SELECT CAST(%s.id AS TEXT) FROM %s %s WHERE (%s)))",
-			col, key, alias, metadata.TableName(p.RefEntity.Name), alias, inner), args, next, nil
+		key := "TRIM(" + col + ")"
+		prefixCondition := ""
+		if p.TextDocumentKey {
+			prefix := "Документ." + p.RefEntity.Name + ":"
+			prefixLen := utf8.RuneCountInString(prefix)
+			prefixCondition = fmt.Sprintf("SUBSTR(%s, 1, %d) = %s AND ", key, prefixLen, d.Placeholder(nextArg))
+			key = fmt.Sprintf("SUBSTR(%s, %d)", key, prefixLen+1)
+			args = append([]any{prefix}, args...)
+		}
+		return fmt.Sprintf("(%s IS NOT NULL AND %sLOWER(%s) IN (SELECT CAST(%s.id AS TEXT) FROM %s %s WHERE (%s)))",
+			col, prefixCondition, key, alias, metadata.TableName(p.RefEntity.Name), alias, inner), args, next, nil
 	}
 	if qualifier == "" {
 		// Без квалификатора (List, журналы, регистры) внешняя колонка обязана
@@ -693,7 +707,14 @@ func matchPredicateTruth(row map[string]any, p Predicate, resolver PredicateRefR
 			if !ok {
 				return predicateFalse
 			}
-			actual = strings.ToLower(strings.Trim(key, " "))
+			key = strings.Trim(key, " ")
+			if p.TextDocumentKey {
+				key, ok = strings.CutPrefix(key, "Документ."+p.RefEntity.Name+":")
+				if !ok {
+					return predicateFalse
+				}
+			}
+			actual = strings.ToLower(key)
 		}
 		id, ok := parseAnyUUID(actual)
 		if !ok || (p.TextReference && actual != id.String()) {
