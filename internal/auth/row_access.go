@@ -24,6 +24,7 @@ type RowPolicy struct {
 	Any            []RowPolicy        `yaml:"any,omitempty" json:"any,omitempty"`
 	Not            *RowPolicy         `yaml:"not,omitempty" json:"not,omitempty"`
 	Field          string             `yaml:"field,omitempty" json:"field,omitempty"`
+	SameReference  string             `yaml:"same_reference,omitempty" json:"same_reference,omitempty"`
 	Op             string             `yaml:"op,omitempty" json:"op,omitempty"`
 	Value          RowValue           `yaml:"value,omitempty" json:"value,omitempty"`
 	SoleRoleRead   *RowPolicy         `yaml:"sole_role_read,omitempty" json:"sole_role_read,omitempty"`
@@ -82,6 +83,7 @@ func normalizeRowPolicyMap(in map[string]RowPolicies) map[string]RowPolicies {
 
 func normalizeRowPolicy(p RowPolicy) RowPolicy {
 	p.Field = strings.TrimSpace(p.Field)
+	p.SameReference = strings.TrimSpace(p.SameReference)
 	p.Op = strings.ToLower(strings.TrimSpace(p.Op))
 	p.SameAs = strings.ToLower(strings.TrimSpace(p.SameAs))
 	for i := range p.All {

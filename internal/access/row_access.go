@@ -162,6 +162,9 @@ func lintUser() *auth.User {
 }
 
 func compilePolicy(p auth.RowPolicy, u *auth.User, meta *metadata.Entity, lookup EntityLookup, relate compileLinkedDocument) (storage.Predicate, error) {
+	if p.SameReference != "" {
+		return compileReferenceEquality(p, meta, lookup)
+	}
 	if p.LinkedDocument != nil {
 		return relate(p, meta)
 	}
