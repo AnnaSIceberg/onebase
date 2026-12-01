@@ -6,6 +6,7 @@ import (
 	"fmt"
 	oblog "github.com/ivantit66/onebase/internal/logging"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -211,20 +212,21 @@ type UIConfig struct {
 	ListFilterAccountPriority *metadata.ListFilterAccountPriority `yaml:"list_filter_account_priority,omitempty"`
 	ReportNativeChoices       []string                            `yaml:"report_native_choices,omitempty"`
 
-	HideHomeNavigation bool     `yaml:"hide_home_navigation,omitempty"`
-	NavigationByType   bool     `yaml:"navigation_by_type,omitempty"`
-	ReportRoles        []string `yaml:"report_roles,omitempty"`
-	ReportExceptRoles  []string `yaml:"report_except_roles,omitempty"`
-	ReportDensity      string   `yaml:"report_density,omitempty"`
-	ShortDateInput     bool     `yaml:"short_date_input,omitempty"`
-	FormRoles          []string `yaml:"form_roles,omitempty"`
-	FormExceptRoles    []string `yaml:"form_except_roles,omitempty"`
-	Roles              []string `yaml:"roles,omitempty"`
-	ExceptRoles        []string `yaml:"except_roles,omitempty"`
-	FormDensity        string   `yaml:"form_density,omitempty"`
-	ListDetailPanel    *bool    `yaml:"list_detail_panel,omitempty"`
-	ListRowActions     *bool    `yaml:"list_row_actions,omitempty"`
-	Attachments        *bool    `yaml:"attachments,omitempty"`
+	HideHomeNavigation      bool               `yaml:"hide_home_navigation,omitempty"`
+	NavigationByType        bool               `yaml:"navigation_by_type,omitempty"`
+	ReportRoles             []string           `yaml:"report_roles,omitempty"`
+	ReportExceptRoles       []string           `yaml:"report_except_roles,omitempty"`
+	ReportDensity           string             `yaml:"report_density,omitempty"`
+	ShortDateInput          bool               `yaml:"short_date_input,omitempty"`
+	FormRoles               []string           `yaml:"form_roles,omitempty"`
+	FormExceptRoles         []string           `yaml:"form_except_roles,omitempty"`
+	Roles                   []string           `yaml:"roles,omitempty"`
+	ExceptRoles             []string           `yaml:"except_roles,omitempty"`
+	FormDensity             string             `yaml:"form_density,omitempty"`
+	FormColorContrastByRole map[string]float64 `yaml:"form_color_contrast_by_role,omitempty"`
+	ListDetailPanel         *bool              `yaml:"list_detail_panel,omitempty"`
+	ListRowActions          *bool              `yaml:"list_row_actions,omitempty"`
+	Attachments             *bool              `yaml:"attachments,omitempty"`
 	// ListDensity: "" — прежний вид; "compact" — плотные списки, журналы,
 	// регистры и виджеты-списки: шрифт 12px, строка ≈ 22px, видимые границы
 	// строк и столбцов (как списки 1С).
@@ -374,6 +376,13 @@ func LoadConfig(dir string) (*AppConfig, error) {
 	}
 	if cfg.UI != nil && cfg.UI.FormDensity != "" && cfg.UI.FormDensity != "compact" && cfg.UI.FormDensity != "dense" {
 		return nil, fmt.Errorf("ui.form_density must be compact or dense")
+	}
+	if cfg.UI != nil {
+		for role, factor := range cfg.UI.FormColorContrastByRole {
+			if strings.TrimSpace(role) == "" || math.IsNaN(factor) || math.IsInf(factor, 0) || factor < 1 {
+				return nil, fmt.Errorf("ui.form_color_contrast_by_role: %q must have a finite factor of at least 1", role)
+			}
+		}
 	}
 	if err := dec.Decode(&extra); err != io.EOF {
 		if err == nil {

@@ -877,6 +877,7 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 		"reportDateOnly": func(p reportpkg.Param) bool {
 			return p.Type == "string" && p.Enhanced.DateOnly
 		},
+		"elPanelBackground": formPanelBackground,
 		"elBackground": func(el *metadata.FormElement) template.CSS {
 			return template.CSS(metadata.FormElementBackgroundCSS(el)) //nolint:gosec // G203: значение прошло csssafe.Color, иначе пустая строка
 		},
@@ -2022,6 +2023,7 @@ const tplHead = `
 .ob-report-compact .report-block>form>div[style*="margin-bottom"]{margin-bottom:4px!important;gap:4px 8px!important}
 @media(max-width:640px){.ob-report-titlebar{align-items:flex-start}.ob-report-commandbar{width:100%}}
 </style>{{end}}
+{{with .FormColorContrastCSS}}<style id="ob-form-color-contrast">{{.}}</style>{{end}}
 {{if .AutoFormDensity}}<style id="ob-auto-form-density-css">
 /* Only role-selected automatic forms receive these rules; no new JS/SQL. */
 .ob-auto-form-density{--ob-auto-gap:8px;--ob-auto-pad:12px;--ob-auto-height:28px;--ob-auto-font:13px}

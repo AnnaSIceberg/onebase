@@ -953,6 +953,9 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, dat
 		data["AudioOnlyPlayer"] = ent.AudioPlayer && effectiveCfg.HideAttachments
 	}
 	prepareDefaultFormDensity(name, data)
+	if colors := formColorContrastCSS(auth.UserFromContext(r.Context()), effectiveCfg.FormColorContrastByRole); colors != "" {
+		data["FormColorContrastCSS"] = colors
+	}
 	prepareReportControls(name, data)
 	if isListControlsPage(name) && s.uiEnhancementsAllowed(r) {
 		scope := "open-access"
