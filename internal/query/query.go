@@ -4481,6 +4481,10 @@ func sourceColumnTypes(typeUpper, name string, opts CompileOpts) map[string]meta
 			if strings.EqualFold(ir.Name, name) {
 				add(ir.Dimensions)
 				add(ir.Resources)
+				if ir.Periodic {
+					m["period"] = metadata.FieldTypeDate
+					m["период"] = metadata.FieldTypeDate
+				}
 				return m
 			}
 		}
@@ -6767,7 +6771,13 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 			// Объявление алиаса и квалификатор источника — не имена колонок.
 			if !prevAlias && !nextIsDot {
 				if col, ok := tr.systemColumnAlias(t.val, prevDot); ok {
-					tr.emit(col)
+					if !tr.sqliteUTCDateComparisonAt(tr.pos - 1) {
+						tr.emit(col)
+					} else if prevDot {
+						tr.emitQualifiedColumn(col, lower)
+					} else {
+						tr.emitOwnColumn(col, lower)
+					}
 					continue
 				}
 			}

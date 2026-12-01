@@ -276,3 +276,37 @@ func TestRegisterDateMixedFormatsComparedToTimeParamMatrix(t *testing.T) {
 		}
 	})
 }
+
+func TestInfoRegisterPeriodComparedToTimeParam(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		ctx := context.Background()
+		ir := &metadata.InfoRegister{Name: "PeriodicKPI", Periodic: true,
+			Dimensions: []metadata.Field{{Name: "Operator", Type: metadata.FieldTypeString}},
+		}
+		require.NoError(t, db.MigrateInfoRegisters(ctx, []*metadata.InfoRegister{ir}))
+		moscow := time.FixedZone("MSK", 3*60*60)
+		before := time.Date(2026, 11, 18, 0, 0, 0, 0, moscow)
+		start := before.AddDate(0, 0, 1)
+		end := start.AddDate(0, 0, 1)
+		if db.Dialect().Name() == "sqlite" {
+			// A historical import stored this instant as RFC3339 with an offset.
+			_, err := db.Exec(ctx, "INSERT INTO "+metadata.InfoRegTableName(ir.Name)+" (period,operator) VALUES (?,?)",
+				before.Format(time.RFC3339), "previous")
+			require.NoError(t, err)
+		} else {
+			require.NoError(t, db.InfoRegSet(ctx, ir, map[string]any{"Operator": "previous"}, nil, &before))
+		}
+		require.NoError(t, db.InfoRegSet(ctx, ir, map[string]any{"Operator": "own"}, nil, &start))
+		for _, field := range []string{"period", "Период"} {
+			text := "ВЫБРАТЬ Р.Operator ИЗ РегистрСведений.PeriodicKPI КАК Р ГДЕ Р." + field +
+				" >= &Начало И Р." + field + " < &Конец"
+			compiled, err := query.Compile(text, query.CompileOpts{InfoRegs: []*metadata.InfoRegister{ir},
+				Dialect: db.Dialect(), Params: map[string]any{"Начало": start, "Конец": end}})
+			require.NoError(t, err)
+			rows, _, err := query.Run(ctx, db, &compiled)
+			require.NoError(t, err, compiled.SQL)
+			require.Len(t, rows, 1, "%s: %v", field, rows)
+			require.Equal(t, "own", rows[0]["operator"], "%s: %s (%v)", field, compiled.SQL, compiled.Args)
+		}
+	})
+}
