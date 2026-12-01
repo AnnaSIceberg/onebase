@@ -9,11 +9,12 @@ import (
 )
 
 type ReferencePathStep struct {
-	Owner *metadata.Entity
-	Field metadata.Field
+	Owner   *metadata.Entity
+	Field   metadata.Field
+	RawUUID bool
 }
 
-// ReferenceEquality compares two typed reference paths. Missing links and
+// ReferenceEquality compares two reference paths, each optionally rooted in a raw GUID. Missing links and
 // missing targets cannot grant access, even if both paths are empty.
 type ReferenceEquality struct {
 	Left, Right []ReferencePathStep
@@ -21,8 +22,24 @@ type ReferenceEquality struct {
 }
 
 func (e *ReferenceEquality) sql(qualifier string) string {
+	if qualifier == "" && (e.Left[0].RawUUID || e.Right[0].RawUUID) {
+		owner := e.Left[0].Owner
+		switch owner.Kind {
+		case metadata.KindCatalog, metadata.KindDocument:
+			qualifier = metadata.TableName(owner.Name)
+		case "inforeg":
+			qualifier = metadata.InfoRegTableName(owner.Name)
+		case "register":
+			qualifier = metadata.RegisterTableName(owner.Name)
+		}
+	}
 	left, right := referencePathSQL(e.Left, qualifier), referencePathSQL(e.Right, qualifier)
-	return "COALESCE((" + left + " = " + right + " AND " + left + " IN (SELECT id FROM " +
+	targetKey := "id"
+	if e.Left[len(e.Left)-1].RawUUID || e.Right[len(e.Right)-1].RawUUID {
+		left, right = normalizedReferenceText(left), normalizedReferenceText(right)
+		targetKey = "CAST(id AS TEXT)"
+	}
+	return "COALESCE((" + left + " = " + right + " AND " + left + " IN (SELECT " + targetKey + " FROM " +
 		metadata.TableName(e.Target.Name) + ")), FALSE)"
 }
 
@@ -33,10 +50,19 @@ func referencePathSQL(path []ReferencePathStep, qualifier string) string {
 		if strings.EqualFold(qualifier, alias) {
 			alias += "_inner"
 		}
+		key := alias + ".id"
+		if path[i].RawUUID {
+			key = "CAST(" + key + " AS TEXT)"
+			expr = normalizedReferenceText(expr)
+		}
 		expr = "(SELECT " + alias + "." + metadata.ColumnName(step.Field) + " FROM " +
-			metadata.TableName(step.Owner.Name) + " " + alias + " WHERE " + alias + ".id = " + expr + ")"
+			metadata.TableName(step.Owner.Name) + " " + alias + " WHERE " + key + " = " + expr + ")"
 	}
 	return expr
+}
+
+func normalizedReferenceText(value string) string {
+	return "LOWER(TRIM(CAST(" + value + " AS TEXT)))"
 }
 
 func (e *ReferenceEquality) match(row map[string]any, resolver PredicateRefResolver) bool {
@@ -59,6 +85,12 @@ func referencePathValue(row map[string]any, path []ReferencePathStep, resolver P
 	for i, step := range path {
 		raw, _ := rowValue(row, step.Field.Name)
 		id, ok := parseAnyUUID(raw)
+		if step.RawUUID {
+			text, isString := raw.(string)
+			text = strings.Trim(text, " ")
+			parsed, err := uuid.Parse(text)
+			id, ok = parsed, isString && err == nil && strings.EqualFold(parsed.String(), text)
+		}
 		if !ok {
 			return uuid.Nil, false
 		}

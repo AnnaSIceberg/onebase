@@ -34,7 +34,10 @@ type RowPolicy struct {
 	SoleRoleRead       *RowPolicy             `yaml:"sole_role_read,omitempty" json:"sole_role_read,omitempty"`
 	SameAs             string                 `yaml:"same_as,omitempty" json:"same_as,omitempty"`
 	LinkedInfoRegister *RowLinkedInfoRegister `yaml:"linked_inforeg,omitempty" json:"linked_inforeg,omitempty"`
-	SameReference      string                 `yaml:"same_reference,omitempty" json:"same_reference,omitempty"`
+
+	// SameReferenceTextTarget types the right root when it stores a bare UUID.
+	SameReference           string `yaml:"same_reference,omitempty" json:"same_reference,omitempty"`
+	SameReferenceTextTarget string `yaml:"same_reference_text_target,omitempty" json:"same_reference_text_target,omitempty"`
 }
 
 // RowCatalogKey rejects missing and ambiguous matches to a live catalog record.
@@ -133,6 +136,7 @@ func normalizeRowPolicy(p RowPolicy) RowPolicy {
 	p.Field = strings.TrimSpace(p.Field)
 	p.TextReference = strings.TrimSpace(p.TextReference)
 	p.SameReference = strings.TrimSpace(p.SameReference)
+	p.SameReferenceTextTarget = strings.TrimSpace(p.SameReferenceTextTarget)
 	p.Op = strings.ToLower(strings.TrimSpace(p.Op))
 	p.SameAs = strings.ToLower(strings.TrimSpace(p.SameAs))
 	for i := range p.All {

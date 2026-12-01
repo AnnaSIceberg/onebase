@@ -12,15 +12,16 @@ import (
 func compileReferenceEquality(p auth.RowPolicy, source *metadata.Entity, lookup EntityLookup) (storage.Predicate, error) {
 	deny := storage.Predicate{Deny: true}
 	if lookup == nil || source == nil || len(p.All) != 0 || len(p.Any) != 0 || p.Not != nil ||
-		p.LinkedDocument != nil || p.Op != "" || p.SameAs != "" || p.Value.User != "" || p.Value.UserAttr != "" ||
+		p.LinkedDocument != nil || p.LinkedInfoRegister != nil || p.TablePart != nil || p.ReferenceWhere != nil ||
+		p.ReferenceAncestors || p.SoleRoleRead != nil || p.Op != "" || p.SameAs != "" || p.Value.User != "" || p.Value.UserAttr != "" ||
 		p.Value.UserCard != nil || p.Value.LiteralSet || p.Value.Literal != nil || p.Value.List != nil {
-		return deny, fmt.Errorf("same_reference requires precisely two typed reference paths")
+		return deny, fmt.Errorf("same_reference requires precisely two reference paths")
 	}
-	left, leftTarget, err := referenceEqualityPath(source, p.Field, lookup)
+	left, leftTarget, err := referenceEqualityPath(source, p.Field, p.TextReference, lookup)
 	if err != nil {
 		return deny, err
 	}
-	right, rightTarget, err := referenceEqualityPath(source, p.SameReference, lookup)
+	right, rightTarget, err := referenceEqualityPath(source, p.SameReference, p.SameReferenceTextTarget, lookup)
 	if err != nil {
 		return deny, err
 	}
@@ -32,15 +33,24 @@ func compileReferenceEquality(p auth.RowPolicy, source *metadata.Entity, lookup 
 	}}, nil
 }
 
-func referenceEqualityPath(source *metadata.Entity, path string, lookup EntityLookup) ([]storage.ReferencePathStep, *metadata.Entity, error) {
+func referenceEqualityPath(source *metadata.Entity, path, textTarget string, lookup EntityLookup) ([]storage.ReferencePathStep, *metadata.Entity, error) {
 	var steps []storage.ReferencePathStep
-	for _, name := range strings.Split(path, ".") {
-		field, ok := referenceField(source, strings.TrimSpace(name))
-		if !ok {
+	for i, segment := range strings.Split(path, ".") {
+		name := strings.TrimSpace(segment)
+		raw := i == 0 && textTarget != ""
+		field, ok := referenceField(source, name)
+		ref := field.RefEntity
+		if raw {
+			field, ok = concreteField(source, name)
+			if !ok || field.Type != metadata.FieldTypeString || field.RefEntity != "" {
+				return nil, nil, fmt.Errorf("same_reference path %q requires a string UUID field %q", path, name)
+			}
+			ref = textTarget
+		} else if !ok {
 			return nil, nil, fmt.Errorf("same_reference path %q has an unknown reference %q", path, name)
 		}
-		steps = append(steps, storage.ReferencePathStep{Owner: source, Field: field})
-		source = lookup.GetEntity(field.RefEntity)
+		steps = append(steps, storage.ReferencePathStep{Owner: source, Field: field, RawUUID: raw})
+		source = lookup.GetEntity(ref)
 		if source == nil || (source.Kind != metadata.KindCatalog && source.Kind != metadata.KindDocument) {
 			return nil, nil, fmt.Errorf("same_reference path %q requires a catalog or document reference", path)
 		}
