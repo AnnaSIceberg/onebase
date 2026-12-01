@@ -312,10 +312,19 @@ func TestOperatorBidCloseAfterBackgroundReceipt(t *testing.T) {
 					t.Fatalf("receipt-only update prevented close: HTTP %d, %s", response.Code, result.Error)
 				}
 				repeat := close()
-				if repeat.Code != http.StatusOK || repeat.Body.String() != response.Body.String() {
-					t.Fatalf("repeated close did not replay the result: HTTP %d", repeat.Code)
-				}
-				receipt["Комментарий"] = body.Get("Комментарий")
+				replay := decodeCloseIntentResponse(t, repeat)
+			if repeat.Code != http.StatusOK || !replay.OK || replay.Close == nil ||
+				!replay.Close.Saved || replay.Close.Allowed || !replay.Close.Reload {
+				t.Fatalf("repeated close did not confirm the save and request a reload: HTTP %d, %+v", repeat.Code, replay.Close)
+			}
+			if replay.Close.IntentID != result.Close.IntentID || replay.SavedID != result.SavedID || replay.Version != result.Version {
+				t.Fatalf("repeated close changed the intent, saved object, or revision: %s, %s, %d",
+					replay.Close.IntentID, replay.SavedID, replay.Version)
+			}
+			if len(replay.Values) != 0 || len(replay.TableParts) != 0 || len(replay.FormTables) != 0 {
+				t.Fatal("repeated close returned cached form state")
+			}
+			receipt["Комментарий"] = body.Get("Комментарий")
 			}
 			row, err := srv.store.GetByID(ctx, entity.Name, id, entity)
 			if err != nil {
