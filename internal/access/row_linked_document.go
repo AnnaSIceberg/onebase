@@ -37,23 +37,29 @@ func rowLinkCompiler(ctx context.Context, user *auth.User, dc DecisionContext, r
 			return compileTablePartExists(ctx, p, source, user, dc, relationOp, lint)
 		}
 		deny := storage.Predicate{Deny: true}
-		src := p.LinkedDocument
+		src, kind, rule := p.LinkedDocument, metadata.KindDocument, "linked_document"
+		if p.LinkedCatalog != nil {
+			if src != nil {
+				return deny, fmt.Errorf("linked_document and linked_catalog are mutually exclusive")
+			}
+			src, kind, rule = p.LinkedCatalog, metadata.KindCatalog, "linked_catalog"
+		}
 		useRowID := source != nil && (source.Kind == metadata.KindCatalog || source.Kind == metadata.KindDocument) && strings.EqualFold(p.Field, "id")
-		if (op != "read" && !(op == "write" && useRowID)) || dc.Lookup == nil || len(p.All) != 0 || len(p.Any) != 0 || p.Not != nil ||
+		if (op != "read" && !(op == "write" && useRowID && kind == metadata.KindDocument)) || dc.Lookup == nil || len(p.All) != 0 || len(p.Any) != 0 || p.Not != nil ||
 			p.Op != "" || p.SameAs != "" || p.Value.User != "" || p.Value.UserAttr != "" ||
 			p.Value.UserCard != nil || p.Value.LiteralSet || p.Value.Literal != nil || p.Value.List != nil {
-			return deny, fmt.Errorf("linked_document requires a read reference or an immutable row id")
+			return deny, fmt.Errorf("%s requires a read reference or an immutable row id", rule)
 		}
 		if ctx.Value(linkedDocumentScopeKey{}) != nil {
-			return deny, fmt.Errorf("nested linked_document is not supported")
+			return deny, fmt.Errorf("nested %s is not supported", rule)
 		}
 		ref, ok := referenceField(source, strings.TrimSpace(p.Field))
 		if useRowID {
 			ref, ok = metadata.Field{Name: "id", RefEntity: source.Name}, true
 		}
 		doc := dc.Lookup.GetEntity(strings.TrimSpace(src.Name))
-		if !ok || doc == nil || doc.Kind != metadata.KindDocument || len(src.Fields) == 0 {
-			return deny, fmt.Errorf("linked_document requires a reference, a document and its reference paths")
+		if !ok || doc == nil || doc.Kind != kind || len(src.Fields) == 0 {
+			return deny, fmt.Errorf("%s requires a reference, a %s and its reference paths", rule, kind)
 		}
 		linked := &storage.LinkedDocument{Document: doc, RequireAll: op == "write"}
 		for _, path := range src.Fields {
@@ -65,13 +71,13 @@ func rowLinkCompiler(ctx context.Context, user *auth.User, dc DecisionContext, r
 				field = &f
 			}
 			if field == nil || !strings.EqualFold(field.RefEntity, ref.RefEntity) {
-				return deny, fmt.Errorf("linked_document path %q must reference %q", path, ref.RefEntity)
+				return deny, fmt.Errorf("%s path %q must reference %q", rule, path, ref.RefEntity)
 			}
 			linked.Links = append(linked.Links, storage.LinkedDocumentPath{TablePart: tp, Field: *field})
 		}
 		if !lint {
 			if dc.LinkedDocuments == nil {
-				return deny, fmt.Errorf("linked_document storage is unavailable")
+				return deny, fmt.Errorf("%s storage is unavailable", rule)
 			}
 			decision, err := DecideWithContext(context.WithValue(ctx, linkedDocumentScopeKey{}, true), user, string(doc.Kind), doc.Name, "read", doc, dc)
 			if err != nil || !decision.Allowed {

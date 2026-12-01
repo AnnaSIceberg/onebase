@@ -24,6 +24,7 @@ type RowPolicy struct {
 	ReferenceWhere     *RowPolicy             `yaml:"reference_where,omitempty" json:"reference_where,omitempty"`
 	TablePart          *RowTablePart          `yaml:"table_part_exists,omitempty" json:"table_part_exists,omitempty"`
 	LinkedDocument     *RowLinkedDocument     `yaml:"linked_document,omitempty" json:"linked_document,omitempty"`
+	LinkedCatalog      *RowLinkedDocument     `yaml:"linked_catalog,omitempty" json:"linked_catalog,omitempty"`
 	All                []RowPolicy            `yaml:"all,omitempty" json:"all,omitempty"`
 	Any                []RowPolicy            `yaml:"any,omitempty" json:"any,omitempty"`
 	Not                *RowPolicy             `yaml:"not,omitempty" json:"not,omitempty"`
