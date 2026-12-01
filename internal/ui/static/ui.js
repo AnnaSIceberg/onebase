@@ -4169,6 +4169,52 @@ if (window.addEventListener) window.addEventListener('keydown', function (e) {
 }, true);
 // END onebase-messages-popup
 
+// EventSource does not expose a failed response's status. The message poll
+// confirms the session expired before the UI navigates to login.
+var obMessagesRequest = null;
+
+function obIsApplicationPage(target) {
+  var path = (target || window).location.pathname;
+  return path === '/ui' || path.indexOf('/ui/') === 0;
+}
+
+function obCheckSessionResponse(response) {
+  if (response.status !== 401) return response.ok;
+  if (!obIsApplicationPage() || window.__obSessionEnding) return false;
+
+  var host = window;
+  if (window.__obEmbedded) {
+    try {
+      if (obIsApplicationPage(window.top)) host = window.top;
+    } catch (ignored) {}
+  }
+  window.__obSessionEnding = true;
+  if (host !== window && host.__obSessionEnding) return false;
+  host.__obSessionEnding = true;
+  if (host.__obEvents) {
+    host.__obEvents.close();
+    host.__obEvents = null;
+  }
+  host.location.replace('/login');
+  return false;
+}
+
+function obFetchMessages() {
+  if (window.__obSessionEnding) return Promise.resolve(null);
+  if (!obMessagesRequest) {
+    obMessagesRequest = fetch('/ui/messages', {
+      cache: 'no-store', headers: { Accept: 'application/json' }
+    }).then(function (response) {
+      return obCheckSessionResponse(response) ? response.json() : null;
+    }).catch(function () {
+      return null;
+    }).finally(function () {
+      obMessagesRequest = null;
+    });
+  }
+  return obMessagesRequest;
+}
+
 (function () {
   if (window.__obMsgInit) return;
   window.__obMsgInit = true;
@@ -4180,7 +4226,8 @@ if (window.addEventListener) window.addEventListener('keydown', function (e) {
     var seenAt = 0;
     try { seenAt = parseInt(sessionStorage.getItem('obMsgSeenAtV2'), 10) || 0; } catch (e) {}
     function load() {
-      return fetch('/ui/messages').then(function (r) { return r.json(); }).then(function (d) {
+      return obFetchMessages().then(function (d) {
+        if (!d) return;
         var serverNow = Date.parse(d.serverTime);
         if (!isFinite(serverNow)) return;
         // A fresh session shows the recent server history. Never compare the
@@ -4279,10 +4326,14 @@ if (window.addEventListener) window.addEventListener('keydown', function (e) {
     });
     btnClear.addEventListener('click', function (e) {
       e.stopPropagation();
-      fetch('/ui/messages/clear', { method: 'POST' }).then(function () { render([]); });
+      if (window.__obSessionEnding) return;
+      fetch('/ui/messages/clear', { method: 'POST' }).then(function (response) {
+        if (obCheckSessionResponse(response)) render([]);
+      }).catch(function () {});
     });
     function load() {
-      fetch('/ui/messages').then(function (r) { return r.json(); }).then(function (d) {
+      obFetchMessages().then(function (d) {
+        if (!d) return;
         render(d.messages || []);
       }).catch(function () {});
     }
@@ -7380,7 +7431,7 @@ window.onebaseDevice = {
   var sseGeneration = '';
   var sseResuming = false;
   function retryEvents() {
-    if (ssePaused || sseRetry !== null) return;
+    if (ssePaused || window.__obSessionEnding || sseRetry !== null) return;
     var delay = Math.min(5000, sseBackoff + Math.floor(Math.random() * 250));
     sseBackoff = Math.min(sseBackoff * 2, 5000);
     sseRetry = setTimeout(function () { sseRetry = null; connect(); }, delay);
@@ -7388,7 +7439,7 @@ window.onebaseDevice = {
   var devState = { generation: null };
   function connect() {
     if (typeof EventSource === 'undefined') return;
-    if (ssePaused || window.__obEvents) return;
+    if (ssePaused || window.__obSessionEnding || window.__obEvents) return;
     var shell = obShellId();
     var eventsURL = '/ui/events' + (shell ? '?shell=' + encodeURIComponent(shell) : '');
     eventsURL += (shell ? '&' : '?') + 'resume_protocol=1';
@@ -7441,6 +7492,7 @@ window.onebaseDevice = {
       window.__obEvents = null;
       es.close();
       sseResuming = true;
+      if (obIsApplicationPage()) obFetchMessages();
       retryEvents();
     };
   }
@@ -8183,6 +8235,7 @@ function obEnterNavigateFrom(target) {
     }
 
     function request(method, body) {
+      if (window.__obSessionEnding) return Promise.resolve(null);
       var opts = {method: method, credentials: 'same-origin', headers: {'Accept': 'application/json'}};
       if (body) {
         opts.headers['Content-Type'] = 'application/x-www-form-urlencoded';
@@ -8190,7 +8243,7 @@ function obEnterNavigateFrom(target) {
       }
       return fetch('/ui/_status-bar', opts).then(function (resp) {
         if (resp.status === 409) return resp.text().then(function (t) { showNote(t.trim()); return null; });
-        if (!resp.ok) return null;
+        if (!obCheckSessionResponse(resp)) return null;
         return resp.json();
       });
     }
@@ -8198,7 +8251,7 @@ function obEnterNavigateFrom(target) {
     var timer = null;
     function schedule() {
       if (timer) clearTimeout(timer);
-      timer = setTimeout(poll, interval * 1000);
+      if (!window.__obSessionEnding) timer = setTimeout(poll, interval * 1000);
     }
     function poll() {
       // Скрытую вкладку браузера не опрашиваем: строку там никто не видит.
