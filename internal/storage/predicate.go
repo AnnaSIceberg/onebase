@@ -128,8 +128,20 @@ func predicateSQL(d Dialect, entity *metadata.Entity, p Predicate, nextArg int, 
 			strings.EqualFold(field.RefEntity, p.LinkedInfoRegister.Link.RefEntity) {
 			return p.LinkedInfoRegister.datedPredicateSQL(d, entity, col, qualifier, nextArg)
 		}
-		if !ok || field == nil || field.Type != metadata.FieldTypeString || field.RefEntity != "" || p.LinkedInfoRegister.AtField != "" {
-			return "", nil, nextArg, fmt.Errorf("linked_inforeg requires a string field %q", p.Field)
+		valid := ok && p.LinkedInfoRegister.AtField == ""
+		if p.LinkedInfoRegister.TypedKey {
+			refEntity := ""
+			if col == "id" && (entity.Kind == metadata.KindCatalog || entity.Kind == metadata.KindDocument) {
+				refEntity = entity.Name
+			} else if field != nil {
+				refEntity = field.RefEntity
+			}
+			valid = valid && refEntity != "" && strings.EqualFold(refEntity, p.LinkedInfoRegister.Link.RefEntity)
+		} else {
+			valid = valid && field != nil && field.Type == metadata.FieldTypeString && field.RefEntity == ""
+		}
+		if !valid {
+			return "", nil, nextArg, fmt.Errorf("linked_inforeg has an incompatible key field %q", p.Field)
 		}
 		return p.LinkedInfoRegister.predicateSQL(d, qualifyPredicateColumn(qualifier, col), nil, nextArg)
 	}
@@ -761,14 +773,23 @@ func matchPredicateTruth(row map[string]any, p Predicate, resolver PredicateRefR
 			}
 			return matchPredicateTruth(row, *linked.WhenMissing, resolver)
 		}
-		key, ok := value.(string)
-		if !ok {
-			return predicateFalse
-		}
-		key = strings.ToLower(strings.Trim(key, " "))
-		id, err := uuid.Parse(key)
-		if err != nil || key != id.String() {
-			return predicateFalse
+		var id uuid.UUID
+		if p.LinkedInfoRegister.TypedKey {
+			id, _ = parseAnyUUID(value)
+			if id == uuid.Nil {
+				return predicateFalse
+			}
+		} else {
+			key, ok := value.(string)
+			if !ok {
+				return predicateFalse
+			}
+			key = strings.ToLower(strings.Trim(key, " "))
+			parsed, err := uuid.Parse(key)
+			if err != nil || key != parsed.String() {
+				return predicateFalse
+			}
+			id = parsed
 		}
 		if p.LinkedInfoRegister.Match == nil {
 			return predicateUnknown
