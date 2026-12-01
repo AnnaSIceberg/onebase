@@ -75,3 +75,40 @@ func TestLinkedInfoRegisterRequiresReadAndScope(t *testing.T) {
 		t.Fatalf("register predicate scope = %+v", link)
 	}
 }
+
+func TestTablePartReferenceAllowsDatedInformationRegister(t *testing.T) {
+	master := &metadata.Entity{Name: "Master", Kind: metadata.KindCatalog}
+	masterField := metadata.Field{Name: "Master", Type: "reference:Master", RefEntity: master.Name}
+	fine := &metadata.Entity{Name: "Fine", Kind: metadata.KindDocument,
+		Fields: []metadata.Field{
+			masterField, {Name: "Date", Type: metadata.FieldTypeDate}, {Name: "MasterKey", Type: metadata.FieldTypeString},
+		}}
+	repayment := &metadata.Entity{Name: "Repayment", Kind: metadata.KindDocument,
+		TableParts: []metadata.TablePart{{Name: "Fines", Fields: []metadata.Field{
+			{Name: "Fine", Type: "reference:Fine", RefEntity: fine.Name},
+			masterField, {Name: "Date", Type: metadata.FieldTypeDate},
+		}}}}
+	assignment := &metadata.InfoRegister{Name: "Assignments", Periodic: true, Dimensions: []metadata.Field{masterField}}
+	lookup := registerLinksLookup{
+		scopedLookup: scopedLookup{entities: map[string]*metadata.Entity{master.Name: master, fine.Name: fine}},
+		register:     assignment,
+	}
+	history := auth.RowPolicy{Field: masterField.Name, LinkedInfoRegister: &auth.RowLinkedInfoRegister{
+		Name: assignment.Name, Field: masterField.Name, AtField: "Date",
+	}}
+	fineScope := auth.RowPolicy{Field: "Fine", ReferenceWhere: &history}
+	policy := auth.RowPolicy{TablePart: &auth.RowTablePart{Name: "Fines", Where: &fineScope}}
+	if err := ValidatePolicyWithLookup(policy, repayment, lookup); err != nil {
+		t.Fatal(err)
+	}
+	policy.TablePart.Where = &history
+	if err := ValidatePolicyWithLookup(policy, repayment, lookup); err == nil {
+		t.Fatal("accepted a dated register directly on the table-part row")
+	}
+	policy.TablePart.Where = &fineScope
+	history.Field = "MasterKey"
+	history.LinkedInfoRegister.AtField = ""
+	if err := ValidatePolicyWithLookup(policy, repayment, lookup); err == nil {
+		t.Fatal("accepted an undated register inside the table part")
+	}
+}

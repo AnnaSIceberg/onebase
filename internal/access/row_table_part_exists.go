@@ -72,7 +72,12 @@ func compileTablePartExists(ctx context.Context, p auth.RowPolicy, source *metad
 		return deny, err
 	}
 	scope, err := compilePolicy(*p.TablePart.Where, user, tablePartRow(part), dc.Lookup,
-		func(auth.RowPolicy, *metadata.Entity) (storage.Predicate, error) {
+		func(condition auth.RowPolicy, target *metadata.Entity) (storage.Predicate, error) {
+			// A referenced document can use its own historical assignment.
+			if target.Kind == metadata.KindDocument && condition.LinkedInfoRegister != nil &&
+				condition.LinkedInfoRegister.AtField != "" {
+				return compileInfoRegisterLink(ctx, user, dc, op, lint, condition, target)
+			}
 			return deny, fmt.Errorf("nested row relation in table_part_exists is unsupported")
 		})
 	if err != nil {
