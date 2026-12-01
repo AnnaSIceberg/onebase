@@ -20,6 +20,7 @@ type UserCardDescriptor struct {
 	TablePart           *metadata.TablePart
 	Through             *UserCardReference
 	FallbackToReference bool
+	LatestInfoRegister  *metadata.InfoRegister
 }
 
 // UserCardReference selects a field of the catalog referenced by a table-part column.
@@ -65,21 +66,34 @@ func (db *DB) ReadUserCardSource(ctx context.Context, desc UserCardDescriptor, u
 	if desc.TablePart != nil {
 		tpTable = metadata.TablePartTableName(desc.Catalog.Name, desc.TablePart.Name)
 	}
+	registerTable := ""
+	if desc.LatestInfoRegister != nil {
+		registerTable = metadata.InfoRegTableName(desc.LatestInfoRegister.Name)
+	}
 	cteName := func(name string) string {
-		for strings.EqualFold(table, name) || strings.EqualFold(tpTable, name) {
+		for strings.EqualFold(table, name) || strings.EqualFold(tpTable, name) || strings.EqualFold(registerTable, name) {
 			name += "_"
 		}
 		return name
 	}
 	matched, countCTE, valuesCTE := cteName("__ob_user_card_matched"), cteName("__ob_user_card_count"), cteName("__ob_user_card_values")
 	projection := "id, " + metadata.ColumnName(desc.Field) + " AS value"
-	if desc.TablePart != nil {
+	if desc.TablePart != nil || registerTable != "" {
 		projection = "id"
 	}
 	sqlText := fmt.Sprintf(`WITH %s AS (
  SELECT %s FROM %s WHERE %s ORDER BY id LIMIT 2
  ), %s AS (SELECT COUNT(*) AS n FROM %s)`, matched, projection, table, where, countCTE, matched)
-	if desc.TablePart == nil {
+	args := []any{idArg(d, id)}
+	if registerTable != "" {
+		dimension := metadata.ColumnName(desc.LatestInfoRegister.Dimensions[0])
+		sqlText += fmt.Sprintf(` SELECT c.n, m.id, (
+ SELECT r.%s FROM %s AS r WHERE r.%s = m.id AND r.period <= %s
+ ORDER BY r.period DESC LIMIT 1
+ ) FROM %s AS c LEFT JOIN %s AS m ON c.n = 1`,
+			metadata.ColumnName(desc.Field), registerTable, dimension, d.Placeholder(2), countCTE, matched)
+		args = append(args, time.Now())
+	} else if desc.TablePart == nil {
 		sqlText += fmt.Sprintf(` SELECT c.n, m.id, m.value
  FROM %s AS c LEFT JOIN %s AS m ON c.n = 1`, countCTE, matched)
 	} else {
@@ -120,7 +134,7 @@ func (db *DB) ReadUserCardSource(ctx context.Context, desc UserCardDescriptor, u
 	// statement starts with SELECT, with its CTEs inside the derived table.
 	// No context flag is removed, and no write capability is introduced.
 	sqlText = "SELECT * FROM (" + sqlText + ") AS __ob_user_card_source"
-	rows, err := db.Query(ctx, sqlText, idArg(d, id))
+	rows, err := db.Query(ctx, sqlText, args...)
 	if err != nil {
 		return UserCardValue{}, fmt.Errorf("read user_card: %w", err)
 	}

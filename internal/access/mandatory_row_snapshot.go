@@ -33,6 +33,9 @@ func MandatoryRowSnapshot(ctx context.Context, u *auth.User, lookup EntityLookup
 	addSources = func(policy auth.RowPolicy) {
 		if src := policy.Value.UserCard; src != nil {
 			key := src.Catalog + "\x00" + src.AccountField + "\x00" + src.Field + "\x00" + src.TablePart + "\x00" + src.Column + "\x00" + strconv.FormatBool(src.FallbackToReference)
+			if latest := src.LatestInfoRegister; latest != nil {
+				key += "\x00" + latest.Name + "\x00" + latest.Dimension + "\x00" + latest.Field
+			}
 			sources[key] = *src
 		}
 		for _, child := range policy.All {

@@ -10,13 +10,35 @@ import (
 
 // UserCardSource selects a scalar or a set from one catalog linked to the login.
 type UserCardSource struct {
-	Catalog             string `yaml:"catalog" json:"catalog"`
-	AccountField        string `yaml:"account_field" json:"account_field"`
-	Field               string `yaml:"field,omitempty" json:"field,omitempty"`
-	TablePart           string `yaml:"table_part,omitempty" json:"table_part,omitempty"`
-	Column              string `yaml:"column,omitempty" json:"column,omitempty"`
-	FallbackToReference bool   `yaml:"fallback_to_reference,omitempty" json:"fallback_to_reference,omitempty"`
-	Shorthand           bool   `yaml:"-" json:"-"`
+	Catalog             string                      `yaml:"catalog" json:"catalog"`
+	AccountField        string                      `yaml:"account_field" json:"account_field"`
+	Field               string                      `yaml:"field,omitempty" json:"field,omitempty"`
+	TablePart           string                      `yaml:"table_part,omitempty" json:"table_part,omitempty"`
+	Column              string                      `yaml:"column,omitempty" json:"column,omitempty"`
+	FallbackToReference bool                        `yaml:"fallback_to_reference,omitempty" json:"fallback_to_reference,omitempty"`
+	LatestInfoRegister  *UserCardLatestInfoRegister `yaml:"latest_inforeg,omitempty" json:"latest_inforeg,omitempty"`
+	Shorthand           bool                        `yaml:"-" json:"-"`
+}
+
+type UserCardLatestInfoRegister struct {
+	Name      string `yaml:"name" json:"name"`
+	Dimension string `yaml:"dimension" json:"dimension"`
+	Field     string `yaml:"field" json:"field"`
+}
+
+func (s *UserCardLatestInfoRegister) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind != yaml.MappingNode {
+		return fmt.Errorf("user_card latest_inforeg requires a mapping")
+	}
+	for i := 0; i < len(n.Content); i += 2 {
+		switch n.Content[i].Value {
+		case "name", "dimension", "field":
+		default:
+			return fmt.Errorf("unknown user_card latest_inforeg key %q", n.Content[i].Value)
+		}
+	}
+	type plain UserCardLatestInfoRegister
+	return n.Decode((*plain)(s))
 }
 
 func (s *UserCardSource) UnmarshalYAML(n *yaml.Node) error {
@@ -39,7 +61,7 @@ func (s *UserCardSource) UnmarshalYAML(n *yaml.Node) error {
 		}
 		seen[k] = true
 		switch k {
-		case "catalog", "account_field", "field", "table_part", "column", "fallback_to_reference":
+		case "catalog", "account_field", "field", "table_part", "column", "fallback_to_reference", "latest_inforeg":
 		default:
 			return fmt.Errorf("unknown user_card key %q", k)
 		}
@@ -47,8 +69,17 @@ func (s *UserCardSource) UnmarshalYAML(n *yaml.Node) error {
 	if seen["field"] && (seen["table_part"] || seen["column"]) {
 		return fmt.Errorf("user_card field and table_part/column are mutually exclusive")
 	}
+	if seen["latest_inforeg"] && (seen["field"] || seen["table_part"] || seen["column"] || seen["fallback_to_reference"]) {
+		return fmt.Errorf("user_card latest_inforeg requires its own selector")
+	}
 	type plain UserCardSource
-	return n.Decode((*plain)(s))
+	if err := n.Decode((*plain)(s)); err != nil {
+		return err
+	}
+	if seen["latest_inforeg"] && s.LatestInfoRegister == nil {
+		return fmt.Errorf("user_card latest_inforeg cannot be null")
+	}
+	return nil
 }
 
 func (v *RowValue) UnmarshalYAML(n *yaml.Node) error {
