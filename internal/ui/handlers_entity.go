@@ -2869,7 +2869,7 @@ func (s *Server) saveTablePartsDirect(ctx context.Context, entity *metadata.Enti
 		if rows == nil {
 			rows = []map[string]any{}
 		}
-		if err := s.store.UpsertTablePartRows(ctx, entity.Name, tp.Name, parentID, rows, tp); err != nil {
+		if err := s.entityService().PersistTablePartRows(ctx, entity, parentID, rows, tp); err != nil {
 			return err
 		}
 	}

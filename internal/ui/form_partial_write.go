@@ -493,6 +493,11 @@ func (s *Server) restoreUneditableTableParts(
 		if id == uuid.Nil {
 			continue
 		}
+		if tablePart.WriteVisibleRows {
+			// A part omitted by the form keeps its persisted rows. Restoring
+			// the full part as a submitted replacement would include hidden rows.
+			continue
+		}
 		stored, err := s.store.GetTablePartRows(ctx, entity.Name, tablePart.Name, id, tablePart)
 		if err != nil {
 			return err

@@ -197,6 +197,7 @@ type TablePart struct {
 	Fields []Field
 	// ReadRowsByReference applies the referenced catalog's row access to this part.
 	ReadRowsByReference string
+	WriteVisibleRows    bool
 }
 
 func (tp TablePart) RowReadReference() (Field, bool) {

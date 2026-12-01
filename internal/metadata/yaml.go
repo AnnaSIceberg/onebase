@@ -43,6 +43,7 @@ type rawTablePart struct {
 	Titles              map[string]string `yaml:"titles"`
 	Fields              []rawField        `yaml:"fields"`
 	ReadRowsByReference string            `yaml:"read_rows_by_reference"`
+	WriteVisibleRows    bool              `yaml:"write_visible_rows"`
 }
 
 type rawNumerator struct {
@@ -472,9 +473,12 @@ func LoadFile(path string, kind Kind) (*Entity, error) {
 	}
 	for _, rtp := range raw.TableParts {
 		tp := TablePart{Name: rtp.Name, Title: rtp.Title, Titles: rtp.Titles,
-			ReadRowsByReference: strings.TrimSpace(rtp.ReadRowsByReference)}
+			ReadRowsByReference: strings.TrimSpace(rtp.ReadRowsByReference), WriteVisibleRows: rtp.WriteVisibleRows}
 		for _, rf := range rtp.Fields {
 			tp.Fields = append(tp.Fields, parseField(rf))
+		}
+		if tp.WriteVisibleRows && tp.ReadRowsByReference == "" {
+			return nil, fmt.Errorf("tablepart %s write_visible_rows requires read_rows_by_reference", tp.Name)
 		}
 		if tp.ReadRowsByReference != "" {
 			field, ok := tp.RowReadReference()

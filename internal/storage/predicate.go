@@ -29,6 +29,7 @@ type Predicate struct {
 	RefPredicate    *Predicate
 	TextReference   bool
 	TextDocumentKey bool
+	RefAncestors    bool
 	TablePartExists *TablePartExists `json:"-" yaml:"-"`
 	LinkedDocument  *LinkedDocument  `json:"-" yaml:"-"`
 }
@@ -157,6 +158,9 @@ func referencePredicateSQL(d Dialect, entity *metadata.Entity, p Predicate, next
 		return "", nil, nextArg, fmt.Errorf("row predicate field %q is not a reference", p.Field)
 	}
 	col = qualifyPredicateColumn(qualifier, col)
+	if p.RefAncestors {
+		return referenceAncestorsSQL(d, p, col, nextArg)
+	}
 	alias := "rls_ref"
 	// A nested EXISTS may only correlate with its immediate parent. Its alias
 	// must differ from the parent alias even when both tables have the same columns.
@@ -632,6 +636,9 @@ func matchPredicateTruth(row map[string]any, p Predicate, resolver PredicateRefR
 		return predicateTruthFromBool(matches)
 	}
 	if p.RefPredicate != nil {
+		if p.RefAncestors {
+			return predicateTruthFromBool(matchReferenceAncestors(row, p, resolver))
+		}
 		if resolver == nil || p.RefEntity == nil {
 			return predicateFalse
 		}

@@ -373,6 +373,24 @@ func autoNumberValueIsNonEmpty(value any) bool {
 	return value != nil && strings.TrimSpace(fmt.Sprint(value)) != ""
 }
 
+// PersistTablePartRows is shared by form, API and DSL saves. Publication and
+// exchange keep using the full trusted replacement path.
+func (s *Service) PersistTablePartRows(ctx context.Context, entity *metadata.Entity, id uuid.UUID, rows []map[string]any, tp metadata.TablePart) error {
+	if tp.ReadRowsByReference != "" {
+		filter, err := access.TablePartReadFilter(ctx, auth.UserFromContext(ctx), tp, access.RuntimeContext(s.Reg, s.Store))
+		if err != nil {
+			return err
+		}
+		if filter != nil {
+			if !tp.WriteVisibleRows {
+				return fmt.Errorf("замена табличной части %s требует доступа ко всем связанным строкам", tp.Name)
+			}
+			return s.Store.ReplaceVisibleTablePartRows(ctx, entity.Name, id, rows, tp, filter)
+		}
+	}
+	return s.Store.UpsertTablePartRows(ctx, entity.Name, tp.Name, id, rows, tp)
+}
+
 // SaveRequest — входной DTO для Service.Save.
 type SaveRequest struct {
 	Entity *metadata.Entity
@@ -738,16 +756,7 @@ func (s *Service) Save(ctx context.Context, req SaveRequest) (SaveResult, error)
 			if rows == nil {
 				rows = []map[string]any{}
 			}
-			if tp.ReadRowsByReference != "" {
-				filter, err := access.TablePartReadFilter(txCtx, auth.UserFromContext(txCtx), tp, access.RuntimeContext(s.Reg, s.Store))
-				if err != nil {
-					return err
-				}
-				if filter != nil {
-					return fmt.Errorf("замена табличной части %s требует доступа ко всем связанным строкам", tp.Name)
-				}
-			}
-			if err := s.Store.UpsertTablePartRows(txCtx, req.Entity.Name, tp.Name, req.ID, rows, tp); err != nil {
+			if err := s.PersistTablePartRows(txCtx, req.Entity, req.ID, rows, tp); err != nil {
 				return err
 			}
 		}
@@ -1357,7 +1366,11 @@ func (s *Service) Fill(ctx context.Context, req FillRequest) (FillResult, error)
 	}
 	srcTP := make(map[string][]map[string]any, len(src.TableParts))
 	for _, tp := range src.TableParts {
-		rows, err := s.Store.GetTablePartRows(ctx, src.Name, tp.Name, req.SourceID, tp)
+		filter, err := access.TablePartReadFilter(ctx, auth.UserFromContext(ctx), tp, access.RuntimeContext(s.Reg, s.Store))
+		if err != nil {
+			return FillResult{}, err
+		}
+		rows, err := s.Store.GetTablePartRowsForRead(ctx, src.Name, tp.Name, req.SourceID, tp, filter)
 		if err != nil {
 			return FillResult{}, err
 		}

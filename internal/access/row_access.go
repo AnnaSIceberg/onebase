@@ -170,6 +170,9 @@ func lintUser() *auth.User {
 }
 
 func compilePolicy(p auth.RowPolicy, u *auth.User, meta *metadata.Entity, lookup EntityLookup, relate compileLinkedDocument) (storage.Predicate, error) {
+	if p.ReferenceAncestors && p.ReferenceWhere == nil {
+		return storage.Predicate{}, fmt.Errorf("reference_ancestors requires reference_where")
+	}
 	if p.ReferenceWhere != nil {
 		reference, err := referenceWhereTarget(p, meta, lookup)
 		if err != nil {
@@ -300,7 +303,13 @@ func referenceWhereTarget(p auth.RowPolicy, meta *metadata.Entity, lookup Entity
 		p.Value.UserCard != nil || p.Value.LiteralSet || p.Value.Literal != nil || p.Value.List != nil {
 		return storage.Predicate{}, fmt.Errorf("reference_where requires one reference field and a nested policy")
 	}
-	return referencePolicyTarget(meta, field, p.TextReference, lookup)
+	if p.ReferenceAncestors && (p.TextReference != "" || !strings.EqualFold(field, metadata.FormChoiceParentField) ||
+		metadata.FormChoiceParentFieldOf(meta) == nil) {
+		return storage.Predicate{}, fmt.Errorf("reference_ancestors requires parent_id of a hierarchical catalog")
+	}
+	ref, err := referencePolicyTarget(meta, field, p.TextReference, lookup)
+	ref.RefAncestors = p.ReferenceAncestors
+	return ref, err
 }
 
 func referencePolicyTarget(meta *metadata.Entity, refFieldName, textReference string, lookup EntityLookup) (storage.Predicate, error) {
