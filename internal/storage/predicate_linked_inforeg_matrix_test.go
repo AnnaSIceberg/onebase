@@ -107,13 +107,21 @@ func TestDatedLinkedInfoRegisterSelectsLatestBeforeFiltering(t *testing.T) {
 			}
 		}
 		before := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-		first, transfer := before.AddDate(0, 1, 0), before.AddDate(0, 2, 0)
+		first := before.AddDate(0, 1, 0)
+		transfer := first.Add(time.Minute)
 		movedKey := map[string]any{"Master": moved}
 		if err := db.InfoRegSet(ctx, history, movedKey, map[string]any{"Direction": "own"}, &first); err != nil {
 			t.Fatal(err)
 		}
 		if err := db.InfoRegSet(ctx, history, movedKey, map[string]any{"Direction": "foreign"}, &transfer); err != nil {
 			t.Fatal(err)
+		}
+		if db.Dialect().Name() == "sqlite" {
+			legacyFirst := first.In(time.FixedZone("MSK", 3*60*60)).Format(time.RFC3339)
+			_, err := db.Exec(ctx, "UPDATE "+metadata.InfoRegTableName(history.Name)+" SET period = ? WHERE direction = 'own'", legacyFirst)
+			if err != nil {
+				t.Fatal(err)
+			}
 		}
 		own := &storage.Predicate{Field: "Direction", Op: "eq", Value: "own"}
 		link := &storage.LinkedInfoRegister{Register: history, Link: key, AtField: "period", Scope: own, WhenMissing: own}
@@ -129,6 +137,7 @@ func TestDatedLinkedInfoRegisterSelectsLatestBeforeFiltering(t *testing.T) {
 		}{
 			{moved, before, "foreign", false},
 			{moved, first, "foreign", true},
+			{moved, transfer.Add(-time.Second), "foreign", true},
 			{moved, transfer, "own", false},
 			{moved, transfer.AddDate(0, 0, 1), "own", false},
 			{legacy, first, "own", true},
@@ -149,8 +158,8 @@ func TestDatedLinkedInfoRegisterSelectsLatestBeforeFiltering(t *testing.T) {
 			}
 		}
 		count, err := db.InfoRegCount(ctx, source, storage.RegFilter{RowFilter: rule})
-		if err != nil || count != 2 {
-			t.Fatalf("want two authorized records, got %d (error: %v)", count, err)
+		if err != nil || count != 3 {
+			t.Fatalf("want three authorized records, got %d (error: %v)", count, err)
 		}
 	})
 }
