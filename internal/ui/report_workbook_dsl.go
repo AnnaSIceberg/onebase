@@ -98,7 +98,7 @@ func (s *Server) reportTabularExportDocument(r *http.Request, rep *reportpkg.Rep
 		if denied := rep.DeniedFixedQuerySource(auth.UserFromContext(ctx), compiled.Sources); denied != "" {
 			return nil, newReportExportError(http.StatusForbidden, "source access", &querySourceAccessDenied{source: denied})
 		}
-		mask := s.reportOutputMaskPlan(ctx, compiled)
+		mask := s.fixedReportOutputMaskPlan(ctx, rep, compiled)
 		if mask.Denied != "" {
 			return nil, newReportExportError(http.StatusForbidden, "masked field", fmt.Errorf("отчёт содержит защищённое поле: %s", mask.Denied))
 		}

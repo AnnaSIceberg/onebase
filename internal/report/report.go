@@ -72,9 +72,12 @@ type Report struct {
 	// FixedQuerySourceRead grants access to explicitly named sources of the
 	// built-in report query, including separately named table parts.
 	FixedQuerySourceRead map[string][]string `yaml:"fixed_query_source_read,omitempty"`
-	Composition          *Composition        `yaml:"composition"`          // nil = плоская таблица (старое поведение)
-	Variants             []ReportVariant     `yaml:"variants"`             // именованные компоновки и источники данных
-	Drilldowns           []Drilldown         `yaml:"drilldowns,omitempty"` // trusted root metadata, shared by variants
+	// FixedQueryInternalFields names fields used internally by the project query.
+	// It leaves output masking, ordinary DSL queries and source access in force.
+	FixedQueryInternalFields []string        `yaml:"fixed_query_internal_fields,omitempty"`
+	Composition              *Composition    `yaml:"composition"`          // nil = плоская таблица (старое поведение)
+	Variants                 []ReportVariant `yaml:"variants"`             // именованные компоновки и источники данных
+	Drilldowns               []Drilldown     `yaml:"drilldowns,omitempty"` // trusted root metadata, shared by variants
 
 	// ComparePhoneField opts a project report's result procedure into request-local comparison.
 	ComparePhoneField string `yaml:"compare_phone_field,omitempty"`

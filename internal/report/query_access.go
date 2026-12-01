@@ -39,3 +39,12 @@ func (r *Report) DeniedFixedQuerySource(user *auth.User, sources []query.SourceR
 	}
 	return ""
 }
+
+// InternalQueryFields returns the protected fields admitted to the built-in
+// query's internal calculation. External reports cannot declare this access.
+func (r *Report) InternalQueryFields() []string {
+	if r.External {
+		return nil
+	}
+	return r.FixedQueryInternalFields
+}
