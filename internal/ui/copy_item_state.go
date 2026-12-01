@@ -80,7 +80,7 @@ func (s *Server) loadAuthorizedCopySource(
 			return nil
 		}
 		for _, tablePart := range entity.TableParts {
-			rows, partErr := s.store.GetTablePartRows(txCtx, entity.Name, tablePart.Name, id, tablePart)
+			rows, partErr := s.getTablePartRowsForRead(txCtx, entity, tablePart, id)
 			if partErr != nil {
 				return partErr
 			}

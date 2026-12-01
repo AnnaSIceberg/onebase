@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/ivantit66/onebase/internal/access"
 	"github.com/ivantit66/onebase/internal/auth"
 
 	"github.com/ivantit66/onebase/internal/dsl/ast"
@@ -736,6 +737,15 @@ func (s *Service) Save(ctx context.Context, req SaveRequest) (SaveResult, error)
 			}
 			if rows == nil {
 				rows = []map[string]any{}
+			}
+			if tp.ReadRowsByReference != "" {
+				filter, err := access.TablePartReadFilter(txCtx, auth.UserFromContext(txCtx), tp, access.RuntimeContext(s.Reg, s.Store))
+				if err != nil {
+					return err
+				}
+				if filter != nil {
+					return fmt.Errorf("замена табличной части %s требует доступа ко всем связанным строкам", tp.Name)
+				}
 			}
 			if err := s.Store.UpsertTablePartRows(txCtx, req.Entity.Name, tp.Name, req.ID, rows, tp); err != nil {
 				return err

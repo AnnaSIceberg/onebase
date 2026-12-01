@@ -38,10 +38,11 @@ type rawField struct {
 }
 
 type rawTablePart struct {
-	Name   string            `yaml:"name"`
-	Title  string            `yaml:"title"`
-	Titles map[string]string `yaml:"titles"`
-	Fields []rawField        `yaml:"fields"`
+	Name                string            `yaml:"name"`
+	Title               string            `yaml:"title"`
+	Titles              map[string]string `yaml:"titles"`
+	Fields              []rawField        `yaml:"fields"`
+	ReadRowsByReference string            `yaml:"read_rows_by_reference"`
 }
 
 type rawNumerator struct {
@@ -470,9 +471,17 @@ func LoadFile(path string, kind Kind) (*Entity, error) {
 		}
 	}
 	for _, rtp := range raw.TableParts {
-		tp := TablePart{Name: rtp.Name, Title: rtp.Title, Titles: rtp.Titles}
+		tp := TablePart{Name: rtp.Name, Title: rtp.Title, Titles: rtp.Titles,
+			ReadRowsByReference: strings.TrimSpace(rtp.ReadRowsByReference)}
 		for _, rf := range rtp.Fields {
 			tp.Fields = append(tp.Fields, parseField(rf))
+		}
+		if tp.ReadRowsByReference != "" {
+			field, ok := tp.RowReadReference()
+			if !ok || e.Kind != KindCatalog {
+				return nil, fmt.Errorf("tablepart %s read_rows_by_reference requires a typed column of a catalog part", tp.Name)
+			}
+			tp.ReadRowsByReference = field.Name
 		}
 		e.TableParts = append(e.TableParts, tp)
 	}

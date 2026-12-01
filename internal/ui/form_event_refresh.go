@@ -285,7 +285,7 @@ func (s *Server) refreshTablePartsWrittenByHandler(
 			continue
 		}
 		// (3) перечитываем строки из базы — их мог переписать модуль.
-		fresh, err := s.store.GetTablePartRows(ctx, entity.Name, tp.Name, obj.ID, tp)
+		fresh, err := s.getTablePartRowsForRead(ctx, entity, tp, obj.ID)
 		if err != nil {
 			continue
 		}
@@ -325,7 +325,7 @@ func tablePartRowsSnapshot(src map[string][]map[string]any) map[string][]map[str
 func (s *Server) tablePartRowsFromDB(ctx context.Context, entity *metadata.Entity, id uuid.UUID) map[string][]map[string]any {
 	out := make(map[string][]map[string]any, len(entity.TableParts))
 	for _, tp := range entity.TableParts {
-		rows, err := s.store.GetTablePartRows(ctx, entity.Name, tp.Name, id, tp)
+		rows, err := s.getTablePartRowsForRead(ctx, entity, tp, id)
 		if err != nil {
 			continue
 		}
