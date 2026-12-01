@@ -31,6 +31,9 @@ func MandatoryRowSnapshot(ctx context.Context, u *auth.User, lookup EntityLookup
 	sources := make(map[string]auth.UserCardSource)
 	var addSources func(auth.RowPolicy)
 	addSources = func(policy auth.RowPolicy) {
+		if policy.ReferenceWhere != nil {
+			addSources(*policy.ReferenceWhere)
+		}
 		if policy.TablePart != nil && policy.TablePart.Where != nil {
 			addSources(*policy.TablePart.Where)
 		}

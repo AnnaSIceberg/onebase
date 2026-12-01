@@ -19,6 +19,7 @@ func (ra RowAccess) IsZero() bool {
 type RowPolicies map[string]RowPolicy
 
 type RowPolicy struct {
+	ReferenceWhere     *RowPolicy             `yaml:"reference_where,omitempty" json:"reference_where,omitempty"`
 	TablePart          *RowTablePart          `yaml:"table_part_exists,omitempty" json:"table_part_exists,omitempty"`
 	LinkedDocument     *RowLinkedDocument     `yaml:"linked_document,omitempty" json:"linked_document,omitempty"`
 	LinkedInfoRegister *RowLinkedInfoRegister `yaml:"linked_inforeg,omitempty" json:"linked_inforeg,omitempty"`
@@ -106,6 +107,10 @@ func normalizeRowPolicyMap(in map[string]RowPolicies) map[string]RowPolicies {
 }
 
 func normalizeRowPolicy(p RowPolicy) RowPolicy {
+	if p.ReferenceWhere != nil {
+		where := normalizeRowPolicy(*p.ReferenceWhere)
+		p.ReferenceWhere = &where
+	}
 	if p.TablePart != nil {
 		part := *p.TablePart
 		part.Name = strings.TrimSpace(part.Name)

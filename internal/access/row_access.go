@@ -173,6 +173,18 @@ func compilePolicy(p auth.RowPolicy, u *auth.User, meta *metadata.Entity, lookup
 	if p.SameReference != "" {
 		return compileReferenceEquality(p, meta, lookup)
 	}
+	if p.ReferenceWhere != nil {
+		reference, err := referenceWhereTarget(p, meta, lookup)
+		if err != nil {
+			return storage.Predicate{}, err
+		}
+		inner, err := compilePolicy(*p.ReferenceWhere, u, reference.RefEntity, lookup, relate)
+		if err != nil {
+			return storage.Predicate{}, err
+		}
+		reference.RefPredicate = &inner
+		return reference, nil
+	}
 	if p.TextReference != "" && (p.LinkedDocument != nil || p.LinkedInfoRegister != nil || p.TablePart != nil || len(p.All) > 0 || len(p.Any) > 0 || p.Not != nil || !strings.Contains(p.Field, ".")) {
 		return storage.Predicate{}, fmt.Errorf("text_reference requires a field path on one predicate")
 	}
@@ -268,36 +280,55 @@ func compileReferencePolicy(p auth.RowPolicy, u *auth.User, meta *metadata.Entit
 	if refFieldName == "" || rest == "" {
 		return storage.Predicate{}, fmt.Errorf("row policy reference field %q must use a path of references ending in a field", fieldPath)
 	}
-	refField, ok := policyReferenceField(meta, refFieldName, p.TextReference)
+	reference, err := referencePolicyTarget(meta, refFieldName, p.TextReference, lookup)
+	if err != nil {
+		return storage.Predicate{}, err
+	}
+	innerPolicy := p
+	innerPolicy.Field = rest
+	innerPolicy.TextReference = ""
+	inner, err := compilePolicy(innerPolicy, u, reference.RefEntity, lookup, relate)
+	if err != nil {
+		return storage.Predicate{}, err
+	}
+	reference.RefPredicate = &inner
+	return reference, nil
+}
+
+func referenceWhereTarget(p auth.RowPolicy, meta *metadata.Entity, lookup EntityLookup) (storage.Predicate, error) {
+	field := strings.TrimSpace(p.Field)
+	if p.ReferenceWhere == nil || meta == nil || field == "" || strings.Contains(field, ".") ||
+		p.TablePart != nil || p.LinkedDocument != nil || p.LinkedInfoRegister != nil || p.SameReference != "" || p.Not != nil || len(p.All) != 0 || len(p.Any) != 0 ||
+		p.Op != "" || p.SameAs != "" || p.SoleRoleRead != nil || p.Value.User != "" || p.Value.UserAttr != "" ||
+		p.Value.UserCard != nil || p.Value.LiteralSet || p.Value.Literal != nil || p.Value.List != nil {
+		return storage.Predicate{}, fmt.Errorf("reference_where requires one reference field and a nested policy")
+	}
+	return referencePolicyTarget(meta, field, p.TextReference, lookup)
+}
+
+func referencePolicyTarget(meta *metadata.Entity, refFieldName, textReference string, lookup EntityLookup) (storage.Predicate, error) {
+	refField, ok := policyReferenceField(meta, refFieldName, textReference)
 	if !ok {
 		return storage.Predicate{}, fmt.Errorf("row policy reference field %q is not a reference", refFieldName)
 	}
 	if lookup == nil {
-		return storage.Predicate{}, fmt.Errorf("row policy reference field %q requires entity lookup", fieldPath)
+		return storage.Predicate{}, fmt.Errorf("row policy reference field %q requires entity lookup", refFieldName)
 	}
 	refEntity := lookup.GetEntity(refField.RefEntity)
 	if refEntity == nil {
 		return storage.Predicate{}, fmt.Errorf("row policy reference field %q targets unknown entity %q", refFieldName, refField.RefEntity)
 	}
-	_, typedDocumentKey := strings.CutPrefix(p.TextReference, "Документ.")
+	_, typedDocumentKey := strings.CutPrefix(textReference, "Документ.")
 	if typedDocumentKey && refEntity.Kind != metadata.KindDocument {
 		return storage.Predicate{}, fmt.Errorf("typed text_reference target %q must be a document", refEntity.Name)
 	}
-	if p.TextReference != "" && refEntity.Kind != metadata.KindCatalog && refEntity.Kind != metadata.KindDocument {
+	if textReference != "" && refEntity.Kind != metadata.KindCatalog && refEntity.Kind != metadata.KindDocument {
 		return storage.Predicate{}, fmt.Errorf("text_reference target %q must be a catalog or document", refEntity.Name)
-	}
-	innerPolicy := p
-	innerPolicy.Field = rest
-	innerPolicy.TextReference = ""
-	inner, err := compilePolicy(innerPolicy, u, refEntity, lookup, relate)
-	if err != nil {
-		return storage.Predicate{}, err
 	}
 	return storage.Predicate{
 		Field:           refField.Name,
 		RefEntity:       refEntity,
-		RefPredicate:    &inner,
-		TextReference:   p.TextReference != "",
+		TextReference:   textReference != "",
 		TextDocumentKey: typedDocumentKey,
 	}, nil
 }
