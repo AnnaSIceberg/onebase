@@ -12,14 +12,15 @@ import (
 
 // LinkedInfoRegister resolves readable register rows for text UUIDs and typed references.
 type LinkedInfoRegister struct {
-	Register    *metadata.InfoRegister
-	Link        metadata.Field
-	Scope       *Predicate
-	TypedKey    bool
-	Match       func(uuid.UUID) (bool, error)
-	AtField     string
-	WhenMissing *Predicate
-	MatchAt     func(uuid.UUID, any) (*bool, error)
+	Register       *metadata.InfoRegister
+	Link           metadata.Field
+	Scope          *Predicate
+	TypedKey       bool
+	Match          func(uuid.UUID) (bool, error)
+	MatchIfPresent func(uuid.UUID) (*bool, error)
+	AtField        string
+	WhenMissing    *Predicate
+	MatchAt        func(uuid.UUID, any) (*bool, error)
 }
 
 func (l *LinkedInfoRegister) predicateSQL(d Dialect, key string, args []any, nextArg int) (string, []any, int, error) {
@@ -40,8 +41,56 @@ func (l *LinkedInfoRegister) predicateSQL(d Dialect, key string, args []any, nex
 		project = "CAST(" + project + " AS TEXT)"
 		key = "LOWER(TRIM(" + key + "))"
 	}
-	source := "SELECT " + project + " FROM " + metadata.InfoRegTableName(l.Register.Name) + " " + alias + " WHERE " + where
-	return "COALESCE((" + key + " IN (" + source + ")), FALSE)", append(args, params...), next, nil
+	source := "SELECT " + project + " FROM " + metadata.InfoRegTableName(l.Register.Name) + " " + alias
+	match := key + " IN (" + source + " WHERE " + where + ")"
+	if l.WhenMissing == nil {
+		return "COALESCE((" + match + "), FALSE)", append(args, params...), next, nil
+	}
+	// A linked row outside the visible scope is different from an absent link.
+	return "CASE WHEN " + match + " THEN TRUE WHEN " + key + " IN (" + source +
+		") THEN FALSE END", append(args, params...), next, nil
+}
+
+func (l *LinkedInfoRegister) predicateWithMissingSQL(d Dialect, entity *metadata.Entity, key, qualifier string, nextArg int) (string, []any, int, error) {
+	match, args, next, err := l.predicateSQL(d, key, nil, nextArg)
+	if err != nil {
+		return "", nil, nextArg, err
+	}
+	fallback, params, after, err := PredicateSQLQualified(d, entity, l.WhenMissing, next, qualifier)
+	if err != nil {
+		return "", nil, nextArg, err
+	}
+	if fallback == "" {
+		fallback = "FALSE"
+	}
+	return "(" + key + " IS NOT NULL AND COALESCE((" + match + "), (" + fallback + "), FALSE))",
+		append(args, params...), after, nil
+}
+
+func (db *DB) LinkedInfoRegisterMatchIfPresent(ctx context.Context, linked *LinkedInfoRegister, id uuid.UUID) (*bool, error) {
+	if linked.WhenMissing == nil || !linked.TypedKey || id == uuid.Nil {
+		return nil, fmt.Errorf("invalid optional linked_inforeg")
+	}
+	d := db.dialect
+	const alias = "ob_link_inforeg"
+	scope, args, next, err := PredicateSQLQualified(d, InfoRegisterPredicateEntity(linked.Register), linked.Scope, 1, alias)
+	if err != nil {
+		return nil, err
+	}
+	if scope == "" {
+		scope = "TRUE"
+	}
+	statement := fmt.Sprintf("SELECT MAX(CASE WHEN (%s) THEN 1 ELSE 0 END) FROM %s AS %s WHERE %s.%s = %s",
+		scope, metadata.InfoRegTableName(linked.Register.Name), alias, alias, metadata.ColumnName(linked.Link), d.Placeholder(next))
+	var matched sql.NullInt64
+	if err := db.QueryRow(ctx, statement, append(args, idArg(d, id))...).Scan(&matched); err != nil {
+		return nil, err
+	}
+	if !matched.Valid {
+		return nil, nil
+	}
+	result := matched.Int64 == 1
+	return &result, nil
 }
 
 func (l *LinkedInfoRegister) datedPredicateSQL(d Dialect, entity *metadata.Entity, keyColumn, qualifier string, nextArg int) (string, []any, int, error) {

@@ -23,7 +23,12 @@ type linkedDocumentScopeKey struct{}
 func rowLinkCompiler(ctx context.Context, user *auth.User, dc DecisionContext, root *metadata.Entity, op string, lint bool) compileRowLink {
 	return func(p auth.RowPolicy, source *metadata.Entity) (storage.Predicate, error) {
 		if p.LinkedInfoRegister != nil {
-			return compileInfoRegisterLink(ctx, user, dc, op, lint, p, source)
+			// A referenced row is read while authorizing its dependent write.
+			relationOp := op
+			if op == "write" && !strings.EqualFold(source.Name, root.Name) {
+				relationOp = "read"
+			}
+			return compileInfoRegisterLink(ctx, user, dc, relationOp, lint, p, source)
 		}
 		if p.TablePart != nil {
 			// A reference policy reads the existing related object even when
