@@ -150,9 +150,16 @@ func TestReportResultQueryAccessStatusMatrix(t *testing.T) {
 		if view.Code != http.StatusOK || !strings.Contains(view.Body.String(), "SECRET_SOURCE_MARKER") {
 			t.Fatalf("renderer did not receive prepared rows: HTTP%d", view.Code)
 		}
+		export := tabularHTTP(s, ads, "session", "GET", "/ui/report/AccessFixedRenderer/excel", nil)
+		if export.Code != http.StatusOK || !strings.HasPrefix(export.Body.String(), "PK") {
+			t.Fatalf("fixed query could not supply rows to the XLSX renderer: HTTP%d", export.Code)
+		}
 		for _, name := range []string{"AccessFixedRendererDSL", "AccessFixedRendererExternal"} {
 			if w := tabularHTTP(s, ads, "session", "POST", "/ui/report/"+name, nil); w.Code != http.StatusForbidden {
 				t.Fatalf("fixed query scope crossed its boundary on %s: HTTP%d", name, w.Code)
+			}
+			if w := tabularHTTP(s, ads, "session", "GET", "/ui/report/"+name+"/excel", nil); w.Code != http.StatusForbidden {
+				t.Fatalf("fixed query scope crossed its XLSX boundary on %s: HTTP%d", name, w.Code)
 			}
 		}
 		if w := tabularHTTP(s, denied, "session", "POST", "/ui/report/AccessFixedRenderer", nil); w.Code != http.StatusForbidden {

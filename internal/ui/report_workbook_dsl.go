@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
+	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
 	reportpkg "github.com/ivantit66/onebase/internal/report"
 	"github.com/ivantit66/onebase/internal/sheet"
@@ -94,7 +95,7 @@ func (s *Server) reportTabularExportDocument(r *http.Request, rep *reportpkg.Rep
 		if err != nil {
 			return nil, newReportExportError(http.StatusBadRequest, "query compile error", err)
 		}
-		if denied := s.deniedQuerySource(ctx, compiled.Sources); denied != "" {
+		if denied := rep.DeniedFixedQuerySource(auth.UserFromContext(ctx), compiled.Sources); denied != "" {
 			return nil, newReportExportError(http.StatusForbidden, "source access", &querySourceAccessDenied{source: denied})
 		}
 		mask := s.reportOutputMaskPlan(ctx, compiled)
