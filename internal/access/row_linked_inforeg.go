@@ -39,14 +39,18 @@ func compileInfoRegisterLink(ctx context.Context, user *auth.User, dc DecisionCo
 	}
 
 	src := p.LinkedInfoRegister
-	key, keyOK := concreteField(source, strings.TrimSpace(p.Field))
+	keyName := strings.TrimSpace(p.Field)
+	key, keyOK := concreteField(source, keyName)
+	if strings.EqualFold(keyName, "id") && (source.Kind == metadata.KindCatalog || source.Kind == metadata.KindDocument) {
+		key, keyOK = metadata.Field{Name: "id", RefEntity: source.Name}, true
+	}
 	register := lookup.GetInfoRegister(strings.TrimSpace(src.Name))
 	if !keyOK || register == nil {
 		return deny, fmt.Errorf("linked_inforeg requires an existing field and information register")
 	}
 	atFieldName := strings.TrimSpace(src.AtField)
-	if atFieldName == "" && (key.Type != metadata.FieldTypeString || key.RefEntity != "" || src.WhenMissing != nil) {
-		return deny, fmt.Errorf("linked_inforeg without at_field requires a string field")
+	if atFieldName == "" && ((key.RefEntity == "" && key.Type != metadata.FieldTypeString) || src.WhenMissing != nil) {
+		return deny, fmt.Errorf("linked_inforeg without at_field requires a string key, a typed reference or a row id")
 	}
 
 	var link *metadata.Field
@@ -65,11 +69,15 @@ func compileInfoRegisterLink(ctx context.Context, user *auth.User, dc DecisionCo
 		return deny, fmt.Errorf("linked_inforeg field %q must be a reference dimension", src.Field)
 	}
 
-	related := &storage.LinkedInfoRegister{Register: register, Link: *link}
+	typed := key.RefEntity != ""
+	if typed && !strings.EqualFold(key.RefEntity, link.RefEntity) {
+		return deny, fmt.Errorf("linked_inforeg dimension %q must reference %q", link.Name, key.RefEntity)
+	}
+	related := &storage.LinkedInfoRegister{Register: register, Link: *link, TypedKey: typed}
 	if atFieldName != "" {
 		dateField, ok := concreteField(source, atFieldName)
 		if !ok || dateField.Type != metadata.FieldTypeDate || dateField.PII || dateField.ReportPII ||
-			!register.Periodic || len(register.Dimensions) != 1 || !strings.EqualFold(key.RefEntity, link.RefEntity) {
+			!register.Periodic || len(register.Dimensions) != 1 || !typed || key.Name == "id" {
 			return deny, fmt.Errorf("linked_inforeg with at_field requires a date and a matching single reference dimension in a periodic register")
 		}
 		related.AtField = dateField.Name

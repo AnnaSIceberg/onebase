@@ -10,11 +10,12 @@ import (
 	"github.com/ivantit66/onebase/internal/metadata"
 )
 
-// LinkedInfoRegister supports text UUID matching and a dated typed reference.
+// LinkedInfoRegister resolves readable register rows for text UUIDs and typed references.
 type LinkedInfoRegister struct {
 	Register    *metadata.InfoRegister
 	Link        metadata.Field
 	Scope       *Predicate
+	TypedKey    bool
 	Match       func(uuid.UUID) (bool, error)
 	AtField     string
 	WhenMissing *Predicate
@@ -35,8 +36,12 @@ func (l *LinkedInfoRegister) predicateSQL(d Dialect, key string, args []any, nex
 	if scope != "" {
 		where += " AND (" + scope + ")"
 	}
-	source := "SELECT CAST(" + project + " AS TEXT) FROM " + metadata.InfoRegTableName(l.Register.Name) + " " + alias + " WHERE " + where
-	return "COALESCE((LOWER(TRIM(" + key + ")) IN (" + source + ")), FALSE)", append(args, params...), next, nil
+	if !l.TypedKey {
+		project = "CAST(" + project + " AS TEXT)"
+		key = "LOWER(TRIM(" + key + "))"
+	}
+	source := "SELECT " + project + " FROM " + metadata.InfoRegTableName(l.Register.Name) + " " + alias + " WHERE " + where
+	return "COALESCE((" + key + " IN (" + source + ")), FALSE)", append(args, params...), next, nil
 }
 
 func (l *LinkedInfoRegister) datedPredicateSQL(d Dialect, entity *metadata.Entity, keyColumn, qualifier string, nextArg int) (string, []any, int, error) {
@@ -111,7 +116,11 @@ func (db *DB) LinkedInfoRegisterMatchAt(ctx context.Context, linked *LinkedInfoR
 }
 
 func (db *DB) HasLinkedInfoRegister(ctx context.Context, linked *LinkedInfoRegister, id uuid.UUID) (bool, error) {
-	condition, args, _, err := linked.predicateSQL(db.dialect, db.dialect.Placeholder(1), []any{id.String()}, 2)
+	var key any = id.String()
+	if linked.TypedKey {
+		key = idArg(db.dialect, id)
+	}
+	condition, args, _, err := linked.predicateSQL(db.dialect, db.dialect.Placeholder(1), []any{key}, 2)
 	if err != nil {
 		return false, err
 	}

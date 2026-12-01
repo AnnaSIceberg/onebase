@@ -154,3 +154,53 @@ func TestDatedLinkedInfoRegisterSelectsLatestBeforeFiltering(t *testing.T) {
 		}
 	})
 }
+
+func TestTypedLinkedInfoRegisterFiltersCatalogRows(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		ctx := t.Context()
+		house := &metadata.Entity{Name: "House", Kind: metadata.KindCatalog}
+		linkField := metadata.Field{Name: "House", Type: metadata.FieldTypeString, RefEntity: house.Name}
+		register := &metadata.InfoRegister{Name: "Addresses", Dimensions: []metadata.Field{
+			linkField, {Name: "Branch", Type: metadata.FieldTypeString},
+		}}
+		if err := db.Migrate(ctx, []*metadata.Entity{house}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.MigrateInfoRegisters(ctx, []*metadata.InfoRegister{register}); err != nil {
+			t.Fatal(err)
+		}
+		own, foreign, unlinked := uuid.New(), uuid.New(), uuid.New()
+		for _, id := range []uuid.UUID{own, foreign, unlinked} {
+			if err := db.Upsert(ctx, house.Name, id, nil, house); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, record := range []struct {
+			house  uuid.UUID
+			branch string
+		}{{own, "own"}, {own, "shared"}, {foreign, "other"}} {
+			if err := db.InfoRegSet(ctx, register,
+				map[string]any{"House": record.house, "Branch": record.branch}, nil, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		link := &storage.LinkedInfoRegister{Register: register, Link: linkField, TypedKey: true,
+			Scope: &storage.Predicate{Field: "Branch", Op: "eq", Value: "own"}}
+		link.Match = func(id uuid.UUID) (bool, error) { return db.HasLinkedInfoRegister(ctx, link, id) }
+		rule := &storage.Predicate{Field: "id", LinkedInfoRegister: link}
+		params := storage.ListParams{RowFilter: rule}
+		count, err := db.CountList(ctx, house.Name, house, params)
+		if err != nil || count != 1 {
+			t.Fatalf("catalog count = %d, %v; want 1", count, err)
+		}
+		for _, id := range []uuid.UUID{own, foreign, unlinked} {
+			visible, err := db.ListContainsID(ctx, house.Name, house, id, params)
+			if err != nil || visible != (id == own) {
+				t.Fatalf("SQL membership for %s = %t, %v", id, visible, err)
+			}
+			if got := storage.MatchPredicateWithRefs(map[string]any{"id": id}, rule, nil); got != (id == own) {
+				t.Fatalf("row membership for %s = %t", id, got)
+			}
+		}
+	})
+}

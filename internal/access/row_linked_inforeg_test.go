@@ -75,3 +75,26 @@ func TestLinkedInfoRegisterRequiresReadAndScope(t *testing.T) {
 		t.Fatalf("register predicate scope = %+v", link)
 	}
 }
+
+func TestLinkedInfoRegisterValidatesTypedRowID(t *testing.T) {
+	house := &metadata.Entity{Name: "House", Kind: metadata.KindCatalog}
+	street := &metadata.Entity{Name: "Street", Kind: metadata.KindCatalog}
+	register := &metadata.InfoRegister{Name: "HouseAddresses", Dimensions: []metadata.Field{
+		{Name: "House", RefEntity: house.Name},
+		{Name: "Street", RefEntity: street.Name},
+	}}
+	lookup := registerLinksLookup{
+		scopedLookup: scopedLookup{entities: map[string]*metadata.Entity{house.Name: house, street.Name: street}},
+		register:     register,
+	}
+	policy := auth.RowPolicy{Field: "id", LinkedInfoRegister: &auth.RowLinkedInfoRegister{
+		Name: register.Name, Field: "House",
+	}}
+	if err := ValidatePolicyWithLookup(policy, house, lookup); err != nil {
+		t.Fatal(err)
+	}
+	policy.LinkedInfoRegister.Field = "Street"
+	if err := ValidatePolicyWithLookup(policy, house, lookup); err == nil {
+		t.Fatal("linked register accepted a dimension that refers to a different catalog")
+	}
+}
