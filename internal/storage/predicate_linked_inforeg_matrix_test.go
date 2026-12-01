@@ -3,6 +3,7 @@ package storage_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/dbtest"
@@ -79,6 +80,77 @@ func TestLinkedInfoRegisterPredicateSQLAndRowMatch(t *testing.T) {
 			if label := row["Label"]; label != "shared" && label != "historic" {
 				t.Errorf("unexpected cache row: %s", label)
 			}
+		}
+	})
+}
+
+func TestDatedLinkedInfoRegisterSelectsLatestBeforeFiltering(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		ctx := t.Context()
+		master := &metadata.Entity{Name: "DatedMaster", Kind: metadata.KindCatalog}
+		key := metadata.Field{Name: "Master", Type: metadata.FieldTypeString, RefEntity: master.Name}
+		direction := metadata.Field{Name: "Direction", Type: metadata.FieldTypeString}
+		history := &metadata.InfoRegister{Name: "DatedAssignments", Periodic: true,
+			Dimensions: []metadata.Field{key}, Resources: []metadata.Field{direction}}
+		source := &metadata.InfoRegister{Name: "DatedRecords", Periodic: true,
+			Dimensions: []metadata.Field{key}, Resources: []metadata.Field{direction}}
+		if err := db.Migrate(ctx, []*metadata.Entity{master}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.MigrateInfoRegisters(ctx, []*metadata.InfoRegister{history, source}); err != nil {
+			t.Fatal(err)
+		}
+		moved, legacy := uuid.New(), uuid.New()
+		for _, id := range []uuid.UUID{moved, legacy} {
+			if err := db.Upsert(ctx, master.Name, id, nil, master); err != nil {
+				t.Fatal(err)
+			}
+		}
+		before := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+		first, transfer := before.AddDate(0, 1, 0), before.AddDate(0, 2, 0)
+		movedKey := map[string]any{"Master": moved}
+		if err := db.InfoRegSet(ctx, history, movedKey, map[string]any{"Direction": "own"}, &first); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.InfoRegSet(ctx, history, movedKey, map[string]any{"Direction": "foreign"}, &transfer); err != nil {
+			t.Fatal(err)
+		}
+		own := &storage.Predicate{Field: "Direction", Op: "eq", Value: "own"}
+		link := &storage.LinkedInfoRegister{Register: history, Link: key, AtField: "period", Scope: own, WhenMissing: own}
+		link.MatchAt = func(id uuid.UUID, at any) (*bool, error) {
+			return db.LinkedInfoRegisterMatchAt(ctx, link, id, at)
+		}
+		rule := &storage.Predicate{Field: "Master", LinkedInfoRegister: link}
+		cases := []struct {
+			master    uuid.UUID
+			date      time.Time
+			direction string
+			allowed   bool
+		}{
+			{moved, before, "foreign", false},
+			{moved, first, "foreign", true},
+			{moved, transfer, "own", false},
+			{moved, transfer.AddDate(0, 0, 1), "own", false},
+			{legacy, first, "own", true},
+			{legacy, transfer, "foreign", false},
+		}
+		for _, c := range cases {
+			dims := map[string]any{"Master": c.master}
+			if err := db.InfoRegSet(ctx, source, dims, map[string]any{"Direction": c.direction}, &c.date); err != nil {
+				t.Fatal(err)
+			}
+			row := map[string]any{"Master": c.master, "period": c.date, "Direction": c.direction}
+			if allowed := storage.MatchPredicateWithRefs(row, rule, nil); allowed != c.allowed {
+				t.Errorf("%s on %s: row permission = %t, want %t", c.master, c.date, allowed, c.allowed)
+			}
+			allowed, err := db.InfoRegExactMatchesRowFilter(ctx, source, dims, &c.date, rule)
+			if err != nil || allowed != c.allowed {
+				t.Errorf("%s on %s: exact SQL permission = %t, want %t (error: %v)", c.master, c.date, allowed, c.allowed, err)
+			}
+		}
+		count, err := db.InfoRegCount(ctx, source, storage.RegFilter{RowFilter: rule})
+		if err != nil || count != 2 {
+			t.Fatalf("want two authorized records, got %d (error: %v)", count, err)
 		}
 	})
 }

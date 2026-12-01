@@ -42,10 +42,12 @@ type RowLinkedDocument struct {
 	Fields []string `yaml:"fields" json:"fields"`
 }
 
-// RowLinkedInfoRegister binds a string UUID to a typed reference in a readable register.
+// RowLinkedInfoRegister matches a reference in a readable information register.
 type RowLinkedInfoRegister struct {
-	Name  string `yaml:"name" json:"name"`
-	Field string `yaml:"field" json:"field"`
+	Name        string     `yaml:"name" json:"name"`
+	Field       string     `yaml:"field" json:"field"`
+	AtField     string     `yaml:"at_field,omitempty" json:"at_field,omitempty"`
+	WhenMissing *RowPolicy `yaml:"when_missing,omitempty" json:"when_missing,omitempty"`
 }
 
 // RowTablePart restricts a parent to those with a matching child row.
