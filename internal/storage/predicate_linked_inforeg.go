@@ -73,20 +73,29 @@ func (l *LinkedInfoRegister) datedPredicateSQL(d Dialect, entity *metadata.Entit
 		fallback = "FALSE"
 	}
 	key := qualifyPredicateColumn(qualifier, keyColumn)
-	date := qualifyPredicateColumn(qualifier, dateColumn)
-	subquery := l.latestScopeSQL(key, date, scope, alias)
+	date := linkedAssignmentTime(d, qualifyPredicateColumn(qualifier, dateColumn))
+	subquery := l.latestScopeSQL(d, key, date, scope, alias)
 	return "(" + key + " IS NOT NULL AND " + date + " IS NOT NULL AND COALESCE((" + subquery + "), (" +
 		fallback + "), FALSE))", append(args, params...), after, nil
 }
 
 // The predicate is computed on the selected row so a later inaccessible
 // assignment cannot make an earlier accessible row current again.
-func (l *LinkedInfoRegister) latestScopeSQL(key, date, scope, alias string) string {
+func (l *LinkedInfoRegister) latestScopeSQL(d Dialect, key, date, scope, alias string) string {
 	if scope == "" {
 		scope = "TRUE"
 	}
-	return fmt.Sprintf("SELECT CASE WHEN (%s) THEN TRUE ELSE FALSE END FROM %s AS %s WHERE %s.%s = %s AND %s.period <= %s ORDER BY %s.period DESC LIMIT 1",
-		scope, metadata.InfoRegTableName(l.Register.Name), alias, alias, metadata.ColumnName(l.Link), key, alias, date, alias)
+	period := linkedAssignmentTime(d, alias+".period")
+	return fmt.Sprintf("SELECT CASE WHEN (%s) THEN TRUE ELSE FALSE END FROM %s AS %s WHERE %s.%s = %s AND %s <= %s ORDER BY %s DESC LIMIT 1",
+		scope, metadata.InfoRegTableName(l.Register.Name), alias, alias, metadata.ColumnName(l.Link), key, period, date, period)
+}
+
+// SQLite stores entity and register dates in different text formats.
+func linkedAssignmentTime(d Dialect, expression string) string {
+	if d.Name() == "sqlite" {
+		return "ob_utc_datetime(" + expression + ")"
+	}
+	return expression
 }
 
 func (db *DB) LinkedInfoRegisterMatchAt(ctx context.Context, linked *LinkedInfoRegister, id uuid.UUID, at any) (*bool, error) {
@@ -99,9 +108,14 @@ func (db *DB) LinkedInfoRegisterMatchAt(ctx context.Context, linked *LinkedInfoR
 	if err != nil {
 		return nil, err
 	}
-	subquery := linked.latestScopeSQL(d.Placeholder(next), d.Placeholder(next+1), scope, alias)
+	point, ok := predicateTimeValue(at)
+	if !ok {
+		return nil, fmt.Errorf("invalid dated linked_inforeg timestamp")
+	}
+	date := linkedAssignmentTime(d, d.Placeholder(next+1))
+	subquery := linked.latestScopeSQL(d, d.Placeholder(next), date, scope, alias)
 	var match sql.NullBool
-	if err := db.QueryRow(ctx, "SELECT ("+subquery+")", append(args, idArg(d, id), at)...).Scan(&match); err != nil {
+	if err := db.QueryRow(ctx, "SELECT ("+subquery+")", append(args, idArg(d, id), point.UTC())...).Scan(&match); err != nil {
 		return nil, err
 	}
 	if !match.Valid {
