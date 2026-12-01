@@ -35,15 +35,19 @@ func rowLinkCompiler(ctx context.Context, user *auth.User, dc DecisionContext, r
 		}
 		deny := storage.Predicate{Deny: true}
 		src := p.LinkedDocument
-		if op != "read" || dc.Lookup == nil || len(p.All) != 0 || len(p.Any) != 0 || p.Not != nil ||
+		useRowID := source != nil && (source.Kind == metadata.KindCatalog || source.Kind == metadata.KindDocument) && strings.EqualFold(p.Field, "id")
+		if (op != "read" && !(op == "write" && useRowID)) || dc.Lookup == nil || len(p.All) != 0 || len(p.Any) != 0 || p.Not != nil ||
 			p.Op != "" || p.SameAs != "" || p.Value.User != "" || p.Value.UserAttr != "" ||
 			p.Value.UserCard != nil || p.Value.LiteralSet || p.Value.Literal != nil || p.Value.List != nil {
-			return deny, fmt.Errorf("linked_document is a read predicate on a reference field")
+			return deny, fmt.Errorf("linked_document requires a read reference or an immutable row id")
 		}
 		if ctx.Value(linkedDocumentScopeKey{}) != nil {
 			return deny, fmt.Errorf("nested linked_document is not supported")
 		}
 		ref, ok := referenceField(source, strings.TrimSpace(p.Field))
+		if useRowID {
+			ref, ok = metadata.Field{Name: "id", RefEntity: source.Name}, true
+		}
 		doc := dc.Lookup.GetEntity(strings.TrimSpace(src.Name))
 		if !ok || doc == nil || doc.Kind != metadata.KindDocument || len(src.Fields) == 0 {
 			return deny, fmt.Errorf("linked_document requires a reference, a document and its reference paths")
