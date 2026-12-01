@@ -2023,7 +2023,14 @@ const tplHead = `
 .ob-report-compact .report-block>form>div[style*="margin-bottom"]{margin-bottom:4px!important;gap:4px 8px!important}
 @media(max-width:640px){.ob-report-titlebar{align-items:flex-start}.ob-report-commandbar{width:100%}}
 </style>{{end}}
-{{with .FormColorContrastCSS}}<style id="ob-form-color-contrast">{{.}}</style>{{end}}
+{{with .FormColorContrastFactor}}<style id="ob-form-color-contrast" data-factor="{{.}}">
+#main-form{--ob-form-standard-border:var(--ob-contrast-standard-border,#e2e8f0)}
+[style*="--ob-form-panel-background:"]{background:var(--ob-contrast-panel-background,var(--ob-form-panel-background))!important}
+body .form-group.ob-field-border input:not([type=checkbox]):not([type=radio]),body .form-group.ob-field-border select,body .form-group.ob-field-border textarea{border-color:var(--ob-contrast-field-border,var(--ob-field-border))}
+body .ob-grid.ob-th-bg .slick-header-columns,body .ob-grid.ob-th-bg .slick-header-column,body .tp-table.ob-th-bg th{background:var(--ob-contrast-th-bg,var(--ob-th-bg))}
+body .ob-grid.ob-th-border .slick-header-columns,body .tp-table.ob-th-border th{border-bottom-color:var(--ob-contrast-th-border,var(--ob-th-border))}
+body .ob-grid.ob-th-border .slick-header-column{border-right-color:var(--ob-contrast-th-border,var(--ob-th-border))}
+</style><script defer src="/static/form-color-contrast.js"></script>{{end}}
 {{if .AutoFormDensity}}<style id="ob-auto-form-density-css">
 /* Only role-selected automatic forms receive these rules; no new JS/SQL. */
 .ob-auto-form-density{--ob-auto-gap:8px;--ob-auto-pad:12px;--ob-auto-height:28px;--ob-auto-font:13px}
