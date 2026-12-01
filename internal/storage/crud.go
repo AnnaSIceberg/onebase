@@ -1351,15 +1351,27 @@ func (db *DB) ListContainsID(ctx context.Context, entityName string, entity *met
 
 // GetTablePartRows returns rows of a tablepart for a given parent id, ordered by строка.
 func (db *DB) GetTablePartRows(ctx context.Context, entityName, tpName string, parentID uuid.UUID, tp metadata.TablePart) ([]map[string]any, error) {
+	return db.GetTablePartRowsForRead(ctx, entityName, tpName, parentID, tp, nil)
+}
+
+func (db *DB) GetTablePartRowsForRead(ctx context.Context, entityName, tpName string, parentID uuid.UUID, tp metadata.TablePart, filter *Predicate) ([]map[string]any, error) {
 	d := db.dialect
 	table := metadata.TablePartTableName(entityName, tpName)
 	cols := []string{"строка"}
 	for _, f := range tp.Fields {
 		cols = append(cols, metadata.ColumnName(f))
 	}
-	query := fmt.Sprintf("SELECT %s FROM %s WHERE parent_id = %s ORDER BY строка",
+	query := fmt.Sprintf("SELECT %s FROM %s WHERE parent_id = %s",
 		strings.Join(cols, ", "), table, d.Placeholder(1))
-	rows, err := db.Query(ctx, query, idArg(d, parentID))
+	condition, values, _, err := PredicateSQLQualified(d, &metadata.Entity{Fields: tp.Fields}, filter, 2, table)
+	if err != nil {
+		return nil, err
+	}
+	if condition != "" {
+		query += " AND (" + condition + ")"
+	}
+	args := append([]any{idArg(d, parentID)}, values...)
+	rows, err := db.Query(ctx, query+" ORDER BY строка", args...)
 	if err != nil {
 		return nil, fmt.Errorf("get tablepart %s.%s: %w", entityName, tpName, err)
 	}

@@ -1198,7 +1198,7 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 			canonicalFields["_version"] = version
 		}
 		for _, tp := range entity.TableParts {
-			rows, rowsErr := s.store.GetTablePartRows(r.Context(), entity.Name, tp.Name, obj.ID, tp)
+			rows, rowsErr := s.getTablePartRowsForRead(r.Context(), entity, tp, obj.ID)
 			if rowsErr != nil {
 				w.WriteHeader(http.StatusInternalServerError)
 				resp := s.serializeManagedFormEventState(r.Context(), form, entity, obj, nil, msgs).response(false)
@@ -1865,7 +1865,7 @@ func (s *Server) mergePersistedTablePartsUnchanged(
 		if !tpRowsEqual(obj.TablePartRows[tp.Name], lastSaved[tp.Name], tp) {
 			continue
 		}
-		fresh, err := s.store.GetTablePartRows(ctx, entity.Name, tp.Name, obj.ID, tp)
+		fresh, err := s.getTablePartRowsForRead(ctx, entity, tp, obj.ID)
 		if err != nil {
 			continue
 		}

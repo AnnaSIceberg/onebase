@@ -47,7 +47,7 @@ func (s *Server) loadDetailPanelSnapshot(
 
 		tablePartRows := make(map[string][]map[string]any, len(entity.TableParts))
 		for _, tablePart := range entity.TableParts {
-			rows, err := s.store.GetTablePartRows(snapshotCtx, entity.Name, tablePart.Name, id, tablePart)
+			rows, err := s.getTablePartRowsForRead(snapshotCtx, entity, tablePart, id)
 			if err != nil {
 				return fmt.Errorf("табличная часть %s: %w", tablePart.Name, err)
 			}

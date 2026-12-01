@@ -128,7 +128,7 @@ func (s *Server) loadPrintContext(r *http.Request, entity *metadata.Entity, id u
 	s.maskRecord(r.Context(), entity, row)
 	tpRows := make(map[string][]map[string]any)
 	for _, tp := range entity.TableParts {
-		rows, _ := s.store.GetTablePartRows(r.Context(), entity.Name, tp.Name, id, tp)
+		rows, _ := s.getTablePartRowsForRead(r.Context(), entity, tp, id)
 		tpRows[tp.Name] = rows
 	}
 	refs := s.buildPrintRefs(r.Context(), row, entity, tpRows)
@@ -474,7 +474,7 @@ func (s *Server) buildDSLPF(w http.ResponseWriter, r *http.Request, entity *meta
 
 	tpRows := make(map[string][]map[string]any)
 	for _, tp := range entity.TableParts {
-		rows, _ := s.store.GetTablePartRows(r.Context(), entity.Name, tp.Name, id, tp)
+		rows, _ := s.getTablePartRowsForRead(r.Context(), entity, tp, id)
 		tpRows[tp.Name] = rows
 	}
 

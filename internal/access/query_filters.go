@@ -59,9 +59,19 @@ func QueryRowFiltersWithContext(ctx context.Context, u *auth.User, entities []*m
 		return nil
 	}
 	for _, e := range entities {
-		if e != nil {
-			if err := add(string(e.Kind), e.Name, e); err != nil {
+		if e == nil {
+			continue
+		}
+		if err := add(string(e.Kind), e.Name, e); err != nil {
+			return nil, err
+		}
+		for _, part := range e.TableParts {
+			filter, err := TablePartReadFilter(ctx, u, part, dc)
+			if err != nil {
 				return nil, err
+			}
+			if filter != nil {
+				out[query.SourceRef{Kind: string(e.Kind), Name: e.Name, TablePart: part.Name}] = filter
 			}
 		}
 	}
