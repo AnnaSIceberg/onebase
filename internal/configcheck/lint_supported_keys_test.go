@@ -127,3 +127,42 @@ post_and_close_hiden: true
 		})
 	}
 }
+
+func TestRunFullWithLint_TablePartReferenceScopes(t *testing.T) {
+	for _, optionalKey := range []string{"allow_empty", "allow_emtpy"} {
+		t.Run(optionalKey, func(t *testing.T) {
+			dir := t.TempDir()
+			mkFile(t, filepath.Join(dir, "catalogs", "Заказы.yaml"), `name: Заказы
+fields:
+  - {name: Наименование, type: string}
+tableparts:
+  - name: Строки
+    read_rows_by_references:
+      - {field: Заказ, `+optionalKey+`: true}
+    fields:
+      - {name: Заказ, type: 'reference:Заказы'}
+`)
+			result := RunFullWithOptions(dir, Options{Lint: true})
+			if !result.OK {
+				t.Fatalf("configuration failed to load: %+v", result.Issues)
+			}
+			var unknown []Issue
+			for _, warning := range result.Warnings {
+				if warning.Code == "metadata.unvalidated-key" {
+					unknown = append(unknown, warning)
+				}
+			}
+			switch optionalKey {
+			case "allow_empty":
+				if len(unknown) != 0 {
+					t.Fatalf("valid table part keys reported as unknown: %+v", unknown)
+				}
+			default:
+				const key = "tableparts[].read_rows_by_references[].allow_emtpy"
+				if len(unknown) != 1 || !strings.Contains(unknown[0].Message, strconv.Quote(key)) {
+					t.Fatalf("expected a warning for %q, got %+v", key, unknown)
+				}
+			}
+		})
+	}
+}

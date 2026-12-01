@@ -390,8 +390,9 @@ func fieldYAMLSchema(allowRequired bool) *yamlLintSchema {
 
 func tablePartYAMLSchema(allowRequired bool) *yamlLintSchema {
 	return with(obj("name", "title", "read_rows_by_reference", "write_visible_rows"), map[string]*yamlLintSchema{
-		"titles": freeMap(),
-		"fields": seq(fieldYAMLSchema(allowRequired)),
+		"titles":                  freeMap(),
+		"fields":                  seq(fieldYAMLSchema(allowRequired)),
+		"read_rows_by_references": seq(obj("field", "allow_empty")),
 	})
 }
 
