@@ -15,6 +15,10 @@ type linkedInfoRegisterResolver interface {
 	HasLinkedInfoRegister(context.Context, *storage.LinkedInfoRegister, uuid.UUID) (bool, error)
 }
 
+type optionalInfoRegisterResolver interface {
+	LinkedInfoRegisterMatchIfPresent(context.Context, *storage.LinkedInfoRegister, uuid.UUID) (*bool, error)
+}
+
 type datedInfoRegisterResolver interface {
 	LinkedInfoRegisterMatchAt(context.Context, *storage.LinkedInfoRegister, uuid.UUID, any) (*bool, error)
 }
@@ -49,7 +53,7 @@ func compileInfoRegisterLink(ctx context.Context, user *auth.User, dc DecisionCo
 		return deny, fmt.Errorf("linked_inforeg requires an existing field and information register")
 	}
 	atFieldName := strings.TrimSpace(src.AtField)
-	if atFieldName == "" && ((key.RefEntity == "" && key.Type != metadata.FieldTypeString) || src.WhenMissing != nil) {
+	if atFieldName == "" && key.RefEntity == "" && key.Type != metadata.FieldTypeString {
 		return deny, fmt.Errorf("linked_inforeg without at_field requires a string key, a typed reference or a row id")
 	}
 
@@ -81,14 +85,17 @@ func compileInfoRegisterLink(ctx context.Context, user *auth.User, dc DecisionCo
 			return deny, fmt.Errorf("linked_inforeg with at_field requires a date and a matching single reference dimension in a periodic register")
 		}
 		related.AtField = dateField.Name
-		if src.WhenMissing != nil {
-			fallback, err := compilePolicy(*src.WhenMissing, user, source, dc.Lookup, rowLinkCompiler(
-				context.WithValue(ctx, linkedInfoRegisterScopeKey{}, true), user, dc, source, op, lint))
-			if err != nil {
-				return deny, err
-			}
-			related.WhenMissing = &fallback
+	}
+	if src.WhenMissing != nil {
+		if related.AtField == "" && key.Name != "id" {
+			return deny, fmt.Errorf("undated linked_inforeg when_missing requires a row id")
 		}
+		fallback, err := compilePolicy(*src.WhenMissing, user, source, dc.Lookup, rowLinkCompiler(
+			context.WithValue(ctx, linkedInfoRegisterScopeKey{}, true), user, dc, source, op, lint))
+		if err != nil {
+			return deny, err
+		}
+		related.WhenMissing = &fallback
 	}
 	if !lint {
 		if dc.LinkedInfoRegisters == nil {
@@ -108,6 +115,14 @@ func compileInfoRegisterLink(ctx context.Context, user *auth.User, dc DecisionCo
 			}
 			related.MatchAt = func(id uuid.UUID, at any) (*bool, error) {
 				return resolver.LinkedInfoRegisterMatchAt(ctx, related, id, at)
+			}
+		} else if related.WhenMissing != nil {
+			resolver, ok := dc.LinkedInfoRegisters.(optionalInfoRegisterResolver)
+			if !ok {
+				return deny, fmt.Errorf("optional linked_inforeg storage is unavailable")
+			}
+			related.MatchIfPresent = func(id uuid.UUID) (*bool, error) {
+				return resolver.LinkedInfoRegisterMatchIfPresent(ctx, related, id)
 			}
 		} else {
 			related.Match = func(id uuid.UUID) (bool, error) {

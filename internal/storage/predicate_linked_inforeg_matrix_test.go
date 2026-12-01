@@ -167,7 +167,9 @@ func TestDatedLinkedInfoRegisterSelectsLatestBeforeFiltering(t *testing.T) {
 func TestTypedLinkedInfoRegisterFiltersCatalogRows(t *testing.T) {
 	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
 		ctx := t.Context()
-		house := &metadata.Entity{Name: "House", Kind: metadata.KindCatalog}
+		house := &metadata.Entity{Name: "House", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+			{Name: "Draft", Type: metadata.FieldTypeBool},
+		}}
 		linkField := metadata.Field{Name: "House", Type: metadata.FieldTypeString, RefEntity: house.Name}
 		register := &metadata.InfoRegister{Name: "Addresses", Dimensions: []metadata.Field{
 			linkField, {Name: "Branch", Type: metadata.FieldTypeString},
@@ -180,7 +182,7 @@ func TestTypedLinkedInfoRegisterFiltersCatalogRows(t *testing.T) {
 		}
 		own, foreign, unlinked := uuid.New(), uuid.New(), uuid.New()
 		for _, id := range []uuid.UUID{own, foreign, unlinked} {
-			if err := db.Upsert(ctx, house.Name, id, nil, house); err != nil {
+			if err := db.Upsert(ctx, house.Name, id, map[string]any{"Draft": id != own}, house); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -209,6 +211,25 @@ func TestTypedLinkedInfoRegisterFiltersCatalogRows(t *testing.T) {
 			}
 			if got := storage.MatchPredicateWithRefs(map[string]any{"id": id}, rule, nil); got != (id == own) {
 				t.Fatalf("row membership for %s = %t", id, got)
+			}
+		}
+		link.WhenMissing = &storage.Predicate{Field: "Draft", Op: "eq", Value: true}
+		link.MatchIfPresent = func(id uuid.UUID) (*bool, error) {
+			return db.LinkedInfoRegisterMatchIfPresent(ctx, link, id)
+		}
+		count, err = db.CountList(ctx, house.Name, house, params)
+		if err != nil || count != 2 {
+			t.Fatalf("catalog count with drafts = %d, %v; want 2", count, err)
+		}
+		for _, id := range []uuid.UUID{own, foreign, unlinked} {
+			want := id != foreign
+			visible, err := db.ListContainsID(ctx, house.Name, house, id, params)
+			if err != nil || visible != want {
+				t.Fatalf("draft SQL membership for %s = %t, %v; want %t", id, visible, err, want)
+			}
+			row := map[string]any{"id": id, "Draft": id != own}
+			if got := storage.MatchPredicateWithRefs(row, rule, nil); got != want {
+				t.Fatalf("draft row membership for %s = %t; want %t", id, got, want)
 			}
 		}
 	})

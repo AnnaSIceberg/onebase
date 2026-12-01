@@ -143,7 +143,11 @@ func predicateSQL(d Dialect, entity *metadata.Entity, p Predicate, nextArg int, 
 		if !valid {
 			return "", nil, nextArg, fmt.Errorf("linked_inforeg has an incompatible key field %q", p.Field)
 		}
-		return p.LinkedInfoRegister.predicateSQL(d, qualifyPredicateColumn(qualifier, col), nil, nextArg)
+		key := qualifyPredicateColumn(qualifier, col)
+		if p.LinkedInfoRegister.WhenMissing != nil {
+			return p.LinkedInfoRegister.predicateWithMissingSQL(d, entity, key, qualifier, nextArg)
+		}
+		return p.LinkedInfoRegister.predicateSQL(d, key, nil, nextArg)
 	}
 	if p.RefPredicate != nil {
 		return referencePredicateSQL(d, entity, p, nextArg, qualifier)
@@ -790,6 +794,19 @@ func matchPredicateTruth(row map[string]any, p Predicate, resolver PredicateRefR
 				return predicateFalse
 			}
 			id = parsed
+		}
+		if linked := p.LinkedInfoRegister; linked.WhenMissing != nil {
+			if linked.MatchIfPresent == nil {
+				return predicateUnknown
+			}
+			matches, err := linked.MatchIfPresent(id)
+			if err != nil {
+				return predicateUnknown
+			}
+			if matches == nil {
+				return matchPredicateTruth(row, *linked.WhenMissing, resolver)
+			}
+			return predicateTruthFromBool(*matches)
 		}
 		if p.LinkedInfoRegister.Match == nil {
 			return predicateUnknown

@@ -26,7 +26,12 @@ func rowLinkCompiler(ctx context.Context, user *auth.User, dc DecisionContext, r
 			return compileUniqueCatalogKey(ctx, p, source, dc, lint)
 		}
 		if p.LinkedInfoRegister != nil {
-			return compileInfoRegisterLink(ctx, user, dc, op, lint, p, source)
+			// A referenced row is read while authorizing its dependent write.
+			relationOp := op
+			if op == "write" && !strings.EqualFold(source.Name, root.Name) {
+				relationOp = "read"
+			}
+			return compileInfoRegisterLink(ctx, user, dc, relationOp, lint, p, source)
 		}
 		if p.TablePart != nil {
 			// A reference policy reads the existing related object even when
