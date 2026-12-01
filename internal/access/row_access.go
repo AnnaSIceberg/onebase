@@ -346,6 +346,11 @@ func referenceField(entity *metadata.Entity, field string) (metadata.Field, bool
 	if entity == nil {
 		return metadata.Field{}, false
 	}
+	if strings.EqualFold(field, metadata.FormChoiceParentField) {
+		if parent := metadata.FormChoiceParentFieldOf(entity); parent != nil {
+			return *parent, true
+		}
+	}
 	for _, f := range entity.Fields {
 		if strings.EqualFold(f.Name, field) && f.RefEntity != "" {
 			return f, true
