@@ -2,6 +2,7 @@ package storage_test
 
 import (
 	"context"
+	"maps"
 	"testing"
 
 	"github.com/google/uuid"
@@ -97,6 +98,81 @@ func TestTablePartExistsAgreesForListAndCard(t *testing.T) {
 			if visible != 2 {
 				t.Errorf("alias %s: got %d visible documents, want 2", alias, visible)
 			}
+		}
+	})
+}
+
+func TestTablePartOwnerValueMatchesTrimSpace(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		ctx := context.Background()
+		key := metadata.Field{Name: "Key", Type: metadata.FieldTypeString}
+		part := metadata.TablePart{
+			Name:   "Branches",
+			Fields: []metadata.Field{{Name: "Branch", Type: metadata.FieldTypeString}},
+		}
+		owner := &metadata.Entity{Name: "ScopeConnection", Kind: metadata.KindCatalog,
+			Fields: []metadata.Field{key}, TableParts: []metadata.TablePart{part}}
+		rate := &metadata.Entity{Name: "ScopeRate", Kind: metadata.KindCatalog,
+			Fields: []metadata.Field{{Name: "Base", Type: metadata.FieldTypeString}}}
+		if err := db.Migrate(ctx, []*metadata.Entity{owner, rate}); err != nil {
+			t.Fatal(err)
+		}
+		exists := &storage.TablePartExists{Owner: owner, Part: &part, OwnerValueField: &key,
+			Scope: &storage.Predicate{Field: "Branch", Op: "eq", Value: "own"}}
+		exists.MatchOwnerValue = func(value string) (bool, error) {
+			return db.HasMatchingTablePartValue(ctx, exists, value)
+		}
+		predicate := &storage.Predicate{Field: "Base", TablePartExists: exists}
+		cases := []struct {
+			value, name, branch string
+			deleted, visible    bool
+		}{
+			{"МСК", "\tМСК\r\n", "own", false, true},
+			{"СПБ", "\u00A0СПБ\u3000", "own", false, true},
+			{"Регионы", "Регионы", "foreign", false, false},
+			{"Архив", "\u0085Архив\u2028", "own", true, false},
+			{"", "\t \u202F", "own", false, false},
+			{"Ремонт Деталей", "\u2007Ремонт Деталей ", "own", false, true},
+			{"РемонтДеталей", "\u2007Ремонт Деталей ", "own", false, false},
+		}
+		want := make(map[string]bool)
+		for _, tc := range cases {
+			ownerID := uuid.New()
+			if err := db.Upsert(ctx, owner.Name, ownerID, map[string]any{"Key": tc.name}, owner); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.UpsertTablePartRows(ctx, owner.Name, part.Name, ownerID,
+				[]map[string]any{{"Branch": tc.branch}}, part); err != nil {
+				t.Fatal(err)
+			}
+			if tc.deleted {
+				if err := db.MarkForDeletion(ctx, owner.Name, ownerID, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := db.Upsert(ctx, rate.Name, uuid.New(), map[string]any{"Base": tc.value}, rate); err != nil {
+				t.Fatal(err)
+			}
+			if tc.visible {
+				want[tc.value] = true
+			}
+		}
+		for _, tc := range cases {
+			match, err := db.HasMatchingTablePartValue(ctx, exists, tc.value)
+			if err != nil || match != tc.visible {
+				t.Errorf("value %q: match = %v, want %v, error %v", tc.value, match, tc.visible, err)
+			}
+		}
+		rows, err := db.List(ctx, rate.Name, rate, storage.ListParams{RowFilter: predicate, RowFilterEvaluated: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make(map[string]bool)
+		for _, row := range rows {
+			got[row["Base"].(string)] = true
+		}
+		if !maps.Equal(got, want) {
+			t.Errorf("visible values = %v, want %v", got, want)
 		}
 	})
 }
