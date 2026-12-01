@@ -130,11 +130,11 @@ func DeniedReadSource(u *auth.User, sources []query.SourceRef) string {
 // Scope lookups are reused during one query compilation. Each request sees
 // fresh card data, including a revocation made since the previous request.
 type queryUserCardKey struct {
-	user, account, field string
-	card                 *metadata.Entity
-	part                 *metadata.TablePart
-	columnPath           string
-	fallbackToReference  bool
+	user, account, field     string
+	card                     *metadata.Entity
+	part                     *metadata.TablePart
+	columnPath, catalogMatch string
+	fallbackToReference      bool
 }
 
 type queryUserCardResolver struct {
@@ -145,7 +145,7 @@ type queryUserCardResolver struct {
 func (r *queryUserCardResolver) ReadUserCardSource(ctx context.Context, desc storage.UserCardDescriptor, user string) (storage.UserCardValue, error) {
 	key := queryUserCardKey{
 		user: user, card: desc.Catalog, account: desc.AccountField.Name, field: desc.Field.Name, part: desc.TablePart,
-		columnPath: desc.ColumnPath(), fallbackToReference: desc.FallbackToReference,
+		columnPath: desc.ColumnPath(), catalogMatch: desc.CatalogMatchKey(), fallbackToReference: desc.FallbackToReference,
 	}
 	if got, ok := r.values[key]; ok {
 		return got, nil

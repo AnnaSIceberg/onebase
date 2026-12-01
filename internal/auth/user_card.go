@@ -10,13 +10,24 @@ import (
 
 // UserCardSource selects a scalar or a set from one catalog linked to the login.
 type UserCardSource struct {
-	Catalog             string `yaml:"catalog" json:"catalog"`
-	AccountField        string `yaml:"account_field" json:"account_field"`
-	Field               string `yaml:"field,omitempty" json:"field,omitempty"`
-	TablePart           string `yaml:"table_part,omitempty" json:"table_part,omitempty"`
-	Column              string `yaml:"column,omitempty" json:"column,omitempty"`
-	FallbackToReference bool   `yaml:"fallback_to_reference,omitempty" json:"fallback_to_reference,omitempty"`
-	Shorthand           bool   `yaml:"-" json:"-"`
+	Catalog             string                `yaml:"catalog" json:"catalog"`
+	AccountField        string                `yaml:"account_field" json:"account_field"`
+	Field               string                `yaml:"field,omitempty" json:"field,omitempty"`
+	TablePart           string                `yaml:"table_part,omitempty" json:"table_part,omitempty"`
+	Column              string                `yaml:"column,omitempty" json:"column,omitempty"`
+	FallbackToReference bool                  `yaml:"fallback_to_reference,omitempty" json:"fallback_to_reference,omitempty"`
+	MatchCatalog        *UserCardCatalogMatch `yaml:"match_catalog,omitempty" json:"match_catalog,omitempty"`
+	Shorthand           bool                  `yaml:"-" json:"-"`
+}
+
+type UserCardCatalogMatch struct {
+	Catalog string              `yaml:"catalog" json:"catalog"`
+	Pairs   []UserCardFieldPair `yaml:"pairs" json:"pairs"`
+}
+
+type UserCardFieldPair struct {
+	Source string `yaml:"source" json:"source"`
+	Target string `yaml:"target" json:"target"`
 }
 
 func (s *UserCardSource) UnmarshalYAML(n *yaml.Node) error {
@@ -39,7 +50,7 @@ func (s *UserCardSource) UnmarshalYAML(n *yaml.Node) error {
 		}
 		seen[k] = true
 		switch k {
-		case "catalog", "account_field", "field", "table_part", "column", "fallback_to_reference":
+		case "catalog", "account_field", "field", "table_part", "column", "fallback_to_reference", "match_catalog":
 		default:
 			return fmt.Errorf("unknown user_card key %q", k)
 		}
@@ -48,7 +59,13 @@ func (s *UserCardSource) UnmarshalYAML(n *yaml.Node) error {
 		return fmt.Errorf("user_card field and table_part/column are mutually exclusive")
 	}
 	type plain UserCardSource
-	return n.Decode((*plain)(s))
+	if err := n.Decode((*plain)(s)); err != nil {
+		return err
+	}
+	if seen["match_catalog"] && s.MatchCatalog == nil {
+		return fmt.Errorf("user_card match_catalog requires a catalog and field pairs")
+	}
+	return nil
 }
 
 func (v *RowValue) UnmarshalYAML(n *yaml.Node) error {

@@ -44,6 +44,9 @@ func userCardDescriptor(src *auth.UserCardSource, target *metadata.Entity, field
 	if err != nil {
 		return storage.UserCardDescriptor{}, err
 	}
+	if desc.MatchCatalog != nil && op != "in" {
+		return storage.UserCardDescriptor{}, fmt.Errorf("user_card: match_catalog requires in")
+	}
 	if desc.TablePart != nil {
 		if op != "in" && op != "not_in" {
 			return storage.UserCardDescriptor{}, fmt.Errorf("user_card: table-part sources require in or not_in")
@@ -145,6 +148,14 @@ func selectUserCardDescriptor(src *auth.UserCardSource, lookup EntityLookup) (st
 			desc.Field = field
 		}
 	}
+	if src.MatchCatalog != nil {
+		match, err := selectUserCardCatalogMatch(src.MatchCatalog, desc, lookup)
+		if err != nil || src.FallbackToReference {
+			return fail("match_catalog requires a direct catalog reference column and at least two compatible field pairs to a hierarchical catalog")
+		}
+		desc.MatchCatalog = match
+		desc.Field = metadata.Field{Name: "id", Type: metadata.FieldType("reference:" + match.Target.Name), RefEntity: match.Target.Name}
+	}
 	if src.FallbackToReference {
 		if projectedCatalog == nil || !strings.EqualFold(desc.Field.RefEntity, projectedCatalog.Name) {
 			return fail("fallback_to_reference requires a projected reference to its own catalog")
@@ -159,6 +170,28 @@ func selectUserCardDescriptor(src *auth.UserCardSource, lookup EntityLookup) (st
 		return fail("unsupported scalar type")
 	}
 	return desc, nil
+}
+
+func selectUserCardCatalogMatch(src *auth.UserCardCatalogMatch, desc storage.UserCardDescriptor, lookup EntityLookup) (*storage.UserCardCatalogMatch, error) {
+	source := lookup.GetEntity(desc.Field.RefEntity)
+	target := lookup.GetEntity(src.Catalog)
+	if desc.TablePart == nil || desc.Through != nil || source == nil || source.Kind != metadata.KindCatalog ||
+		target == nil || target.Kind != metadata.KindCatalog || !target.Hierarchical || len(src.Pairs) < 2 {
+		return nil, fmt.Errorf("incompatible catalog match")
+	}
+	match := &storage.UserCardCatalogMatch{Source: source, Target: target, Column: desc.Field}
+	sourceFields, targetFields := map[string]bool{}, map[string]bool{}
+	for _, pair := range src.Pairs {
+		from, fromOK := concreteField(source, pair.Source)
+		to, toOK := concreteField(target, pair.Target)
+		if !fromOK || !toOK || !strings.EqualFold(string(from.Type), string(to.Type)) ||
+			!strings.EqualFold(from.RefEntity, to.RefEntity) || sourceFields[from.Name] || targetFields[to.Name] {
+			return nil, fmt.Errorf("incompatible catalog match fields")
+		}
+		sourceFields[from.Name], targetFields[to.Name] = true, true
+		match.Pairs = append(match.Pairs, storage.UserCardFieldPair{Source: from, Target: to})
+	}
+	return match, nil
 }
 
 // Select only ordinary metadata fields. A partial or mixed selector must never
@@ -283,6 +316,9 @@ func prepareCardPolicy(ctx context.Context, p auth.RowPolicy, u *auth.User, meta
 				result.Values = []any{result.Value}
 			}
 			p.Value = auth.RowValue{List: result.Values}
+			if desc.MatchCatalog != nil && result.Available && len(result.Values) == 0 {
+				p.Value = auth.RowValue{Literal: []any{}, LiteralSet: true}
+			}
 		} else {
 			p.Value = auth.RowValue{Literal: result.Value, LiteralSet: true}
 		}
@@ -326,6 +362,13 @@ func CanonicalRowAccess(in auth.RowAccess, lookup EntityLookup) (auth.RowAccess,
 				p.Value.UserCard.TablePart = desc.TablePart.Name
 				p.Value.UserCard.Column = desc.ColumnPath()
 				p.Value.UserCard.FallbackToReference = desc.FallbackToReference
+				if match := desc.MatchCatalog; match != nil {
+					spec := &auth.UserCardCatalogMatch{Catalog: match.Target.Name}
+					for _, pair := range match.Pairs {
+						spec.Pairs = append(spec.Pairs, auth.UserCardFieldPair{Source: pair.Source.Name, Target: pair.Target.Name})
+					}
+					p.Value.UserCard.MatchCatalog = spec
+				}
 			}
 		}
 		p.All = append([]auth.RowPolicy(nil), p.All...)

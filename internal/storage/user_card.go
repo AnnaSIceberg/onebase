@@ -19,6 +19,7 @@ type UserCardDescriptor struct {
 	Field               metadata.Field
 	TablePart           *metadata.TablePart
 	Through             *UserCardReference
+	MatchCatalog        *UserCardCatalogMatch
 	FallbackToReference bool
 }
 
@@ -29,7 +30,34 @@ type UserCardReference struct {
 	Next    *UserCardReference
 }
 
+type UserCardCatalogMatch struct {
+	Source *metadata.Entity
+	Target *metadata.Entity
+	Column metadata.Field
+	Pairs  []UserCardFieldPair
+}
+
+type UserCardFieldPair struct {
+	Source metadata.Field
+	Target metadata.Field
+}
+
+func (d UserCardDescriptor) CatalogMatchKey() string {
+	if d.MatchCatalog == nil {
+		return ""
+	}
+	match := d.MatchCatalog
+	key := match.Source.Name + "\x00" + match.Target.Name
+	for _, pair := range match.Pairs {
+		key += "\x00" + pair.Source.Name + "\x00" + pair.Target.Name
+	}
+	return key
+}
+
 func (d UserCardDescriptor) ColumnPath() string {
+	if d.MatchCatalog != nil {
+		return d.MatchCatalog.Column.Name
+	}
 	var parts []string
 	for ref := d.Through; ref != nil; ref = ref.Next {
 		parts = append(parts, ref.Column.Name)
@@ -82,6 +110,36 @@ func (db *DB) ReadUserCardSource(ctx context.Context, desc UserCardDescriptor, u
 	if desc.TablePart == nil {
 		sqlText += fmt.Sprintf(` SELECT c.n, m.id, m.value
  FROM %s AS c LEFT JOIN %s AS m ON c.n = 1`, countCTE, matched)
+	} else if desc.MatchCatalog != nil {
+		match := desc.MatchCatalog
+		if match.Source == nil || match.Target == nil || len(match.Pairs) < 2 {
+			return UserCardValue{}, fmt.Errorf("invalid user_card catalog match")
+		}
+		pairs := make([]string, 0, len(match.Pairs))
+		for _, pair := range match.Pairs {
+			pairs = append(pairs, "s."+metadata.ColumnName(pair.Source)+" = f."+metadata.ColumnName(pair.Target))
+		}
+		sourceFolderScope := ""
+		if match.Source.Hierarchical {
+			sourceFolderScope = " AND s.is_folder = " + boolFalseLit(d)
+		}
+		// Form tuples on the same assigned direction. Distinct folder IDs
+		// avoid counting the same match repeatedly when source rows repeat.
+		sqlText += fmt.Sprintf(`
+ SELECT c.n, f.id, f.id
+ FROM %s AS c LEFT JOIN (
+  SELECT DISTINCT f.id
+  FROM %s AS v JOIN %s AS m ON v.parent_id = m.id
+  JOIN %s AS s ON s.id = v.%s
+  JOIN %s AS f ON %s
+  WHERE f.is_folder = %s
+    AND (f.deletion_mark IS NULL OR f.deletion_mark = %s)
+    AND (s.deletion_mark IS NULL OR s.deletion_mark = %s)%s
+  ORDER BY f.id LIMIT 1001
+ ) AS f ON c.n = 1 ORDER BY f.id`, countCTE, tpTable, matched,
+			metadata.TableName(match.Source.Name), metadata.ColumnName(match.Column),
+			metadata.TableName(match.Target.Name), strings.Join(pairs, " AND "),
+			boolTrueLit(d), boolFalseLit(d), boolFalseLit(d), sourceFolderScope)
 	} else {
 		valueColumn := "v." + metadata.ColumnName(desc.Field)
 		join, scope := "", ""
@@ -134,8 +192,12 @@ func (db *DB) ReadUserCardSource(ctx context.Context, desc UserCardDescriptor, u
 		if err := rows.Scan(&count, &rowID, &raw); err != nil {
 			return UserCardValue{}, err
 		}
-		if count != 1 || rowID == nil {
+		if count != 1 {
 			invalid = true
+			continue
+		}
+		if rowID == nil {
+			invalid = desc.MatchCatalog == nil
 			continue
 		}
 		rawCount++
@@ -163,7 +225,7 @@ func (db *DB) ReadUserCardSource(ctx context.Context, desc UserCardDescriptor, u
 	if err := rows.Err(); err != nil {
 		return UserCardValue{}, err
 	}
-	if invalid || rawCount == 0 || (desc.TablePart != nil && rawCount > 1000) {
+	if invalid || (rawCount == 0 && desc.MatchCatalog == nil) || (desc.TablePart != nil && rawCount > 1000) {
 		return UserCardValue{}, nil
 	}
 	result.Available = true
