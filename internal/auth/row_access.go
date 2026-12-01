@@ -49,9 +49,17 @@ type RowLinkedInfoRegister struct {
 
 // RowTablePart restricts a parent to those with a matching child row.
 type RowTablePart struct {
-	Name           string     `yaml:"name" json:"name"`
-	OwnerReference string     `yaml:"owner_reference,omitempty" json:"owner_reference,omitempty"`
-	Where          *RowPolicy `yaml:"where" json:"where"`
+	Name           string                  `yaml:"name" json:"name"`
+	OwnerReference string                  `yaml:"owner_reference,omitempty" json:"owner_reference,omitempty"`
+	OwnerValue     *RowTablePartOwnerValue `yaml:"owner_value,omitempty" json:"owner_value,omitempty"`
+	Where          *RowPolicy              `yaml:"where" json:"where"`
+}
+
+// RowTablePartOwnerValue links a row to a catalog by matching text keys.
+type RowTablePartOwnerValue struct {
+	Catalog     string `yaml:"catalog" json:"catalog"`
+	SourceField string `yaml:"source_field" json:"source_field"`
+	OwnerField  string `yaml:"owner_field" json:"owner_field"`
 }
 
 type RowValue struct {

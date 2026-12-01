@@ -33,7 +33,15 @@ func tablePartPolicyTarget(p auth.RowPolicy, source *metadata.Entity, lookup Ent
 	}
 	owner := source
 	var path []tablePartOwnerReference
-	if p.TablePart.OwnerReference != "" {
+	if value := p.TablePart.OwnerValue; value != nil {
+		if lookup == nil || p.TablePart.OwnerReference != "" {
+			return nil, nil, nil, fmt.Errorf("table_part_exists owner_value requires catalog metadata and its own selector")
+		}
+		owner = lookup.GetEntity(value.Catalog)
+		if owner == nil || owner.Kind != metadata.KindCatalog {
+			return nil, nil, nil, fmt.Errorf("table_part_exists owner_value requires a catalog")
+		}
+	} else if p.TablePart.OwnerReference != "" {
 		for _, name := range strings.Split(p.TablePart.OwnerReference, ".") {
 			field, ok := referenceField(owner, strings.TrimSpace(name))
 			if !ok || lookup == nil {
@@ -71,6 +79,28 @@ func compileTablePartExists(ctx context.Context, p auth.RowPolicy, source *metad
 		return deny, err
 	}
 	exists := &storage.TablePartExists{Owner: owner, Part: part, Scope: &scope}
+	if value := p.TablePart.OwnerValue; value != nil {
+		key, keyOK := concreteField(source, value.SourceField)
+		lookupField, lookupOK := concreteField(owner, value.OwnerField)
+		if !keyOK || key.RefEntity != "" || key.PII || key.ReportPII ||
+			(key.Type != metadata.FieldTypeString && !metadata.IsEnum(key.Type)) ||
+			!lookupOK || lookupField.Type != metadata.FieldTypeString || lookupField.RefEntity != "" || lookupField.PII || lookupField.ReportPII {
+			return deny, fmt.Errorf("table_part_exists owner_value requires ordinary text keys")
+		}
+		exists.OwnerValueField = &lookupField
+		if !lint {
+			reader, ok := dc.TableParts.(interface {
+				HasMatchingTablePartValue(context.Context, *storage.TablePartExists, string) (bool, error)
+			})
+			if !ok {
+				return deny, fmt.Errorf("table_part_exists owner_value storage is unavailable")
+			}
+			exists.MatchOwnerValue = func(value string) (bool, error) {
+				return reader.HasMatchingTablePartValue(ctx, exists, value)
+			}
+		}
+		return storage.Predicate{Field: key.Name, TablePartExists: exists}, nil
+	}
 	if !lint {
 		if dc.TableParts == nil {
 			return deny, fmt.Errorf("table_part_exists storage is unavailable")
