@@ -37,8 +37,12 @@ func TestLinkedDocumentReadPredicate(t *testing.T) {
 		linked.Match = func(id uuid.UUID) (bool, error) { return db.HasLinkedDocument(ctx, linked, id) }
 		pred := &storage.Predicate{Field: "Call", LinkedDocument: linked}
 		ownID := &storage.Predicate{Field: "id", LinkedDocument: linked}
-		for _, tc := range cases {
+		sharedFile := uuid.Nil
+		for i, tc := range cases {
 			callID, docID, recID := uuid.New(), uuid.New(), uuid.New()
+			if i == 0 {
+				sharedFile = callID
+			}
 			if err := db.Upsert(ctx, call.Name, callID, nil, call); err != nil {
 				t.Fatal(err)
 			}
@@ -71,6 +75,20 @@ func TestLinkedDocumentReadPredicate(t *testing.T) {
 		rows, err = db.List(ctx, call.Name, call, storage.ListParams{RowFilter: ownID, RowFilterEvaluated: true})
 		if err != nil || len(rows) != 2 {
 			t.Fatalf("list by primary key allows two visible links: got %d, %v", len(rows), err)
+		}
+		if err := db.Upsert(ctx, doc.Name, uuid.New(), map[string]any{"Call": sharedFile}, doc); err != nil {
+			t.Fatal(err)
+		}
+		if !storage.MatchPredicate(map[string]any{"id": sharedFile}, ownID) {
+			t.Fatal("reading still permits a link shared by two documents")
+		}
+		linked.RequireAll = true
+		if storage.MatchPredicate(map[string]any{"id": sharedFile}, ownID) {
+			t.Fatal("writing requires access to the second linked document as well")
+		}
+		rows, err = db.List(ctx, call.Name, call, storage.ListParams{RowFilter: ownID, RowFilterEvaluated: true})
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("list by primary key requires access to all links: got %d, %v", len(rows), err)
 		}
 	})
 }

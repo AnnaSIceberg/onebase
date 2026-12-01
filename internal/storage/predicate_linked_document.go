@@ -15,10 +15,11 @@ type LinkedDocumentPath struct {
 }
 
 type LinkedDocument struct {
-	Document *metadata.Entity
-	Links    []LinkedDocumentPath
-	Scope    *Predicate
-	Match    func(uuid.UUID) (bool, error)
+	Document   *metadata.Entity
+	RequireAll bool
+	Links      []LinkedDocumentPath
+	Scope      *Predicate
+	Match      func(uuid.UUID) (bool, error)
 }
 
 // List/query policies and individual object checks use the same visible links.
@@ -44,14 +45,24 @@ func (l *LinkedDocument) predicateSQL(d Dialect, reference string, args []any, n
 			return "", nil, nextArg, err
 		}
 		conditions := owner + ".deletion_mark = FALSE AND " + projection + " IS NOT NULL"
-		if scope != "" {
+		if l.RequireAll {
+			visible := "1"
+			if scope != "" {
+				visible = "CASE WHEN (" + scope + ") THEN 1 ELSE 0 END"
+			}
+			projection += " AS linked_id, " + visible + " AS visible"
+		} else if scope != "" {
 			conditions += " AND (" + scope + ")"
 		}
 		sources = append(sources, "SELECT "+projection+" FROM "+from+" WHERE "+conditions)
 		args = append(args, params...)
 		nextArg = next
 	}
-	condition := reference + " IN (" + strings.Join(sources, " UNION ALL ") + ")"
+	links := strings.Join(sources, " UNION ALL ")
+	if l.RequireAll {
+		links = "SELECT linked_id FROM (" + links + ") AS ob_link_scope GROUP BY linked_id HAVING MIN(visible) = 1"
+	}
+	condition := reference + " IN (" + links + ")"
 	return "COALESCE((" + condition + "), " + "FALSE" + ")", args, nextArg, nil
 }
 
