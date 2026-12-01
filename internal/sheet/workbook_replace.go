@@ -92,11 +92,25 @@ func (b *Workbook) ReplaceXLSX(src io.Reader) (data []byte, err error) {
 	if err != nil {
 		return nil, err
 	}
+	for _, sh := range b.sheets {
+		if sh.month != nil {
+			if err := checkAppendMonthCoverage(f, names, sh.name, *sh.month); err != nil {
+				return nil, err
+			}
+		}
+	}
 	outlines := map[string]xlsxSheetOutline{}
 	for _, sh := range b.sheets {
 		p := parts[sh.name]
 		if p == "" {
 			return nil, fmt.Errorf("вкладка %q не является листом с ячейками", sh.name)
+		}
+		if sh.summary != nil && before[sh.name] != "" {
+			delete(keep, p)
+			if err := patchPeriodSummary(f, sh); err != nil {
+				return nil, fmt.Errorf("не удалось дописать лист %q: %w", sh.name, err)
+			}
+			continue
 		}
 		if before[sh.name] != "" {
 			delete(keep, p)
