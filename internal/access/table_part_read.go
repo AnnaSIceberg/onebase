@@ -12,11 +12,39 @@ import (
 // TablePartReadFilter applies the current actor's ordinary access to each
 // referenced catalog record. The enclosing catalog must also pass its policy.
 func TablePartReadFilter(ctx context.Context, user *auth.User, part metadata.TablePart, dc DecisionContext) (*storage.Predicate, error) {
-	if part.ReadRowsByReference == "" || user == nil || user.IsAdmin {
+	if !part.HasRowReadScope() || user == nil || user.IsAdmin {
 		return nil, nil
 	}
-	field, ok := part.RowReadReference()
-	if !ok || dc.Lookup == nil {
+	if dc.Lookup == nil {
+		return nil, fmt.Errorf("invalid table part read scope on %q", part.Name)
+	}
+	specs := part.ReadRowsByReferences
+	if len(specs) == 0 {
+		specs = []metadata.TablePartReferenceScope{{Field: part.ReadRowsByReference}}
+	}
+	var filters []storage.Predicate
+	for _, spec := range specs {
+		filter, err := tablePartReferenceFilter(ctx, user, part, spec, dc)
+		if err != nil {
+			return nil, err
+		}
+		if filter != nil {
+			filters = append(filters, *filter)
+		}
+	}
+	switch len(filters) {
+	case 0:
+		return nil, nil
+	case 1:
+		return &filters[0], nil
+	default:
+		return &storage.Predicate{All: filters}, nil
+	}
+}
+
+func tablePartReferenceFilter(ctx context.Context, user *auth.User, part metadata.TablePart, spec metadata.TablePartReferenceScope, dc DecisionContext) (*storage.Predicate, error) {
+	field, ok := part.RowReadColumn(spec.Field)
+	if !ok {
 		return nil, fmt.Errorf("invalid table part read scope on %q", part.Name)
 	}
 	target := dc.Lookup.GetEntity(field.RefEntity)
@@ -27,11 +55,15 @@ func TablePartReadFilter(ctx context.Context, user *auth.User, part metadata.Tab
 	if err != nil {
 		return nil, err
 	}
-	if !dec.Allowed {
-		return &storage.Predicate{Deny: true}, nil
-	}
-	if dec.Unrestricted {
+	if dec.Allowed && dec.Unrestricted {
 		return nil, nil
 	}
-	return &storage.Predicate{Field: field.Name, RefEntity: target, RefPredicate: dec.Predicate}, nil
+	filter := storage.Predicate{Deny: true}
+	if dec.Allowed {
+		filter = storage.Predicate{Field: field.Name, RefEntity: target, RefPredicate: dec.Predicate}
+	}
+	if spec.AllowEmpty {
+		filter = storage.Predicate{Any: []storage.Predicate{{Field: field.Name, Op: "empty"}, filter}}
+	}
+	return &filter, nil
 }

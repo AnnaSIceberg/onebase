@@ -196,13 +196,27 @@ type TablePart struct {
 	Titles map[string]string
 	Fields []Field
 	// ReadRowsByReference applies the referenced catalog's row access to this part.
-	ReadRowsByReference string
-	WriteVisibleRows    bool
+	ReadRowsByReference  string
+	ReadRowsByReferences []TablePartReferenceScope
+	WriteVisibleRows     bool
+}
+
+type TablePartReferenceScope struct {
+	Field      string `yaml:"field"`
+	AllowEmpty bool   `yaml:"allow_empty,omitempty"`
+}
+
+func (tp TablePart) HasRowReadScope() bool {
+	return tp.ReadRowsByReference != "" || len(tp.ReadRowsByReferences) != 0
 }
 
 func (tp TablePart) RowReadReference() (Field, bool) {
+	return tp.RowReadColumn(tp.ReadRowsByReference)
+}
+
+func (tp TablePart) RowReadColumn(name string) (Field, bool) {
 	for _, f := range tp.Fields {
-		if strings.EqualFold(f.Name, tp.ReadRowsByReference) && f.RefEntity != "" && !strings.HasPrefix(f.RefEntity, "_") {
+		if strings.EqualFold(f.Name, name) && f.RefEntity != "" && !strings.HasPrefix(f.RefEntity, "_") {
 			return f, true
 		}
 	}

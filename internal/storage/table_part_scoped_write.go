@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 
@@ -19,6 +20,12 @@ func (db *DB) ReplaceVisibleTablePartRows(ctx context.Context, entityName string
 	rows []map[string]any, tp metadata.TablePart, visible *Predicate) error {
 	if !HasTx(ctx) || visible == nil {
 		return fmt.Errorf("scoped table part replacement requires a transaction and a scope")
+	}
+	if len(tp.ReadRowsByReferences) != 0 {
+		if err := db.checkVisibleTablePartRows(ctx, rows, tp, visible); err != nil {
+			return err
+		}
+		return db.replaceTablePartRows(ctx, entityName, tp.Name, parentID, rows, tp, true, visible)
 	}
 	reference, ok := tp.RowReadReference()
 	if !ok || (!visible.Deny && (visible.Field != reference.Name || visible.RefEntity == nil ||
@@ -50,6 +57,37 @@ func (db *DB) ReplaceVisibleTablePartRows(ctx context.Context, entityName string
 		}
 	}
 	return db.replaceTablePartRows(ctx, entityName, tp.Name, parentID, rows, tp, true, visible)
+}
+
+func (db *DB) checkVisibleTablePartRows(ctx context.Context, rows []map[string]any, tp metadata.TablePart, visible *Predicate) error {
+	type referenceKey struct {
+		entity string
+		id     uuid.UUID
+	}
+	refs := make(map[referenceKey]map[string]any)
+	var lookupErr error
+	resolve := func(entity *metadata.Entity, id uuid.UUID) (map[string]any, bool) {
+		key := referenceKey{entity: entity.Name, id: id}
+		if row, found := refs[key]; found {
+			return row, row != nil
+		}
+		row, err := db.GetByID(ctx, entity.Name, id, entity)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			lookupErr = err
+		}
+		refs[key] = row
+		return row, row != nil
+	}
+	for i, row := range rows {
+		allowed := MatchPredicateWithRefs(row, visible, resolve)
+		if lookupErr != nil {
+			return lookupErr
+		}
+		if !allowed {
+			return fmt.Errorf("%s, строка %d: %w", tp.Name, i+1, ErrScopedTablePartWriteDenied)
+		}
+	}
+	return nil
 }
 
 func (db *DB) tablePartWriteSlots(ctx context.Context, table, where string, args []any) ([]int64, int64, error) {
