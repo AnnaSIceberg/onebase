@@ -480,13 +480,13 @@ func canInsert(ctx context.Context, ent *metadata.Entity) bool {
 // Scoped table parts update accessible rows in place. Authorize the stored
 // owner under the same row lock as its replacement so a hidden owner cannot
 // be changed through a partial update which omits all its table parts.
-func (s *Service) checkScopedTablePartOwner(ctx context.Context, req SaveRequest) error {
+func (s *Service) checkScopedTablePartOwner(ctx context.Context, entity *metadata.Entity, id uuid.UUID) error {
 	user := auth.UserFromContext(ctx)
-	if req.IsNew || user == nil || user.IsAdmin {
+	if user == nil || user.IsAdmin {
 		return nil
 	}
 	hasScopedPart := false
-	for _, part := range req.Entity.TableParts {
+	for _, part := range entity.TableParts {
 		if part.WriteVisibleRows {
 			hasScopedPart = true
 			break
@@ -496,7 +496,7 @@ func (s *Service) checkScopedTablePartOwner(ctx context.Context, req SaveRequest
 		return nil
 	}
 	dc := access.RuntimeContext(s.Reg, s.Store)
-	decision, err := access.DecideWithContext(ctx, user, string(req.Entity.Kind), req.Entity.Name, "read", req.Entity, dc)
+	decision, err := access.DecideWithContext(ctx, user, string(entity.Kind), entity.Name, "read", entity, dc)
 	if err != nil {
 		return err
 	}
@@ -506,10 +506,10 @@ func (s *Service) checkScopedTablePartOwner(ctx context.Context, req SaveRequest
 	if decision.Unrestricted {
 		return nil
 	}
-	if err := s.Store.LockMovementRecorder(ctx, req.Entity, req.ID); err != nil {
+	if err := s.Store.LockMovementRecorder(ctx, entity, id); err != nil {
 		return err
 	}
-	row, err := s.Store.GetByID(ctx, req.Entity.Name, req.ID, req.Entity)
+	row, err := s.Store.GetByID(ctx, entity.Name, id, entity)
 	if err != nil {
 		return err
 	}
@@ -581,8 +581,10 @@ func (s *Service) Save(ctx context.Context, req SaveRequest) (SaveResult, error)
 				return err
 			}
 		}
-		if err := s.checkScopedTablePartOwner(txCtx, req); err != nil {
-			return err
+		if !req.IsNew {
+			if err := s.checkScopedTablePartOwner(txCtx, req.Entity, req.ID); err != nil {
+				return err
+			}
 		}
 		txCtx = withHookObjectState(txCtx, obj, req.IsNew)
 		if s.ChangePublisher != nil && req.Entity.NotifyChanges && !req.IsNew {
@@ -985,6 +987,9 @@ func (s *Service) unpostInTx(
 	messages *[]string,
 	lockCollector *runtime.LockCollector,
 ) error {
+	if err := s.checkScopedTablePartOwner(txCtx, entity, id); err != nil {
+		return err
+	}
 	if err := s.clearMovements(txCtx, entity.Name, id); err != nil {
 		return postingPeriodRefusal(err)
 	}
@@ -1143,6 +1148,9 @@ func (s *Service) deleteInTx(
 ) error {
 	if entity.Kind == metadata.KindDocument {
 		if err := s.Store.LockMovementRecorder(txCtx, entity, id); err != nil {
+			return err
+		}
+		if err := s.checkScopedTablePartOwner(txCtx, entity, id); err != nil {
 			return err
 		}
 	}

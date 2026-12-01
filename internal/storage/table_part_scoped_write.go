@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/metadata"
@@ -34,8 +35,16 @@ func (db *DB) ReplaceVisibleTablePartRows(ctx context.Context, entityName string
 	ids := make([]uuid.UUID, len(rows))
 	for i, row := range rows {
 		value, _ := canonicalFieldValue(row, reference.Name)
+		if visible.TextReference {
+			if provider, ok := value.(uuidProvider); ok {
+				value = provider.GetRefUUID()
+			}
+			if text, ok := value.(string); ok {
+				value = strings.ToLower(strings.Trim(text, " "))
+			}
+		}
 		ref, ok := parseAnyUUID(value)
-		if !ok || ref == uuid.Nil {
+		if !ok || ref == uuid.Nil || (visible.TextReference && value != ref.String()) {
 			return fmt.Errorf("%s, строка %d: %w", tp.Name, i+1, ErrScopedTablePartWriteDenied)
 		}
 		ids[i] = ref

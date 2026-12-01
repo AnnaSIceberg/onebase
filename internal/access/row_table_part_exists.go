@@ -72,8 +72,12 @@ func compileTablePartExists(ctx context.Context, p auth.RowPolicy, source *metad
 		return deny, err
 	}
 	scope, err := compilePolicy(*p.TablePart.Where, user, tablePartRow(part), dc.Lookup,
-		func(auth.RowPolicy, *metadata.Entity) (storage.Predicate, error) {
-			return deny, fmt.Errorf("nested row relation in table_part_exists is unsupported")
+		func(relation auth.RowPolicy, target *metadata.Entity) (storage.Predicate, error) {
+			if relation.TablePart != nil && target.Kind == metadata.KindDocument && target != owner &&
+				relation.TablePart.OwnerValue == nil && relation.TablePart.OwnerReference == "" {
+				return compileTablePartExists(ctx, relation, target, user, dc, op, lint)
+			}
+			return deny, fmt.Errorf("nested row relation in table_part_exists requires a referenced document's own table part")
 		})
 	if err != nil {
 		return deny, err
