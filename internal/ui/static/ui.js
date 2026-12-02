@@ -7147,7 +7147,7 @@ window.onebaseDevice = {
   // событие своим вкладкам и формам создания ссылки; вложенная форма
   // продолжает доставку своим дочерним формам, без нового SSE-соединения.
   function forwardOnebaseEvent(msg) {
-    var frames = document.querySelectorAll('.ob-tabbody iframe, #_ref-create-modal iframe');
+    var frames = document.querySelectorAll('.ob-tabbody iframe, #_ref-create-modal iframe, #ob-processor-window iframe');
     for (var i = 0; i < frames.length; i++) {
       try {
         if (frames[i].contentWindow) {
@@ -7273,10 +7273,67 @@ window.onebaseDevice = {
     var f = pairs(link['отбор'] || link.filter, 'f.');
     return f.length ? base + '?' + f.join('&') : base;
   }
+  // В режиме страниц отдельное окно выбора оставляет открытой форму,
+  // из которой его вызвали. Данные и права по-прежнему проверяет GET обработки.
+  function openProcessorWindow(url, title) {
+    if (!url.startsWith('/ui/processor/')) return;
+    var previous = document.getElementById('ob-processor-window');
+    if (previous) {
+      if (previous.dataset.formUrl === url) return;
+      previous.close();
+    }
+    var box = document.createElement('dialog');
+    box.id = 'ob-processor-window';
+    box.dataset.formUrl = url;
+    box.setAttribute('aria-label', title);
+    box.style.cssText = 'position:fixed;top:56px;left:auto;right:16px;margin:0;padding:0;width:min(670px,calc(100vw - 32px));height:min(410px,calc(100vh - 72px));border:1px solid #94a3b8;border-radius:8px;box-shadow:0 12px 32px #0004;z-index:1000;background:#fff';
+    var header = document.createElement('header');
+    header.style.cssText = 'height:34px;padding:0 8px;display:flex;align-items:center;justify-content:space-between';
+    var label = document.createElement('strong');
+    label.textContent = title;
+    var close = document.createElement('button');
+    close.type = 'button';
+    close.setAttribute('aria-label', 'Закрыть окно');
+    close.textContent = '×';
+    close.addEventListener('click', function () { box.close(); });
+    header.appendChild(label);
+    header.appendChild(close);
+    var frame = document.createElement('iframe');
+    frame.title = title;
+    frame.style.cssText = 'display:block;border:0;width:100%;height:calc(100% - 34px)';
+    frame.src = url;
+    box.appendChild(header);
+    box.appendChild(frame);
+    function closeFromFrame(ev) {
+      if (ev.origin === window.location.origin && ev.source === frame.contentWindow &&
+          ev.data && ev.data.source === 'obCloseTab') box.close();
+    }
+    box.addEventListener('close', function () {
+      window.removeEventListener('message', closeFromFrame);
+      box.remove();
+    });
+    window.addEventListener('message', closeFromFrame);
+    document.body.appendChild(box);
+    box.show();
+  }
+
+  function replaceFormPage(url, source) {
+    var sourceURL = formURL(source);
+    if (!sourceURL || decodeURIComponent(sourceURL).toLowerCase() !== decodeURIComponent(window.location.pathname).toLowerCase()) return;
+    if (typeof window.obRequestFormClose !== 'function') return;
+    // Команда пришла после записи в обработчике этой формы. Завершаем её
+    // штатный цикл (выгрузка и снятие отметки правки), не запрашивая запись снова.
+    Promise.resolve(window.obRequestFormClose({reason: 'programmatic', mode: 'discard'})).then(function (decision) {
+      if (!decision || !decision.allowed) return;
+      window.obFinalizeFormClose();
+      window.location.assign(url);
+    });
+  }
+
   function openFormTab(link,sourceTab) {
     var url = formURL(link);
     if (!url) return;
-    var title = (link && (link['сущность'] || link.entity)) || '';
+    var title = (link && (link['заголовок'] || link.title || link['сущность'] || link.entity)) || '';
     try {
       // Вкладочная оболочка в этом окне.
       if (typeof window.obOpenTab === 'function') {
@@ -7298,6 +7355,14 @@ window.onebaseDevice = {
         return;
       }
     } catch (_) {}
+    if (!window.__obEmbedded && link['окно'] === true) {
+      openProcessorWindow(url, title);
+      return;
+    }
+    if (!window.__obEmbedded && link['вместо']) {
+      replaceFormPage(url, link['вместо']);
+      return;
+    }
     // Нет оболочки (например нативное GUI-окно): переходим в ТЕКУЩЕМ окне, а не
     // через window.open — иначе WebView2 откроет внешнее окно/браузер с базой.
     window.location.assign(url);
