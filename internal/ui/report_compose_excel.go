@@ -58,7 +58,7 @@ func composedRowsPresented(res *compose.Result, spec *report.Composition, presen
 		headers = append(headers, detailFieldTitle(d))
 	}
 	for _, m := range spec.Measures {
-		headers = append(headers, measureTitle(m))
+		headers = append(headers, presentation.measureTitle(m))
 	}
 	sink := &excelComposeSink{spec: spec, colCount: labelCols + len(spec.DetailFields) + len(spec.Measures), presentation: presentation}
 	walkComposed(res, spec, sink)

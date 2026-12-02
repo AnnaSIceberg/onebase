@@ -167,19 +167,40 @@ func effectiveComposition(rep *reportpkg.Report, s *reportpkg.UserReportSettings
 	if base == nil {
 		return nil
 	}
-	if s == nil || s.Composition == nil {
-		// Preserve the legacy shared read-only pointer for existing reports.
+	comp := base
+	if s != nil && s.Composition != nil {
+		comp = mergeUserComposition(base, s.Composition)
+	} else {
 		// New mutable rule slices must be detached from the trusted registry.
-		for _, m := range base.Measures {
-			if len(m.Calculations) > 0 {
-				out := *base
-				out.Measures = cloneTrustedMeasures(base.Measures)
-				return &out
+		for _, measure := range base.Measures {
+			if len(measure.Calculations) > 0 {
+				cloned := *base
+				cloned.Measures = cloneTrustedMeasures(base.Measures)
+				comp = &cloned
+				break
 			}
 		}
-		return base
 	}
-	return mergeUserComposition(base, s.Composition)
+	if s == nil || len(s.Sort) == 0 {
+		return comp
+	}
+	out := *comp
+	out.Sort = append([]reportpkg.SortKey(nil), s.Sort...)
+	for i := range out.Sort {
+		for _, level := range out.Levels() {
+			for _, grouping := range level {
+				if strings.EqualFold(out.Sort[i].Field, grouping) {
+					out.Sort[i].Field = grouping
+				}
+			}
+		}
+		for _, measure := range out.Measures {
+			if strings.EqualFold(out.Sort[i].Field, measure.Field) {
+				out.Sort[i].Field = measure.Field
+			}
+		}
+	}
+	return &out
 }
 
 // reportSettingsPanelJSON возвращает JSON, которым панель «Настройка отчёта»
@@ -202,16 +223,26 @@ func reportSettingsPanelState(rep *reportpkg.Report, s *reportpkg.UserReportSett
 	if !reportSupportsRuntimeSettings(rep) {
 		return nil
 	}
-	comp := effectiveComposition(rep, s)
+	// The panel stores a user order separately. Copying that effective order
+	// into the legacy Composition field would resurrect it when all sort
+	// rows are deleted and the Author variant's order should take over.
+	baseSettings := s
+	if s != nil && len(s.Sort) != 0 {
+		copy := *s
+		copy.Sort = nil
+		baseSettings = &copy
+	}
+	comp := effectiveComposition(rep, baseSettings)
 	out := &reportpkg.UserReportSettings{}
 	if s != nil {
 		out.Variant = s.Variant
 		out.Filters = append([]reportpkg.Filter(nil), s.Filters...)
+		out.Sort = append([]reportpkg.SortKey(nil), s.Sort...)
 	}
 	if comp != nil {
 		out.Composition = panelComposition(comp)
 	}
-	if strings.TrimSpace(rep.Query) == "" && out.Variant == "" && out.Composition == nil && len(out.Filters) == 0 {
+	if strings.TrimSpace(rep.Query) == "" && out.Variant == "" && out.Composition == nil && len(out.Filters) == 0 && len(out.Sort) == 0 {
 		return nil
 	}
 	return out
@@ -222,13 +253,15 @@ func panelComposition(c *reportpkg.Composition) *reportpkg.Composition {
 		return nil
 	}
 	out := &reportpkg.Composition{
-		Groupings:  append([]string(nil), c.Groupings...),
-		Columns:    append([]string(nil), c.Columns...),
-		Measures:   panelMeasures(c.Measures),
-		Totals:     c.Totals,
-		Detail:     c.Detail,
-		Sort:       append([]reportpkg.SortKey(nil), c.Sort...),
-		Appearance: safeAppearance(c.Appearance),
+		Groupings:      append([]string(nil), c.Groupings...),
+		GroupingLevels: c.GroupingLevels,
+		MeasuresEdited: c.MeasuresEdited,
+		Columns:        append([]string(nil), c.Columns...),
+		Measures:       panelMeasures(c.Measures),
+		Totals:         c.Totals,
+		Detail:         c.Detail,
+		Sort:           append([]reportpkg.SortKey(nil), c.Sort...),
+		Appearance:     safeAppearance(c.Appearance),
 	}
 	return out
 }
@@ -310,10 +343,21 @@ func mergeUserComposition(base, u *reportpkg.Composition) *reportpkg.Composition
 	// повреждённой настройкой и не даём ей стереть стандартную компоновку.
 	groupings := slices.DeleteFunc(canonicalStrings(u.Groupings, canonicalField), base.IsGroupingKeyColumn)
 	invalidEmptyGroupings := len(base.Groupings) > 0 && u.Groupings != nil && len(groupings) == 0
-	invalidEmptyMeasures := len(base.Measures) > 0 && u.Measures != nil && len(u.Measures) == 0
+	invalidEmptyMeasures := len(base.Measures) > 0 && u.Measures != nil && len(u.Measures) == 0 && !u.MeasuresEdited
 	invalidEmptyComposition := invalidEmptyGroupings || invalidEmptyMeasures
-	if u.Groupings != nil && !invalidEmptyComposition {
-		out.Groupings = groupings
+	if !invalidEmptyComposition {
+		if levels := userGroupingLevels(u.GroupingLevels, canonicalField); len(levels) > 0 {
+			for _, level := range levels {
+				for _, field := range level {
+					if base.IsGroupingKeyColumn(field) || base.InternalField(field) {
+						levels = nil
+					}
+				}
+			}
+			out.GroupingLevels = levels
+		} else if u.Groupings != nil {
+			out.Groupings = groupings
+		}
 	}
 	if u.Columns != nil && !invalidEmptyComposition {
 		columns := slices.DeleteFunc(canonicalStrings(u.Columns, canonicalField), base.IsGroupingKeyColumn)
@@ -340,7 +384,7 @@ func mergeUserComposition(base, u *reportpkg.Composition) *reportpkg.Composition
 
 	// Показатели: презентация — из пользовательского ввода, Expr — только из
 	// доверенной компоновки по однозначной identity, иначе сохраняем trusted набор.
-	if len(u.Measures) > 0 && !invalidEmptyComposition {
+	if (len(u.Measures) > 0 || (u.MeasuresEdited && u.Measures != nil)) && !invalidEmptyComposition {
 		measures := make([]reportpkg.Measure, 0, len(u.Measures))
 		unambiguous := true
 		for _, m := range u.Measures {
@@ -378,9 +422,36 @@ func mergeUserComposition(base, u *reportpkg.Composition) *reportpkg.Composition
 		// Scope/Expr by accident, even when the client selects only one entry.
 		if unambiguous {
 			out.Measures = measures
+			out.MeasuresEdited = u.MeasuresEdited
 		}
 	}
 	return &out
+}
+
+// userGroupingLevels accepts presentation field names from the report editor.
+func userGroupingLevels(in [][]string, canonical map[string]string) [][]string {
+	const maxFields = 32
+	if len(in) > maxFields {
+		return nil
+	}
+	var out [][]string
+	count := 0
+	for _, level := range in {
+		if len(level) == 0 || count+len(level) > maxFields {
+			return nil
+		}
+		count += len(level)
+		fields := make([]string, 0, len(level))
+		for _, name := range canonicalStrings(level, canonical) {
+			name = strings.TrimSpace(name)
+			if name == "" || containsFold(fields, name) {
+				return nil
+			}
+			fields = append(fields, name)
+		}
+		out = append(out, fields)
+	}
+	return out
 }
 
 func canonicalStrings(in []string, canonical map[string]string) []string {
@@ -491,6 +562,9 @@ func reportRunURLAfterSettingsSave(name string, params []reportpkg.Param, r *htt
 	}
 	q := u.Query()
 	q.Set("__run", "1")
+	if inlineTabularResult(r) {
+		q.Set("__ob_inline_tabular", "1")
+	}
 	if presetID != "" {
 		q.Set("__preset", presetID)
 	}

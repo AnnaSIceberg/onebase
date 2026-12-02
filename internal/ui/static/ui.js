@@ -1595,6 +1595,90 @@ function obInitLauncherCompanions() {
 }
 obReady(obInitLauncherCompanions);
 
+var rsMaxGroupingFields = 32;
+
+function rsAppendGroupingField(level, value) {
+  var tpl = document.getElementById('rs-level-field-tpl');
+  if (!tpl) return;
+  var item = tpl.content.firstElementChild.cloneNode(true);
+  var select = item.querySelector('select');
+  if (!value) {
+    var used = Array.from(level.querySelectorAll('select')).map(function (field) {
+      return field.value.toLowerCase();
+    });
+    var firstFree = Array.from(select.options).find(function (opt) {
+      return used.indexOf(opt.value.toLowerCase()) === -1;
+    });
+    if (firstFree) firstFree.selected = true;
+  }
+  if (value) {
+    var option = Array.from(select.options).find(function (opt) {
+      return opt.value.toLowerCase() === value.toLowerCase();
+    });
+    if (!option) {
+      option = new Option(value, value);
+      select.add(option);
+    }
+    option.selected = true;
+  }
+  level.querySelector('.rs-level-fields').appendChild(item);
+  return select;
+}
+
+function rsAppendGroupingLevel(list, fields) {
+  var tpl = document.getElementById('rs-level-tpl');
+  if (!tpl) return;
+  var level = tpl.content.firstElementChild.cloneNode(true);
+  fields.forEach(function (value) { rsAppendGroupingField(level, value); });
+  list.appendChild(level);
+  return level;
+}
+
+function rsUpdateGroupingControls(list) {
+  var levels = Array.from(list.children);
+  var full = list.querySelectorAll('.rs-level-field').length >= rsMaxGroupingFields;
+  list.parentElement.querySelector('[data-ob-rs-action="add-level"]').disabled = full;
+  levels.forEach(function (level, index) {
+    level.querySelector('[data-ob-rs-action="up"]').disabled = index === 0;
+    level.querySelector('[data-ob-rs-action="down"]').disabled = index === levels.length - 1;
+    level.querySelector('[data-ob-rs-action="remove-level"]').disabled = levels.length === 1;
+    level.querySelector('[data-ob-rs-action="add-field"]').disabled = full;
+    var fields = level.querySelectorAll('[data-ob-rs-action="remove-field"]');
+    fields.forEach(function (button) { button.disabled = fields.length === 1; });
+  });
+}
+
+function rsHandleGroupingAction(button) {
+  if (button.disabled) return;
+  var list = document.getElementById('rs-levels');
+  if (!list) return;
+  var level = button.closest('.rs-level');
+  switch (button.dataset.obRsAction) {
+    case 'add-level':
+      rsAppendGroupingLevel(list, ['']).querySelector('select').focus();
+      break;
+    case 'add-field':
+      rsAppendGroupingField(level, '').focus();
+      break;
+    case 'up':
+      list.insertBefore(level, level.previousElementSibling);
+      break;
+    case 'down':
+      list.insertBefore(level.nextElementSibling, level);
+      break;
+    case 'remove-field':
+      button.closest('.rs-level-field').remove();
+      level.querySelector('select').focus();
+      break;
+    case 'remove-level':
+      level.remove();
+      list.parentElement.querySelector('[data-ob-rs-action="add-level"]').focus();
+      break;
+  }
+  list.dataset.edited = '1';
+  rsUpdateGroupingControls(list);
+}
+
 window.rsBeforeSubmit = function (ev) {
   var form = ev && ev.target;
   if (form && form.dataset && form.dataset.skipCollect === '1') {
@@ -1612,6 +1696,27 @@ window.rsChoosePreset = function (sel) {
   sel.form.submit();
 };
 
+function obPresetReportSettings() {
+  var hidden = document.getElementById('rs-json');
+  if (!hidden) return;
+  var raw = hidden.value || hidden.dataset.base || '';
+  if (!raw) return;
+  if (!hidden.value) hidden.value = raw;
+  try {
+    var s = JSON.parse(raw);
+    var comp = (s && s.composition) || {};
+    var list = document.getElementById('rs-levels');
+    if (list) {
+      var levels = comp.GroupingLevels || (comp.Groupings || comp.groupings || []).map(function (field) { return [field]; });
+      list.replaceChildren();
+      list.dataset.edited = '';
+      levels.forEach(function (fields) { rsAppendGroupingLevel(list, fields); });
+      rsUpdateGroupingControls(list);
+    }
+  } catch (e) {}
+}
+obReady(obPresetReportSettings);
+
 window.rsCollect = function () {
   var hidden = document.getElementById('rs-json');
   var prev = {};
@@ -1623,6 +1728,42 @@ window.rsCollect = function () {
     } catch (e) {
       prev = {};
     }
+  }
+  var prevComp = (prev && prev.composition) || {};
+  var list = document.getElementById('rs-levels');
+  var nextComp = Object.assign({}, prevComp);
+  if (list && list.dataset.edited === '1') {
+    nextComp.GroupingLevels = Array.from(list.children).map(function (level) {
+      var used = new Set();
+      return Array.from(level.querySelectorAll('select')).map(function (select) {
+        return select.options[select.selectedIndex];
+      }).filter(function (option) {
+        if (!option || !option.value || used.has(option.value.toLowerCase())) return false;
+        used.add(option.value.toLowerCase());
+        return true;
+      }).map(function (option) { return option.value; });
+    }).filter(function (fields) { return fields.length > 0; });
+    delete nextComp.Groupings;
+    delete nextComp.groupings;
+  }
+  var measures = document.getElementById('rs-measures');
+  if (measures && measures.dataset.edited === '1') {
+    var running = new Map((prevComp.Measures || prevComp.measures || []).map(function (measure) {
+      return [String(measure.Field || measure.field).toLowerCase(), measure];
+    }));
+    var choices = new Map(Array.from(measures.querySelectorAll('.rs-measure')).map(function (choice) {
+      return [choice.value.toLowerCase(), choice];
+    }));
+    // Preserve legacy resources absent from the editable projection and keep
+    // the saved order and presentation for resources that stay selected.
+    nextComp.Measures = Array.from(running).filter(function (entry) {
+      return !choices.has(entry[0]) || choices.get(entry[0]).checked;
+    }).map(function (entry) { return entry[1]; });
+    choices.forEach(function (choice, key) {
+      if (choice.checked && !running.has(key)) nextComp.Measures.push({Field: choice.value});
+    });
+    nextComp.MeasuresEdited = true;
+    delete nextComp.measures;
   }
   var filters = [];
   var validFilters = true;
@@ -1641,7 +1782,15 @@ window.rsCollect = function () {
   if (!validFilters) return false;
   var variant = hidden && hidden.form && hidden.form.elements.namedItem('__variant');
   var s = { variant: variant ? variant.value : (prev.variant || ''), filters: filters };
-  if (prev.composition) s.composition = prev.composition;
+  if (prev.composition) s.composition = nextComp;
+  var sortRows = document.getElementById('rs-sort-rows');
+  if (sortRows) {
+    s.sort = Array.from(sortRows.querySelectorAll('.rs-sort-row')).map(function (row) {
+      return { Field: row.querySelector('.rs-s-field').value, Dir: row.querySelector('.rs-s-dir').value };
+    });
+  } else if (prev.sort) {
+    s.sort = prev.sort;
+  }
   if (hidden) hidden.value = JSON.stringify(s);
 };
 
@@ -1651,6 +1800,33 @@ window.rsAddFilter = function () {
   if (!tpl || !tpl.content || !rows) return;
   rows.appendChild(tpl.content.cloneNode(true));
 };
+
+function obChangeReportSort(button) {
+  var rows = document.getElementById('rs-sort-rows');
+  if (!rows) return;
+  var action = button.dataset.obRsSort;
+  var row = button.closest('.rs-sort-row');
+  if (action === 'add') {
+    var tpl = document.getElementById('rs-sort-tpl');
+    if (!tpl || !tpl.content) return;
+    var fields = Array.from(rows.querySelectorAll('.rs-s-field')).map(function (field) { return field.value; });
+    var next = tpl.content.cloneNode(true);
+    var select = next.querySelector('.rs-s-field');
+    var unused = Array.from(select.options).find(function (option) { return fields.indexOf(option.value) === -1; });
+    if (!unused) return;
+    select.value = unused.value;
+    rows.appendChild(next);
+    select.focus();
+  } else if (row && action === 'remove') {
+    row.remove();
+  } else if (row && action === 'up' && row.previousElementSibling) {
+    rows.insertBefore(row, row.previousElementSibling);
+    button.focus();
+  } else if (row && action === 'down' && row.nextElementSibling) {
+    rows.insertBefore(row.nextElementSibling, row);
+    button.focus();
+  }
+}
 
 function obReportRemoveSettingsInput(form) {
   if (!form) return;
@@ -1673,6 +1849,10 @@ function obInitReportDelegates() {
   window.__obReportDelegates = true;
   document.addEventListener('change', function (e) {
     if (!e.target.closest) return;
+    var levels = e.target.closest('#rs-levels');
+    if (levels) levels.dataset.edited = '1';
+    var measures = e.target.closest('#rs-measures');
+    if (measures) measures.dataset.edited = '1';
     var preset = e.target.closest('[data-ob-report-preset-submit]');
     if (preset) {
       obReportSubmitSelect(preset, false);
@@ -1688,6 +1868,17 @@ function obInitReportDelegates() {
   });
   document.addEventListener('click', function (e) {
     if (!e.target.closest) return;
+    var grouping = e.target.closest('[data-ob-rs-action]');
+    if (grouping) {
+      rsHandleGroupingAction(grouping);
+      return;
+    }
+    var sortButton = e.target.closest('[data-ob-rs-sort]');
+    if (sortButton) {
+      e.preventDefault();
+      obChangeReportSort(sortButton);
+      return;
+    }
     var addFilter = e.target.closest('[data-ob-rs-add-filter]');
     if (addFilter) {
       e.preventDefault();

@@ -108,11 +108,12 @@ func ComposeN(rows []Row, spec report.Composition, ev Evaluator, maxRows int) (*
 		res.RowCount = maxRows
 	}
 	wc := &warnCollector{}
-	if len(spec.Groupings) == 0 && spec.Detail {
+	levels := spec.Levels()
+	if len(levels) == 0 && spec.Detail {
 		res.Details = buildDetails(rows, spec, ev, wc)
 	}
 	res.Grand = aggregate(rows, spec.Measures, ev, wc)
-	res.Groups = buildGroups(rows, spec, 0, ev, wc, res.Grand)
+	res.Groups = buildGroups(rows, spec, levels, ev, wc, res.Grand)
 	res.Warnings = wc.msgs
 	return res, nil
 }
@@ -131,8 +132,10 @@ func alignRowKeys(rows []Row, spec report.Composition) []Row {
 			targets[s] = true
 		}
 	}
-	for _, g := range spec.Groupings {
-		add(g)
+	for _, level := range spec.Levels() {
+		for _, field := range level {
+			add(field)
+		}
 	}
 	for _, key := range spec.GroupingKeys {
 		add(key)
@@ -187,33 +190,73 @@ func alignRowKeys(rows []Row, spec report.Composition) []Row {
 	return out
 }
 
-func buildGroups(rows []Row, spec report.Composition, level int, ev Evaluator, wc *warnCollector, grand Row) []*Group {
-	if level >= len(spec.Groupings) {
+type reportGroupBucket struct {
+	key       any
+	label     any
+	reference bool
+	values    map[string]any
+	rows      []Row
+}
+
+func reportGroupBuckets(rows []Row, spec report.Composition, fields []string) []reportGroupBucket {
+	indexes := make(map[any]int)
+	var buckets []reportGroupBucket
+	for _, row := range rows {
+		first := fields[0]
+		key := rowGroupingKey(row, first, spec.GroupingKeys[first])
+		label, reference := groupingDisplay(row, first, key)
+		var values map[string]any
+		if len(fields) > 1 {
+			var identity strings.Builder
+			display := make([]string, len(fields))
+			values = make(map[string]any, len(fields))
+			for i, field := range fields {
+				part := rowGroupingKey(row, field, spec.GroupingKeys[field])
+				caption, _ := groupingDisplay(row, field, part)
+				fmt.Fprintf(&identity, "%T:%q;", part, toStr(part))
+				display[i] = toStr(caption)
+				values[field] = caption
+			}
+			key, label, reference = identity.String(), strings.Join(display, " · "), false
+		}
+		index, ok := indexes[key]
+		if !ok {
+			index = len(buckets)
+			indexes[key] = index
+			buckets = append(buckets, reportGroupBucket{key: key, label: label, reference: reference, values: values})
+		}
+		buckets[index].rows = append(buckets[index].rows, row)
+	}
+	return buckets
+}
+
+func buildGroups(rows []Row, spec report.Composition, levels [][]string, ev Evaluator, wc *warnCollector, grand Row) []*Group {
+	if len(levels) == 0 {
 		return nil
 	}
-	field := spec.Groupings[level]
-	var order []any
-	buckets := map[any][]Row{}
-	for _, r := range rows {
-		k := rowGroupingKey(r, field, spec.GroupingKeys[field])
-		if _, ok := buckets[k]; !ok {
-			order = append(order, k)
-		}
-		buckets[k] = append(buckets[k], r)
-	}
-	groups := make([]*Group, 0, len(order))
-	for _, k := range order {
-		label, reference := groupingDisplay(buckets[k][0], field, k)
+	field := levels[0][0]
+	buckets := reportGroupBuckets(rows, spec, levels[0])
+	groups := make([]*Group, 0, len(buckets))
+	for _, bucket := range buckets {
+		label, reference := bucket.label, bucket.reference
 		gr := &Group{
 			Field:          field,
 			Key:            label,
 			ReferenceGroup: reference,
-			Count:          len(buckets[k]),
-			Subtotals:      aggregateContext(buckets[k], spec.Measures, ev, wc, measureContext{grand: grand, level: field}),
-			sortValues:     sortFieldValues(buckets[k], spec),
+			Count:          len(bucket.rows),
+			Subtotals:      aggregateContext(bucket.rows, spec.Measures, ev, wc, measureContext{grand: grand, level: field}),
+			sortValues:     sortFieldValues(bucket.rows, spec),
+		}
+		if bucket.values != nil {
+			if gr.sortValues == nil {
+				gr.sortValues = make(map[string]any)
+			}
+			for name, value := range bucket.values {
+				gr.sortValues[name] = value
+			}
 		}
 		if reference && label != "" {
-			gr.ReferenceID = groupReferenceID(k)
+			gr.ReferenceID = groupReferenceID(bucket.key)
 		}
 		// Условное оформление группы/подытога вычисляется по её подытогам плюс
 		// собственному полю группировки (field→Key) — чтобы правило вида
@@ -224,11 +267,14 @@ func buildGroups(rows []Row, spec report.Composition, level int, ev Evaluator, w
 			styleRow[k] = v
 		}
 		styleRow[field] = gr.Key
+		for name, value := range bucket.values {
+			styleRow[name] = value
+		}
 		gr.Styles = evalStyles(styleRow, spec, ev, wc)
-		if level+1 < len(spec.Groupings) {
-			gr.Children = buildGroups(buckets[k], spec, level+1, ev, wc, grand)
+		if len(levels) > 1 {
+			gr.Children = buildGroups(bucket.rows, spec, levels[1:], ev, wc, grand)
 		} else if spec.Detail {
-			gr.Details = buildDetails(buckets[k], spec, ev, wc)
+			gr.Details = buildDetails(bucket.rows, spec, ev, wc)
 		}
 		groups = append(groups, gr)
 	}
@@ -347,6 +393,9 @@ func sortGroups(groups []*Group, spec report.Composition) {
 				vi, vj = groups[i].Subtotals[sk.Field], groups[j].Subtotals[sk.Field]
 			case sk.Field == groups[i].Field:
 				vi, vj = groups[i].Key, groups[j].Key
+				if left, ok := groups[i].sortValues[sk.Field]; ok {
+					vi, vj = left, groups[j].sortValues[sk.Field]
+				}
 			default:
 				vi, vj, ok := groups[i].sortValues[sk.Field], groups[j].sortValues[sk.Field], groups[i].sortValues != nil
 				if !ok {

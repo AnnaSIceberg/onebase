@@ -27,7 +27,7 @@ function setup() {
   op.options=['eq','ge','contains','is_null','not_null'].map(value=>({value}));
   row={dataset:{},field,op,value:control(),querySelector(selector){return selector==='.rs-f-field'?this.field:selector==='.rs-f-op'?this.op:this.value;}};
   const rows={dataset:{},querySelectorAll(){return [row];},addEventListener(k,fn){rowHandlers[k]=fn;}};
-  const document={getElementById(id){if(id==='report-result-filter-fields')return {textContent:JSON.stringify(fields)};if(id==='rs-filter-rows')return rows;return {textContent:'{}'};},
+  const document={getElementById(id){if(id==='report-result-filter-fields')return {textContent:JSON.stringify(fields)};if(id==='rs-filter-rows')return rows;return null;},
     createElement(tag){return control(tag.toUpperCase());},addEventListener(k,fn){(handlers[k]??=[]).push(fn);}};
   const window={};
   class FixedDate extends Date { constructor(...args){ super(...(args.length?args:[2026,10,10])); } }

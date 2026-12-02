@@ -219,6 +219,23 @@ func (s *Server) getReport(w http.ResponseWriter, r *http.Request) *reportpkg.Re
 	return rep
 }
 
+func inlineTabularResult(r *http.Request) bool {
+	value, _ := requestFormValue(r, "__ob_inline_tabular")
+	return value == "1"
+}
+
+func reportSettingsForTabularResult(rep *reportpkg.Report) bool {
+	if len(rep.Variants) > 0 || rep.FormActions != nil {
+		return true
+	}
+	for _, param := range rep.Params {
+		if param.Context == nil {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpkg.Report, paramValues map[string]any) {
 	opCtx, finish, ok := s.beginOperation(r, opReportRun, rep.Name)
 	if !ok {
@@ -319,6 +336,20 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 		}
 		queryValues[p.Name] = v
 	}
+	var tabularPage map[string]any
+	if rep.ResultProc != "" && !s.legacyEntityUI(r) && inlineTabularResult(r) && reportSettingsForTabularResult(rep) {
+		tabularPage = map[string]any{
+			"Report":             rep,
+			"ParamValues":        paramValues,
+			"ReportParams":       s.buildReportParams(opCtx, s.resolveLang(r), rep.Params, paramValues, rep),
+			"ActiveVariant":      variant,
+			"UserSettings":       settings,
+			"ReportSettingsJSON": settingsJSON,
+			"ReportPresets":      presets,
+			"ActivePresetID":     rs.ActivePresetID,
+			"ActivePreset":       activePreset,
+		}
+	}
 	var snapshot [32]byte
 	if rep.ResultProc != "" {
 		var err error
@@ -335,7 +366,7 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 				http.Error(w, "source filters cannot be applied to a queryless result_proc", http.StatusUnprocessableEntity)
 				return
 			}
-			if err := s.runTabularReport(w, r.WithContext(opCtx), rep, queryValues, nil, snapshot); err != nil {
+			if err := s.runTabularReport(w, r.WithContext(opCtx), rep, queryValues, nil, snapshot, tabularPage); err != nil {
 				opStatus = "error"
 				s.writeTabularReportError(w, r, err)
 			}
@@ -393,7 +424,13 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 		return
 	}
 	opAttrs = []slog.Attr{slog.String("sql_hash", sqlHash(compiled.SQL))}
-	rows, cols, truncated, err := s.runReportResultPlan(opCtx, &compiled, filterPlan, s.cfg.Limits.ReportMaxRows)
+	ordered, err := s.orderReportResult(opCtx, compiled, settings, rep)
+	if err != nil {
+		opStatus = "error"
+		http.Error(w, s.errText(r, err), http.StatusBadRequest)
+		return
+	}
+	rows, cols, truncated, err := s.runReportResultPlan(opCtx, &ordered, filterPlan, s.cfg.Limits.ReportMaxRows)
 	opTruncated = truncated
 	opRows = len(rows)
 	queryWarning := ""
@@ -443,7 +480,7 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 			return
 		}
 		resultContext := s.withReportSourceFilters(opCtx, compiled, settings)
-		if err := s.runTabularReport(w, r.WithContext(resultContext), rep, queryValues, rows, snapshot); err != nil {
+		if err := s.runTabularReport(w, r.WithContext(resultContext), rep, queryValues, rows, snapshot, tabularPage); err != nil {
 			opStatus = "error"
 			s.writeTabularReportError(w, r, err)
 		}
@@ -800,7 +837,11 @@ func (s *Server) reportExportRows(ctx context.Context, r *http.Request, rep *rep
 	if stats != nil {
 		stats.attrs = []slog.Attr{slog.String("sql_hash", sqlHash(compiled.SQL))}
 	}
-	data, cols, truncated, err := s.runReportResultPlan(ctx, &compiled, filterPlan, s.cfg.Limits.ExportMaxRows)
+	ordered, err := s.orderReportResult(ctx, compiled, settings, rep)
+	if err != nil {
+		return nil, nil, newReportExportError(http.StatusBadRequest, "report sort", err)
+	}
+	data, cols, truncated, err := s.runReportResultPlan(ctx, &ordered, filterPlan, s.cfg.Limits.ExportMaxRows)
 	if stats != nil {
 		stats.rows = len(data)
 		stats.truncated = truncated
