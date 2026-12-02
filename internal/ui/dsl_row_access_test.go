@@ -71,6 +71,30 @@ func TestDSLQuery_RowAccessFiltersRows(t *testing.T) {
 	}
 }
 
+func TestServiceQueryRoleGrantKeepsRowAccess(t *testing.T) {
+	s, _, _ := dslRLSTestServer(t)
+	user := dslRLSTestUser("u", "Товар", "read")
+	user.Roles[0].Permissions.ReadDenials = map[string][]string{"catalog": {"Товар"}}
+	ctx := auth.ContextWithUser(context.Background(), user)
+	const query = "ВЫБРАТЬ Наименование ИЗ Справочник.Товар"
+	if _, err := s.compileDSLQueryWithRowAccess(ctx, query, nil); err == nil {
+		t.Fatal("ordinary DSL query ignored the restriction")
+	}
+	ctx = context.WithValue(ctx, serviceQueryRoleGrantsKey{}, []string{"catalog:товар"})
+	result := runDSLRowAccessFunc(t, s, ctx, `Функция Проверка() Экспорт
+  З = Новый Запрос;
+  З.Текст = "ВЫБРАТЬ Наименование ИЗ Справочник.Товар";
+  Возврат З.Выполнить().Количество();
+КонецФункции`)
+	if result != float64(1) {
+		t.Fatalf("DSL query row count = %v, want 1", result)
+	}
+	user.Roles[0].Permissions.Catalogs = nil
+	if _, err := s.compileDSLQueryWithRowAccess(ctx, query, nil); err == nil {
+		t.Fatal("service query acquired a read grant absent from the user's roles")
+	}
+}
+
 func TestDSLCatalogFind_RowAccessHidesRows(t *testing.T) {
 	s, _, _ := dslRLSTestServer(t)
 	ctx := auth.ContextWithUser(context.Background(), dslRLSTestUser("u", "Товар", "read"))

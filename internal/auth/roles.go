@@ -257,11 +257,19 @@ func validateProcessorsDefaultYAML(node *yaml.Node) (bool, error) {
 // kind: "catalog"|"document"|"register"|"inforeg"|"report"|"processor"
 // op:   "read"|"write"|"delete"|"post"|"unpost"|"run"
 func (u *User) Has(kind, entity, op string) bool {
-	if u.IsAdmin {
-		return true
-	}
 	if op == "read" && u.DeniesRead(kind, entity) {
 		return false
+	}
+	return u.HasRoleGrant(kind, entity, op)
+}
+
+// HasRoleGrant checks the permissions granted by the user's roles.
+func (u *User) HasRoleGrant(kind, entity, op string) bool {
+	if u == nil {
+		return false
+	}
+	if u.IsAdmin {
+		return true
 	}
 	if kind == "processor" {
 		// Права на обработки решает единый helper (план 162): раньше здесь и в

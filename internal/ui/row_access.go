@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -696,10 +697,13 @@ func (s *Server) compileDSLQueryWithRowAccess(ctx context.Context, text string, 
 	return res, nil
 }
 
+type serviceQueryRoleGrantsKey struct{}
+
 func deniedDSLQuerySource(ctx context.Context, sources []query.SourceRef) string {
 	user := auth.UserFromContext(ctx)
 	reads, _ := ctx.Value(reportDSLQueryReadsKey{}).(map[string]bool)
-	if len(reads) == 0 {
+	grants, _ := ctx.Value(serviceQueryRoleGrantsKey{}).([]string)
+	if len(reads) == 0 && len(grants) == 0 {
 		return access.DeniedReadSource(user, sources)
 	}
 	for _, src := range sources {
@@ -707,6 +711,11 @@ func deniedDSLQuerySource(ctx context.Context, sources []query.SourceRef) string
 			continue
 		}
 		if denied := access.DeniedReadSource(user, []query.SourceRef{src}); denied != "" {
+			if src.TablePart == "" && slices.ContainsFunc(grants, func(source string) bool {
+				return strings.EqualFold(source, src.Kind+":"+src.Name)
+			}) && user.HasRoleGrant(src.Kind, src.Name, "read") {
+				continue
+			}
 			return denied
 		}
 	}

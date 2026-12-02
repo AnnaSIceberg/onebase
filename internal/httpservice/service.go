@@ -37,6 +37,11 @@ type Service struct {
 	Title   string            `yaml:"title"`
 	Titles  map[string]string `yaml:"titles"`
 	RootURL string            `yaml:"root_url"`
+
+	// QueryRoleGrants lists the existing read grants usable in DSL queries of
+	// the named authenticated handler. Sources use kind:name.
+	QueryRoleGrants map[string][]string `yaml:"query_role_grants"`
+
 	// Auth — способ аутентификации: «none» (аноним, по умолчанию — удобно для
 	// приёма вебхуков), «basic» (HTTP Basic против пользователей базы),
 	// «session» (cookie/токен, как у веб-интерфейса), «token» (постоянный

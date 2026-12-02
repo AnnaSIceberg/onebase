@@ -354,7 +354,13 @@ func (s *Server) serviceDispatch(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, http.StatusTooManyRequests, "слишком много одновременно выполняемых HTTP-сервисов, повторите позже")
 		return
 	}
-	ctx = auth.ContextWithUser(opCtx, auth.UserFromContext(ctx))
+	user := auth.UserFromContext(ctx)
+	ctx = auth.ContextWithUser(opCtx, user)
+	if user != nil && len(svc.Roles) > 0 && (svc.Auth == "basic" || svc.Auth == "session") {
+		if grants := svc.QueryRoleGrants[handlerName]; len(grants) > 0 {
+			ctx = context.WithValue(ctx, serviceQueryRoleGrantsKey{}, grants)
+		}
+	}
 	// Язык кладётся ПОСЛЕ beginOperation: opCtx растёт от контекста запроса, а
 	// не от ctx, поэтому значение, положенное раньше, здесь бы потерялось.
 	if passLang {
