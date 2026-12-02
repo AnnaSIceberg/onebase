@@ -7264,6 +7264,7 @@ window.onebaseDevice = {
       var path = '/ui/' + kind + '/' + encodeURIComponent(String(ent));
       if (kind === 'page') return path;
       var q = pairs(link['параметры'] || link.params, '');
+      if (kind === 'processor' && link['окно'] === true) q.push('__ob_processor_window=1');
       var run = link['сформировать'] || link.run;
       if (kind === 'report' && (run === true || run === 'true')) q.push('__run=1');
       return q.length ? path + '?' + q.join('&') : path;
@@ -7286,7 +7287,7 @@ window.onebaseDevice = {
     box.id = 'ob-processor-window';
     box.dataset.formUrl = url;
     box.setAttribute('aria-label', title);
-    box.style.cssText = 'position:fixed;top:56px;left:auto;right:16px;margin:0;padding:0;width:min(670px,calc(100vw - 32px));height:min(410px,calc(100vh - 72px));border:1px solid #94a3b8;border-radius:8px;box-shadow:0 12px 32px #0004;z-index:1000;background:#fff';
+    box.style.cssText = 'position:fixed;inset:0;margin:auto;padding:0;box-sizing:border-box;width:min(670px,calc(100vw - 32px));height:340px;max-height:calc(100vh - 32px);border:1px solid #94a3b8;border-radius:8px;box-shadow:0 12px 32px #0004;z-index:1000;background:#fff';
     var header = document.createElement('header');
     header.style.cssText = 'height:34px;padding:0 8px;display:flex;align-items:center;justify-content:space-between';
     var label = document.createElement('strong');
@@ -7304,14 +7305,37 @@ window.onebaseDevice = {
     frame.src = url;
     box.appendChild(header);
     box.appendChild(frame);
+    var contents = null;
+    var observer = null;
+    function fitContent() {
+      if (!contents) return;
+      var view = frame.contentWindow;
+      var top = contents.getBoundingClientRect().top + view.scrollY;
+      var height = Math.ceil(top + Math.max(contents.offsetHeight, contents.scrollHeight));
+      box.style.height = Math.max(100, height + header.offsetHeight + 12) + 'px';
+    }
+    frame.addEventListener('load', function () {
+      if (observer) observer.disconnect();
+      var child = frame.contentDocument;
+      contents = child && child.querySelector('main');
+      if (!contents) return;
+      if (typeof ResizeObserver === 'function') {
+        observer = new ResizeObserver(fitContent);
+        observer.observe(contents);
+      }
+      fitContent();
+    });
     function closeFromFrame(ev) {
       if (ev.origin === window.location.origin && ev.source === frame.contentWindow &&
           ev.data && ev.data.source === 'obCloseTab') box.close();
     }
     box.addEventListener('close', function () {
+      if (observer) observer.disconnect();
+      window.removeEventListener('resize', fitContent);
       window.removeEventListener('message', closeFromFrame);
       box.remove();
     });
+    window.addEventListener('resize', fitContent);
     window.addEventListener('message', closeFromFrame);
     document.body.appendChild(box);
     box.show();
