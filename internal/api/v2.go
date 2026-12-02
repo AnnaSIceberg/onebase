@@ -412,7 +412,13 @@ func (h *handler) runReportV2() http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "invalid page", "", 0)
 			return
 		}
-		params, err := reportParamsFromQuery(r.URL.Query(), rep, scheduler.NewConstantResolver(r.Context(), h.store, h.reg))
+		sourceSettings, err := h.loadReportResultSettingsV2(r, rep)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error(), "", 0)
+			return
+		}
+		variant := reportResultVariantV2(r, sourceSettings)
+		params, err := reportParamsFromQuery(r.URL.Query(), rep.ParamsForVariant(variant), scheduler.NewConstantResolver(r.Context(), h.store, h.reg))
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error(), "", 0)
 			return
@@ -430,12 +436,6 @@ func (h *handler) runReportV2() http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, err.Error(), "", 0)
 			return
 		}
-		sourceSettings, err := h.loadReportResultSettingsV2(r, rep)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error(), "", 0)
-			return
-		}
-		variant := reportResultVariantV2(r, sourceSettings)
 		text, values, err := rep.QueryForVariant(variant, params)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "query compile error: "+err.Error(), "", 0)
@@ -724,9 +724,9 @@ func totalPages(total, limit int) int {
 	return 1 + (total-1)/limit
 }
 
-func reportParamsFromQuery(q url.Values, rep *reportpkg.Report, res scheduler.ConstantResolver) (map[string]any, error) {
-	params := make(map[string]any, len(rep.Params))
-	for _, p := range rep.Params {
+func reportParamsFromQuery(q url.Values, definitions []reportpkg.Param, res scheduler.ConstantResolver) (map[string]any, error) {
+	params := make(map[string]any, len(definitions))
+	for _, p := range definitions {
 		if p.Context != nil {
 			continue
 		}

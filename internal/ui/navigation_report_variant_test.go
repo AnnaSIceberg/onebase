@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"os/exec"
 	"strings"
 	"testing"
@@ -30,8 +31,12 @@ func TestMenuReportVariantBrowserControllerInNode(t *testing.T) {
 func TestMenuReportVariantHTTPSelectionAndPermissions(t *testing.T) {
 	f := newNavigationHTTPFixture(t)
 	const full = "Полный + по филиалам / & ?"
-	rep := &reportpkg.Report{Name: "MenuVariants", Query: `ВЫБРАТЬ "MENU_BASE_SOURCE" КАК Marker`, Composition: &reportpkg.Composition{Groupings: []string{"marker"}, Detail: true}, Variants: []reportpkg.ReportVariant{
-		{Name: full, Query: `ВЫБРАТЬ "MENU_FULL_SOURCE" КАК Marker`, Composition: &reportpkg.Composition{Groupings: []string{"marker"}, Detail: true}},
+	rep := &reportpkg.Report{Name: "MenuVariants", Query: `ВЫБРАТЬ "MENU_BASE_SOURCE" КАК Marker`, Composition: &reportpkg.Composition{Groupings: []string{"marker"}, Detail: true}, Params: []reportpkg.Param{
+		{Name: "Начало", Type: "date", Default: "2026-03-01"},
+	}, Variants: []reportpkg.ReportVariant{
+		{Name: full, ParamDefaults: map[string]string{"Начало": ""},
+			Query:       `ВЫБРАТЬ ВЫБОР КОГДА &Начало ЕСТЬ ПУСТО ТОГДА "MENU_FULL_SOURCE" ИНАЧЕ "MENU_FULL_WITH_START" КОНЕЦ КАК Marker`,
+			Composition: &reportpkg.Composition{Groupings: []string{"marker"}, Detail: true}},
 		{Name: "Итоговый", Query: `ВЫБРАТЬ "MENU_TOTAL_SOURCE" КАК Marker`, Composition: &reportpkg.Composition{Groupings: []string{"marker"}, Detail: true}},
 	}}
 	f.server.reg.Load(runtime.LoadOptions{Entities: f.server.reg.Entities(), Reports: []*reportpkg.Report{rep}})
@@ -57,7 +62,10 @@ func TestMenuReportVariantHTTPSelectionAndPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	var fullLink string
-	for _, tc := range []struct{ id, variant, marker string }{{"cfg:full", full, "MENU_FULL_SOURCE"}, {"cfg:total", "Итоговый", "MENU_TOTAL_SOURCE"}} {
+	for _, tc := range []struct{ id, variant, marker, start string }{
+		{"cfg:full", full, "MENU_FULL_SOURCE", ""},
+		{"cfg:total", "Итоговый", "MENU_TOTAL_SOURCE", "2026-03-01"},
+	} {
 		link := semanticFind(doc, "data-nav-id", tc.id)
 		if link == nil {
 			t.Fatal("menu entry missing", tc.id)
@@ -88,10 +96,18 @@ func TestMenuReportVariantHTTPSelectionAndPermissions(t *testing.T) {
 		if !selected {
 			t.Fatal("menu variant not selected", tc.variant)
 		}
+		field := semanticFind(formDoc, "name", "Начало")
+		if field == nil || semanticAttr(field, "value") != tc.start {
+			t.Fatalf("menu variant %q did not render start %q", tc.variant, tc.start)
+		}
 		run := f.request(t, http.MethodPost, path, "alice", nil)
 		if run.Code != http.StatusOK || !strings.Contains(run.Body.String(), tc.marker) {
 			t.Fatalf("menu variant response: HTTP %d, missing %q", run.Code, tc.marker)
 		}
+	}
+	edited := f.request(t, http.MethodPost, fullLink, "alice", url.Values{"Начало": {"2026-03-02"}})
+	if edited.Code != http.StatusOK || !strings.Contains(edited.Body.String(), "MENU_FULL_WITH_START") {
+		t.Fatalf("submitted date did not override the variant default: HTTP %d", edited.Code)
 	}
 	state := f.personalEditor(t, "alice", "School")
 	state.Desired.Sections[0].Nodes[0].Variant = "Итоговый"
