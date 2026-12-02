@@ -3198,6 +3198,7 @@ const tplList = `
 <div class="ob-list-wrap">
 <div class="ob-list-content" data-ob-live="{{lower (str .Entity.Kind)}}/{{lower .Entity.Name}}" data-ob-refresh-src="{{.RequestURI}}"{{if $obRefresh}} data-ob-refresh-on="{{$obRefresh}}"{{end}}>
 <div class="card">
+{{with .ListRowCount}}<output data-ob-list-row-count style="font-weight:600;margin-bottom:8px">{{.}}</output>{{end}}
 {{if .StreamDir}}
 <div class="ob-list-scroll" {{template "list-stream-attrs" .}}>
 {{else if .Chronological}}
@@ -3403,7 +3404,7 @@ const tplList = `
   <span style="color:#64748b;font-size:13px">{{t $.Lang "Стр."}} {{.Page}} {{t $.Lang "из"}} {{.TotalPages}} ({{.Total}} {{t $.Lang "записей"}})</span>
   {{if .HasNext}}<a class="btn btn-secondary btn-sm" href="{{listURL $.Query "page" (str .NextPage)}}">{{t $.Lang "Вперёд →"}}</a>{{end}}
 </div>
-{{else if and (not .Chronological) (gt .Total 0)}}
+{{else if and (not .ListRowCount) (not .Chronological) (gt .Total 0)}}
 <div style="color:#94a3b8;font-size:12px;margin-top:8px">{{t $.Lang "Всего:"}} {{.Total}}</div>
 {{end}}
 </div>
@@ -4147,6 +4148,7 @@ const tplReport = `
 <script type="application/json" id="ob-report-chart">{{jsJSON .ChartOption}}</script>
 <script src="/vendor/echarts/echarts.min.js"></script>
 {{end}}
+{{with .ReportRowCount}}<output data-ob-report-row-count style="font-weight:600;margin:8px 0;display:block">{{.}}</output>{{end}}
 {{if .ComposedHTML}}
 {{if .Capped}}<div class="card" style="background:#fffbeb;border-color:#fde68a;margin-bottom:8px;padding:8px 12px">{{t $.Lang "Показаны первые строки — данных больше потолка."}}</div>{{end}}
 {{if .ComposeWarnings}}<div class="card" style="background:#fef2f2;border-color:#fecaca;margin-bottom:8px;padding:8px 12px"><strong>{{t $.Lang "Предупреждения компоновки:"}}</strong><ul style="margin:4px 0 0;padding-left:20px">{{range .ComposeWarnings}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
@@ -4742,7 +4744,7 @@ const tplInfoReg = `
 {{template "detail-panel" .}}
 </div>
 {{if not .StreamDir}}<div data-ob-inforeg-pagination style="display:flex;align-items:center;gap:8px;margin-top:12px;flex-wrap:wrap">
-  <span>{{t $.Lang "Всего:"}} {{.Total}}</span>
+  <span>{{if .ListRowCount}}<output data-ob-list-row-count style="font-weight:600">{{.ListRowCount}}</output>{{else}}{{t $.Lang "Всего:"}} {{.Total}}{{end}}</span>
   {{if .HasPrev}}<a class="btn btn-secondary btn-sm" rel="prev" href="{{.PrevURL}}">{{t $.Lang "← Назад"}}</a>{{end}}
   <span style="color:#64748b;font-size:13px">{{t $.Lang "Стр."}} {{.Page}} {{t $.Lang "из"}} {{.TotalPages}}</span>
   {{if .HasNext}}<a class="btn btn-secondary btn-sm" rel="next" href="{{.NextURL}}">{{t $.Lang "Вперёд →"}}</a>{{end}}
@@ -4877,7 +4879,7 @@ const tplJournal = `
   <h2>{{.Journal.DisplayName $.Lang}}</h2>
   <div style="display:flex;align-items:center;gap:12px">
     {{template "list-refresh" (dict "URL" .RequestURI "Lang" $.Lang)}}
-    <span style="color:#94a3b8;font-size:13px">{{t $.Lang "Всего:"}} {{.Total}}</span>
+    <span style="color:#94a3b8;font-size:13px">{{if .ListRowCount}}<output data-ob-list-row-count style="font-weight:600">{{.ListRowCount}}</output>{{else}}{{t $.Lang "Всего:"}} {{.Total}}{{end}}</span>
     {{/* listQuerySuffix, а не filterQuery: тут строка запроса начинается, а не
          продолжается — с «&» отбор уезжал в путь и ссылка давала 404. */}}
     <a class="btn btn-sm" href="/ui/journal/{{lower .Journal.Name}}/excel{{listQuerySuffix .Params}}" style="background:#16a34a;color:#fff" title="{{t $.Lang "Скачать Excel"}}">{{t $.Lang "Excel ↓"}}</a>

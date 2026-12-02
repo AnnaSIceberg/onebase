@@ -1,6 +1,7 @@
 package excel
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"regexp"
@@ -13,54 +14,6 @@ import (
 
 	oblog "github.com/ivantit66/onebase/internal/logging"
 )
-
-// sheet копит первую ошибку excelize, чтобы заполнение листа не превратилось в
-// лестницу проверок после каждой ячейки.
-//
-// Ошибка здесь не косметическая: не записанная ячейка в выгрузке неотличима от
-// пустого значения в данных. Пользователь открывает .xlsx, видит пробел в
-// колонке «Сумма» и считает, что суммы нет, — а она просто не записалась.
-// Поэтому первая же ошибка доходит до вызывающего, и файл не отдаётся.
-type sheet struct {
-	f    *excelize.File
-	name string
-	err  error
-}
-
-func (s *sheet) setCell(cell string, v any) {
-	if s.err != nil {
-		return
-	}
-	s.err = s.f.SetCellValue(s.name, cell, v)
-}
-
-func (s *sheet) setStyle(cell string, styleID int) {
-	if s.err != nil {
-		return
-	}
-	s.err = s.f.SetCellStyle(s.name, cell, cell, styleID)
-}
-
-func (s *sheet) setRowHeight(row int, h float64) {
-	if s.err != nil {
-		return
-	}
-	s.err = s.f.SetRowHeight(s.name, row, h)
-}
-
-func (s *sheet) setColWidth(col string, w float64) {
-	if s.err != nil {
-		return
-	}
-	s.err = s.f.SetColWidth(s.name, col, col, w)
-}
-
-func (s *sheet) setPanes(p *excelize.Panes) {
-	if s.err != nil {
-		return
-	}
-	s.err = s.f.SetPanes(s.name, p)
-}
 
 // closeBook освобождает временные файлы excelize. Книга к этому моменту уже
 // сериализована, поэтому ошибка вторична — но не молчит.
@@ -98,160 +51,11 @@ func ExportListWithRowStyles(cols []string, rows [][]any, rowStyles []RowStyle, 
 	if len(presentation) > 0 {
 		layout = presentation[0]
 	}
-	f := excelize.NewFile()
-	defer closeBook(f)
-
-	name := "Лист1"
-	if err := f.SetSheetName("Sheet1", name); err != nil {
+	var out bytes.Buffer
+	if err := writeList(&out, cols, rows, rowStyles, layout); err != nil {
 		return nil, err
 	}
-	if err := setListUsedRange(f, name, cols, rows); err != nil {
-		return nil, err
-	}
-	sh := &sheet{f: f, name: name}
-
-	boldStyle, cellStyle, numStyle := listStyles(f)
-	styled := make(map[string]int)
-	rowStyleID := func(base int, row RowStyle, align string) (int, error) {
-		if row.Background != "" && !rowColorRE.MatchString(row.Background) {
-			return 0, fmt.Errorf("invalid row background color: expected #RRGGBB")
-		}
-		key := fmt.Sprintf("%d/%s/%t/%s", base, row.Background, row.Bold, align)
-		if id, ok := styled[key]; ok {
-			return id, nil
-		}
-		style, err := f.GetStyle(base)
-		if err != nil {
-			return 0, err
-		}
-		if align != "" || layout.WrapText {
-			alignment := excelize.Alignment{Vertical: "top"}
-			if style.Alignment != nil {
-				alignment = *style.Alignment
-			}
-			if align != "" {
-				alignment.Horizontal = align
-			}
-			alignment.WrapText = layout.WrapText || alignment.WrapText
-			style.Alignment = &alignment
-		}
-		if row.Background != "" {
-			style.Fill = excelize.Fill{Type: "pattern", Color: []string{strings.TrimPrefix(row.Background, "#")}, Pattern: 1}
-		}
-		if row.Bold {
-			font := excelize.Font{Bold: true}
-			if style.Font != nil {
-				font = *style.Font
-				font.Bold = true
-			}
-			style.Font = &font
-		}
-		id, err := f.NewStyle(style)
-		if err == nil {
-			styled[key] = id
-		}
-		return id, err
-	}
-
-	headerStyle := boldStyle
-	if layout.KeepWords {
-		var err error
-		headerStyle, err = rowStyleID(boldStyle, RowStyle{}, "")
-		if err != nil {
-			return nil, err
-		}
-	}
-	// Header row
-	for ci, col := range cols {
-		cell, _ := excelize.CoordinatesToCellName(ci+1, 1)
-		sh.setCell(cell, col)
-		sh.setStyle(cell, headerStyle)
-	}
-	if !layout.KeepWords {
-		sh.setRowHeight(1, 22)
-	}
-
-	// Freeze header row
-	sh.setPanes(&excelize.Panes{
-		Freeze:      true,
-		Split:       false,
-		YSplit:      1,
-		TopLeftCell: "A2",
-		ActivePane:  "bottomLeft",
-	})
-
-	// Data rows
-	for ri, row := range rows {
-		rowIdx := ri + 2
-		for ci, val := range row {
-			cell, _ := excelize.CoordinatesToCellName(ci+1, rowIdx)
-			baseStyle := cellStyle
-			switch v := val.(type) {
-			case time.Time:
-				sh.setCell(cell, v.Format("02.01.2006"))
-				sh.setStyle(cell, cellStyle)
-			case float64, float32, int, int32, int64, uint, uint32, uint64:
-				baseStyle = numStyle
-				sh.setCell(cell, v)
-				sh.setStyle(cell, numStyle)
-			case nil:
-				sh.setCell(cell, "")
-				sh.setStyle(cell, cellStyle)
-			default:
-				sh.setCell(cell, fmt.Sprint(format1c.DisplayValue(v)))
-				sh.setStyle(cell, cellStyle)
-			}
-			var rowStyle RowStyle
-			if ri < len(rowStyles) {
-				rowStyle = rowStyles[ri]
-			}
-			if align := layout.ColumnAlignment[ci]; align != "" || rowStyle.Background != "" || rowStyle.Bold || layout.WrapText {
-				id, err := rowStyleID(baseStyle, rowStyle, align)
-				if err != nil {
-					return nil, err
-				}
-				sh.setStyle(cell, id)
-			}
-		}
-		if !layout.WrapText {
-			sh.setRowHeight(rowIdx, 18)
-		}
-	}
-
-	for ci, col := range cols {
-		colLetter, _ := excelize.ColumnNumberToName(ci + 1)
-		if layout.KeepWords {
-			sh.setColWidth(colLetter, reportListColumnWidth(col, rows, ci))
-			continue
-		}
-		maxLen := len(col)
-		for _, row := range rows {
-			if ci < len(row) {
-				s := fmt.Sprint(format1c.DisplayValue(row[ci]))
-				if len(s) > maxLen {
-					maxLen = len(s)
-				}
-			}
-		}
-		w := float64(maxLen) * 1.1
-		if w < 8 {
-			w = 8
-		}
-		if w > 40 {
-			w = 40
-		}
-		sh.setColWidth(colLetter, w)
-	}
-
-	if sh.err != nil {
-		return nil, sh.err
-	}
-
-	buf, err := f.WriteToBuffer()
-	if err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return out.Bytes(), nil
 }
 
 // reportListColumnWidth keeps whole words visible while allowing long phrases to wrap.
@@ -331,88 +135,208 @@ func listStyles(f *excelize.File) (bold, cell, num int) {
 // row; SetRow errors surface before any bytes reach w, so a caller can still
 // send an error status as long as it has not written to w yet.
 func WriteList(w io.Writer, cols []string, rows [][]any) error {
+	return writeList(w, cols, rows, nil, ListPresentation{})
+}
+
+func writeList(w io.Writer, cols []string, rows [][]any, rowStyles []RowStyle, layout ListPresentation) error {
 	f := excelize.NewFile()
 	defer closeBook(f)
 
-	sheetName := "Лист1"
-	if err := f.SetSheetName("Sheet1", sheetName); err != nil {
+	name := "Лист1"
+	if err := f.SetSheetName("Sheet1", name); err != nil {
 		return err
 	}
-	// StreamWriter serializes worksheet metadata at construction, before rows.
-	if err := setListUsedRange(f, sheetName, cols, rows); err != nil {
+	if err := setListUsedRange(f, name, cols, rows); err != nil {
 		return err
 	}
 	boldStyle, cellStyle, numStyle := listStyles(f)
+	type styleKey struct {
+		base  int
+		row   RowStyle
+		align string
+	}
+	styled := make(map[styleKey]int)
+	rowStyleID := func(base int, row RowStyle, align string) (int, error) {
+		if row.Background != "" && !rowColorRE.MatchString(row.Background) {
+			return 0, fmt.Errorf("invalid row background color: expected #RRGGBB")
+		}
+		key := styleKey{base: base, row: row, align: align}
+		if id, ok := styled[key]; ok {
+			return id, nil
+		}
+		style, err := f.GetStyle(base)
+		if err != nil {
+			return 0, err
+		}
+		if align != "" || layout.WrapText {
+			alignment := excelize.Alignment{Vertical: "top"}
+			if style.Alignment != nil {
+				alignment = *style.Alignment
+			}
+			if align != "" {
+				alignment.Horizontal = align
+			}
+			alignment.WrapText = layout.WrapText || alignment.WrapText
+			style.Alignment = &alignment
+		}
+		if row.Background != "" {
+			style.Fill = excelize.Fill{Type: "pattern", Color: []string{strings.TrimPrefix(row.Background, "#")}, Pattern: 1}
+		}
+		if row.Bold {
+			font := excelize.Font{Bold: true}
+			if style.Font != nil {
+				font = *style.Font
+				font.Bold = true
+			}
+			style.Font = &font
+		}
+		id, err := f.NewStyle(style)
+		if err == nil {
+			styled[key] = id
+		}
+		return id, err
+	}
 
-	sw, err := f.NewStreamWriter(sheetName)
+	sw, err := f.NewStreamWriter(name)
 	if err != nil {
 		return err
 	}
-
-	// Column widths must be set before any row is written in stream mode.
-	for ci := range cols {
-		maxLen := len(cols[ci])
-		for _, row := range rows {
-			if ci < len(row) {
-				if s := fmt.Sprint(format1c.DisplayValue(row[ci])); len(s) > maxLen {
-					maxLen = len(s)
-				}
-			}
+	var widths []float64
+	if layout.KeepWords {
+		widths = make([]float64, len(cols))
+		for i, col := range cols {
+			widths[i] = reportListColumnWidth(col, rows, i)
 		}
-		width := float64(maxLen) * 1.1
-		if width < 8 {
-			width = 8
-		}
-		if width > 40 {
-			width = 40
-		}
-		if err := sw.SetColWidth(ci+1, ci+1, width); err != nil {
+	} else {
+		widths = listColumnWidths(cols, rows)
+	}
+	for i, width := range widths {
+		if err := sw.SetColWidth(i+1, i+1, width); err != nil {
 			return err
 		}
 	}
-
-	// Freeze the header row.
 	if err := sw.SetPanes(&excelize.Panes{
-		Freeze: true, Split: false, YSplit: 1,
-		TopLeftCell: "A2", ActivePane: "bottomLeft",
+		Freeze: true, YSplit: 1, TopLeftCell: "A2", ActivePane: "bottomLeft",
 	}); err != nil {
 		return err
 	}
-
-	// Header row.
-	header := make([]any, len(cols))
-	for ci, col := range cols {
-		header[ci] = excelize.Cell{StyleID: boldStyle, Value: col}
+	headerStyle := boldStyle
+	headerOpts := excelize.RowOpts{Height: 22}
+	if layout.KeepWords {
+		headerStyle, err = rowStyleID(boldStyle, RowStyle{}, "")
+		if err != nil {
+			return err
+		}
+		headerOpts = excelize.RowOpts{}
 	}
-	if err := sw.SetRow("A1", header, excelize.RowOpts{Height: 22}); err != nil {
+	header := make([]any, len(cols))
+	for i, col := range cols {
+		header[i] = excelize.Cell{StyleID: headerStyle, Value: col}
+	}
+	if err := sw.SetRow("A1", header, headerOpts); err != nil {
 		return err
 	}
 
-	// Data rows.
+	dataOpts := excelize.RowOpts{Height: 18}
+	if layout.WrapText {
+		dataOpts = excelize.RowOpts{}
+	}
+	var cells []any
 	for ri, row := range rows {
-		cells := make([]any, len(row))
-		for ci, val := range row {
-			switch v := val.(type) {
+		if cap(cells) < len(row) {
+			cells = make([]any, len(row))
+		} else {
+			cells = cells[:len(row)]
+		}
+		var rowStyle RowStyle
+		if ri < len(rowStyles) {
+			rowStyle = rowStyles[ri]
+		}
+		for ci, value := range row {
+			style := cellStyle
+			switch v := value.(type) {
 			case time.Time:
-				cells[ci] = excelize.Cell{StyleID: cellStyle, Value: v.Format("02.01.2006")}
+				value = v.Format("02.01.2006")
 			case float64, float32, int, int32, int64, uint, uint32, uint64:
-				cells[ci] = excelize.Cell{StyleID: numStyle, Value: v}
+				style = numStyle
 			case nil:
-				cells[ci] = excelize.Cell{StyleID: cellStyle, Value: ""}
+				value = ""
+			case string:
+				// Text is already in its display form.
 			default:
-				cells[ci] = excelize.Cell{StyleID: cellStyle, Value: fmt.Sprint(format1c.DisplayValue(v))}
+				value = fmt.Sprint(format1c.DisplayValue(value))
 			}
+			if align := layout.ColumnAlignment[ci]; align != "" || rowStyle.Background != "" || rowStyle.Bold || layout.WrapText {
+				style, err = rowStyleID(style, rowStyle, align)
+				if err != nil {
+					return err
+				}
+			}
+			cells[ci] = excelize.Cell{StyleID: style, Value: value}
 		}
 		cellRef, _ := excelize.CoordinatesToCellName(1, ri+2)
-		if err := sw.SetRow(cellRef, cells, excelize.RowOpts{Height: 18}); err != nil {
+		if err := sw.SetRow(cellRef, cells, dataOpts); err != nil {
 			return err
 		}
 	}
-
 	if err := sw.Flush(); err != nil {
 		return err
 	}
 	return f.Write(w)
+}
+
+const listLongestLineLimit = 64
+
+func listColumnWidths(cols []string, rows [][]any) []float64 {
+	lengths := make([]int, len(cols))
+	for i, col := range cols {
+		lengths[i] = longestListLine(col)
+	}
+	for _, row := range rows {
+		for i, value := range row[:min(len(row), len(lengths))] {
+			if lengths[i] < listLongestLineLimit {
+				lengths[i] = max(lengths[i], listValueWidth(value))
+			}
+		}
+	}
+	widths := make([]float64, len(lengths))
+	for i, length := range lengths {
+		widths[i] = max(10, float64(length)*1.1+2)
+	}
+	return widths
+}
+
+func listValueWidth(value any) int {
+	switch v := value.(type) {
+	case time.Time:
+		return len("02.01.2006")
+	case nil:
+		return 0
+	case string:
+		return longestListLine(v)
+	default:
+		return longestListLine(fmt.Sprint(format1c.DisplayValue(v)))
+	}
+}
+
+func longestListLine(text string) int {
+	line, longest := 0, 0
+	for _, r := range text {
+		switch r {
+		case '\n':
+			longest = max(longest, line)
+			line = 0
+		case '\r':
+		case '\t':
+			line += 4
+		default:
+			line++
+		}
+		if line >= listLongestLineLimit {
+			return listLongestLineLimit
+		}
+	}
+	return max(longest, line)
 }
 
 // Bounds include headers and every written value/style cell, including nils,

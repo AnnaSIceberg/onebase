@@ -934,6 +934,10 @@ func (s *Server) legacyEntityUI(r *http.Request) bool {
 	return !auth.RoleScopeMatches(auth.UserFromContext(r.Context()), nil, s.cfg.UIExceptRoles, false)
 }
 
+func (s *Server) resultRowCountLabel(r *http.Request, rows int) string {
+	return fmt.Sprintf("%s %d", s.tr(s.resolveLang(r), "Строк:"), rows)
+}
+
 func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, data map[string]any) {
 	defer serverTimingSpan(r.Context(), "render")()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -961,6 +965,11 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, dat
 		data["FormColorContrastFactor"] = factor
 	}
 	prepareReportControls(name, data)
+	if isListControlsPage(name) && !s.legacyEntityUI(r) {
+		if total, ok := data["Total"].(int); ok {
+			data["ListRowCount"] = s.resultRowCountLabel(r, total)
+		}
+	}
 	if isListControlsPage(name) && s.uiEnhancementsAllowed(r) {
 		scope := "open-access"
 		if user := auth.UserFromContext(r.Context()); user != nil {
