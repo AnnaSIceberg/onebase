@@ -43,6 +43,8 @@ type Param struct {
 	// VisibleWhen controls presentation only. Hidden values remain independent
 	// and are still submitted/validated; the server query chooses its own bounds.
 	VisibleWhen *ParamVisibility `yaml:"visible_when,omitempty"`
+	// FormHidden keeps a parameter available to existing callers without an editable control.
+	FormHidden bool `yaml:"form_hidden,omitempty"`
 	// Context is a trusted server binding, not an editable/default form value.
 	Context *ParamContext `yaml:"context,omitempty"`
 	// Enhanced changes the input control while keeping the parameter value and type.

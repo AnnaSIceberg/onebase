@@ -4050,7 +4050,9 @@ const tplReport = `
   {{if .ReportParams}}
   <div{{if .CompactReport}} class="ob-report-param-grid"{{end}} style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-bottom:16px">
   {{range .ReportParams}}{{$p := .}}{{$pname := .Name}}{{$pval := str (index $.ParamValues .Name)}}
-    {{if $p.IsBool}}
+    {{if $p.FormHidden}}
+    <input type="hidden" name="{{$pname}}" value="{{$pval}}">
+    {{else if $p.IsBool}}
     <div class="form-group" style="margin-bottom:0"{{with $p.VisibilityJSON}} data-report-param-visible="{{.}}"{{end}}{{if $p.Hidden}} hidden{{end}}>
       {{/* Снятый checkbox браузер не отправляет вовсе — маркер __has. говорит
            серверу, что флажок на форме был, и снятую галку не заменят
