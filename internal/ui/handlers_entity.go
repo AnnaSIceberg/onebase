@@ -1204,10 +1204,10 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if action == "post_and_close" {
-			http.Redirect(w, r, listURL(entity), http.StatusSeeOther)
+			http.Redirect(w, r, listActionReturnURL(r, entity), http.StatusSeeOther)
 			return
 		}
-		http.Redirect(w, r, "/ui/"+strings.ToLower(string(entity.Kind))+"/"+entity.Name+"/"+obj.ID.String(), http.StatusSeeOther)
+		http.Redirect(w, r, withListReturnURL(r, entity, "/ui/"+strings.ToLower(string(entity.Kind))+"/"+entity.Name+"/"+obj.ID.String()), http.StatusSeeOther)
 		return
 	}
 	if err := s.validateManagedFormRequired(r, entity, managedForm, obj.Fields); err != nil {
@@ -1317,11 +1317,11 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if action == "post_and_close" {
-		http.Redirect(w, r, listURL(entity), http.StatusSeeOther)
+		http.Redirect(w, r, listActionReturnURL(r, entity), http.StatusSeeOther)
 		return
 	}
 	// "post" / "Записать" — остаёмся на форме
-	http.Redirect(w, r, "/ui/"+strings.ToLower(string(entity.Kind))+"/"+entity.Name+"/"+obj.ID.String(), http.StatusSeeOther)
+	http.Redirect(w, r, withListReturnURL(r, entity, "/ui/"+strings.ToLower(string(entity.Kind))+"/"+entity.Name+"/"+obj.ID.String()), http.StatusSeeOther)
 }
 
 // refCreateRedirect — точка входа для JS-кнопки «+ Создать» рядом с
@@ -2092,7 +2092,7 @@ func buildEditError(r *http.Request) string {
 // (lost-update лучше тихого перетирания чужих правок).
 func (s *Server) renderVersionConflict(w http.ResponseWriter, r *http.Request, entity *metadata.Entity, id uuid.UUID) {
 	target := "/ui/" + strings.ToLower(string(entity.Kind)) + "/" + entity.Name + "/" + id.String() + "?conflict=1"
-	http.Redirect(w, r, target, http.StatusSeeOther)
+	http.Redirect(w, r, withListReturnURL(r, entity, target), http.StatusSeeOther)
 }
 
 func (s *Server) submitEdit(w http.ResponseWriter, r *http.Request) {
@@ -2145,19 +2145,19 @@ func (s *Server) submitEdit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if action == "post_and_close" {
-			http.Redirect(w, r, listURL(entity), http.StatusSeeOther)
+			http.Redirect(w, r, listActionReturnURL(r, entity), http.StatusSeeOther)
 			return
 		}
 		entry, _ := r.Context().Value(savedPhoneOpeningKey{}).(formOpeningContext)
 		if len(entry.maskedFields) != 0 {
 			if next := s.issueSavedPhoneOpening(r, entity, id.String(), version, entry.maskedFields); next != "" {
-				http.Redirect(w, r, next, http.StatusSeeOther)
+				http.Redirect(w, r, withListReturnURL(r, entity, next), http.StatusSeeOther)
 				return
 			}
 			_, _ = fmt.Fprintln(w, "Заявка сохранена. Для просмотра откройте задачу заново")
 			return
 		}
-		http.Redirect(w, r, "/ui/"+strings.ToLower(string(entity.Kind))+"/"+entity.Name+"/"+id.String(), http.StatusSeeOther)
+		http.Redirect(w, r, withListReturnURL(r, entity, "/ui/"+strings.ToLower(string(entity.Kind))+"/"+entity.Name+"/"+id.String()), http.StatusSeeOther)
 		return
 	}
 	// План 88: не дать пользователю, видящему поле лишь замаскированным,
@@ -2259,11 +2259,11 @@ func (s *Server) submitEdit(w http.ResponseWriter, r *http.Request) {
 	s.runAfterWriteFormHook(r.Context(), entity, id, &hookMsgs)
 
 	if action == "post_and_close" {
-		http.Redirect(w, r, listURL(entity), http.StatusSeeOther)
+		http.Redirect(w, r, listActionReturnURL(r, entity), http.StatusSeeOther)
 		return
 	}
 	// "Записать" — остаёмся на форме
-	http.Redirect(w, r, "/ui/"+strings.ToLower(string(entity.Kind))+"/"+entity.Name+"/"+id.String(), http.StatusSeeOther)
+	http.Redirect(w, r, withListReturnURL(r, entity, "/ui/"+strings.ToLower(string(entity.Kind))+"/"+entity.Name+"/"+id.String()), http.StatusSeeOther)
 }
 
 // postDocument posts a document: runs ОбработкаПроведения, writes movements, sets posted=true.
@@ -2413,7 +2413,7 @@ func (s *Server) postDocument(w http.ResponseWriter, r *http.Request) {
 	s.publishDocChange(r.Context(), entity, id, "проведён", nil)
 	s.dispatchDocWebhook(r.Context(), "document.post", entity, id, obj.Fields)
 	if r.URL.Query().Get("from_list") == "1" {
-		http.Redirect(w, r, listURL(entity), http.StatusSeeOther)
+		http.Redirect(w, r, listActionReturnURL(r, entity), http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, docURL, http.StatusSeeOther)
@@ -2465,7 +2465,7 @@ func (s *Server) markForDeletion(ctx context.Context, entity *metadata.Entity, i
 				}
 			}
 		}
-		if err := s.store.MarkForDeletion(txCtx, entity.Name, id, mark); err != nil {
+		if err := s.store.MarkForDeletionWithAudit(txCtx, entity, id, mark); err != nil {
 			return err
 		}
 		// Read and publish the token in the same transaction as the mutation.
@@ -2530,7 +2530,7 @@ func (s *Server) unpostDocument(w http.ResponseWriter, r *http.Request) {
 			User: storage.AuditUserLogin(r.Context()),
 		})
 	}
-	http.Redirect(w, r, listURL(entity), http.StatusSeeOther)
+	http.Redirect(w, r, listActionReturnURL(r, entity), http.StatusSeeOther)
 }
 
 func (s *Server) setRecordActivity(w http.ResponseWriter, r *http.Request) {
@@ -2633,6 +2633,45 @@ func (s *Server) setRecordActivity(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, safeBackURL(r, listURL(entity)), http.StatusSeeOther)
 }
 
+const listReturnParam = "_list"
+
+func listActionReturnURL(r *http.Request, entity *metadata.Entity) string {
+	fallback := listURL(entity)
+	// Accept only a relative URL to this entity's list.
+	sameList := func(u *url.URL) bool {
+		return strings.EqualFold(u.Path, fallback) && u.Opaque == ""
+	}
+	if u, err := url.Parse(r.URL.Query().Get(listReturnParam)); err == nil && u.Host == "" && !u.IsAbs() && sameList(u) {
+		return u.RequestURI()
+	}
+	ref, err := url.Parse(r.Referer())
+	if err != nil || ref.Host != "" && !strings.EqualFold(ref.Host, r.Host) {
+		return fallback
+	}
+	if sameList(ref) {
+		return ref.RequestURI()
+	}
+	if u, err := url.Parse(ref.Query().Get(listReturnParam)); err == nil && u.Host == "" && !u.IsAbs() && sameList(u) {
+		return u.RequestURI()
+	}
+	return fallback
+}
+
+func withListReturnURL(r *http.Request, entity *metadata.Entity, target string) string {
+	list := listActionReturnURL(r, entity)
+	if list == listURL(entity) {
+		return target
+	}
+	u, err := url.Parse(target)
+	if err != nil {
+		return target
+	}
+	query := u.Query()
+	query.Set(listReturnParam, list)
+	u.RawQuery = query.Encode()
+	return u.String()
+}
+
 func safeBackURL(r *http.Request, fallback string) string {
 	ref := strings.TrimSpace(r.Referer())
 	if ref == "" {
@@ -2686,7 +2725,7 @@ func (s *Server) deleteRecord(w http.ResponseWriter, r *http.Request) {
 			s.serverError(w, r, err)
 			return
 		}
-		http.Redirect(w, r, listURL(entity), http.StatusSeeOther)
+		http.Redirect(w, r, listActionReturnURL(r, entity), http.StatusSeeOther)
 		return
 	}
 
@@ -2705,7 +2744,7 @@ func (s *Server) deleteRecord(w http.ResponseWriter, r *http.Request) {
 			s.serverError(w, r, err)
 			return
 		}
-		http.Redirect(w, r, listURL(entity), http.StatusSeeOther)
+		http.Redirect(w, r, listActionReturnURL(r, entity), http.StatusSeeOther)
 		return
 	}
 
@@ -2737,7 +2776,7 @@ func (s *Server) deleteRecord(w http.ResponseWriter, r *http.Request) {
 			User: storage.AuditUserLogin(r.Context()),
 		})
 	}
-	http.Redirect(w, r, listURL(entity), http.StatusSeeOther)
+	http.Redirect(w, r, listActionReturnURL(r, entity), http.StatusSeeOther)
 }
 
 // deleteMarkedAll is the global "Удалить помеченные" page accessible from the system menu.
