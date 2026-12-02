@@ -286,3 +286,41 @@ func TestReportPeriodVisibilityAndInitialDefaultsHTTP(t *testing.T) {
 		t.Fatal("PDF ignored/rounded an explicitly changed time")
 	}
 }
+
+func TestReportFormFilterPlacement(t *testing.T) {
+	for _, query := range []string{"ВЫБРАТЬ 1 КАК Число", ""} {
+		rep := &reportpkg.Report{Name: "TypedFilter", Query: query, Params: []reportpkg.Param{
+			{Name: "Cutoff", Type: "datetime", PeriodEnd: true, Enhanced: reportpkg.ParamEnhancements{DateOnly: true}, Default: "{{today | end_of_day}}"},
+			{Name: "Count", Type: "number", FormFilter: true, Default: "7"},
+		}}
+		if query == "" {
+			rep.ResultProc = "BuildReport"
+		}
+		s := newReportExportTestServer(t, rep)
+		router := chi.NewRouter()
+		s.Mount(router)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/ui/report/TypedFilter", nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("form: %d %s", w.Code, w.Body.String())
+		}
+		body := w.Body.String()
+		input, _ := periodControl(t, body, "Cutoff")
+		if input["type"] != "date" || len(input["value"]) != len("2026-12-03") {
+			t.Fatalf("calendar input: %#v", input)
+		}
+		start := strings.Index(body, `data-block="params"`)
+		if start < 0 {
+			t.Fatal("parameters section is missing")
+		}
+		stop := start + strings.Index(body[start:], "</details>")
+		filter := strings.Index(body, `name="Count"`)
+		if stop < start || filter < stop || strings.Count(body, `name="Count"`) != 1 {
+			t.Fatalf("filter field must appear once after the parameters section: %d/%d/%d", start, stop, filter)
+		}
+		val, _ := periodControl(t, body, "Count")
+		if val["value"] != "7" {
+			t.Fatalf("default value lost: %#v", val)
+		}
+	}
+}

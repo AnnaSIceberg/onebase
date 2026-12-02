@@ -35,7 +35,7 @@ type Param struct {
 	// дату. Поэтому `{{now | minus_hours:6}}` у `datetime` отличается от
 	// `{{now}}`, а у `date` усечение до даты — правило типа, а не потеря (#1204).
 	Default string `yaml:"default"`
-	// PeriodEnd — только для `date`: значение берётся концом дня (23:59:59),
+	// PeriodEnd — значение календарной даты берётся концом дня (23:59:59),
 	// как КонецПериода(…, День) в 1С. Нужен параметру «По»: документы и движения
 	// хранят время суток, и «Дата <= &По» с полночью теряло всё, что было в этот
 	// день после 00:00.
@@ -45,6 +45,8 @@ type Param struct {
 	VisibleWhen *ParamVisibility `yaml:"visible_when,omitempty"`
 	// FormHidden keeps a parameter available to existing callers without an editable control.
 	FormHidden bool `yaml:"form_hidden,omitempty"`
+	// FormFilter places the existing typed parameter in the filter section.
+	FormFilter bool `yaml:"form_filter,omitempty"`
 	// Context is a trusted server binding, not an editable/default form value.
 	Context *ParamContext `yaml:"context,omitempty"`
 	// Enhanced changes the input control while keeping the parameter value and type.
@@ -53,6 +55,11 @@ type Param struct {
 
 type ParamEnhancements struct {
 	DateOnly bool `yaml:"date_only,omitempty"`
+}
+
+// ShowDateOnly uses a calendar input while retaining the type of the request parameter.
+func (p Param) ShowDateOnly() bool {
+	return p.Enhanced.DateOnly && (p.Type == "string" || p.Type == "datetime")
 }
 
 type ParamChoiceFilter struct {

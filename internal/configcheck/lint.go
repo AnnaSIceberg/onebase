@@ -534,7 +534,7 @@ func reportYAMLSchema() *yamlLintSchema {
 		// параметра пока только у обработок (processor.Param). А вот «default»
 		// модель знает — параметр без значения получает умолчание, — поэтому
 		// ключ разрешён: иначе линт ругался бы на работающую возможность.
-		"params":      seq(with(obj("name", "type", "label", "options", "default", "period_end", "choice_show_deleted", "choice_label_suffix", "form_hidden"), map[string]*yamlLintSchema{"labels": freeMap(), "visible_when": obj("param", "equals"), "choice_filter": seq(obj("field", "param")), "enhanced": obj("date_only"), "context": with(obj("user"), map[string]*yamlLintSchema{"user_card": obj("catalog", "account_field", "field", "table_part", "column"), "catalog_name": obj("catalog", "name", "allow_missing")})})),
+		"params":      seq(with(obj("name", "type", "label", "options", "default", "period_end", "choice_show_deleted", "choice_label_suffix", "form_hidden", "form_filter"), map[string]*yamlLintSchema{"labels": freeMap(), "visible_when": obj("param", "equals"), "choice_filter": seq(obj("field", "param")), "enhanced": obj("date_only"), "context": with(obj("user"), map[string]*yamlLintSchema{"user_card": obj("catalog", "account_field", "field", "table_part", "column"), "catalog_name": obj("catalog", "name", "allow_missing")})})),
 		"composition": composition,
 		"variants":    seq(with(obj("name", "query", "result_proc"), map[string]*yamlLintSchema{"param_defaults": freeMap(), "composition": composition, "filters": seq(obj("field", "op", "value"))})),
 	})

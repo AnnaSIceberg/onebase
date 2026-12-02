@@ -676,6 +676,7 @@ func applyResolvedLabels(rows []map[string]any, uuidToLabel map[string]string, s
 // reportParamUI is a template-friendly wrapper around a report parameter.
 type reportParamUI struct {
 	FormHidden  bool
+	FormFilter  bool
 	VisibleWhen *reportpkg.ParamVisibility
 	Hidden      bool
 	Choice      reportpkg.Param
@@ -712,7 +713,7 @@ func (s *Server) buildReportFormParams(ctx context.Context, r *http.Request, rep
 	res := s.constantResolver(ctx)
 	for i, ui := range params {
 		param := ui.Choice
-		enhancedDate := param.Type == "string" && param.Enhanced.DateOnly && !s.legacyEntityUI(r)
+		enhancedDate := param.ShowDateOnly() && !s.legacyEntityUI(r)
 		if !ui.IsDate && !ui.IsDateTime && !enhancedDate {
 			continue
 		}
@@ -761,6 +762,7 @@ func (s *Server) buildReportParams(ctx context.Context, lang string, params []re
 			continue
 		}
 		ui := reportParamUI{
+			FormFilter:  p.FormFilter,
 			VisibleWhen: p.VisibleWhen,
 			Hidden:      !reportpkg.ParamVisible(params, p, values),
 			Choice:      p,

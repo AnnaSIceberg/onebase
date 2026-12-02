@@ -875,7 +875,7 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 		"formDateOnly":         formDateOnly,
 		"dateOnlyValue":        parseDateInputValue,
 		"reportDateOnly": func(p reportpkg.Param) bool {
-			return p.Type == "string" && p.Enhanced.DateOnly
+			return p.ShowDateOnly()
 		},
 		"elPanelBackground": formPanelBackground,
 		"elBackground": func(el *metadata.FormElement) template.CSS {
@@ -3986,6 +3986,66 @@ const tplReport = `
 {{end}}
 </main></body></html>
 {{end}}
+{{define "report-param-grid"}}
+  {{$page := .Page}}
+  {{if $page.ReportParams}}
+  <div{{if $page.CompactReport}} class="ob-report-param-grid"{{end}} style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-bottom:16px">
+  {{range $page.ReportParams}}{{if eq .FormFilter $.InFilters}}{{$p := .}}{{$pname := .Name}}{{$pval := str (index $page.ParamValues .Name)}}
+    {{if $p.FormHidden}}
+    <input type="hidden" name="{{$pname}}" value="{{$pval}}">
+    {{else if $p.IsBool}}
+    <div class="form-group" style="margin-bottom:0"{{with $p.VisibilityJSON}} data-report-param-visible="{{.}}"{{end}}{{if $p.Hidden}} hidden{{end}}>
+      {{/* Снятый checkbox браузер не отправляет вовсе — маркер __has. говорит
+           серверу, что флажок на форме был, и снятую галку не заменят
+           значением по умолчанию. */}}
+      <input type="hidden" name="__has.{{$pname}}" value="1">
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+        <input type="checkbox" name="{{$pname}}" value="true" {{if $p.Checked $page.ParamValues}}checked{{end}}>
+        <span>{{$p.Label}}</span>
+      </label>
+    </div>
+    {{else}}
+    <div class="form-group" style="margin-bottom:0"{{with $p.VisibilityJSON}} data-report-param-visible="{{.}}"{{end}}{{if $p.Hidden}} hidden{{end}}>
+      <label>{{$p.Label}}</label>
+      {{if $p.IsDate}}
+        <input type="date" name="{{$pname}}" value="{{$pval}}"{{with $p.VariantDefaults}} data-ob-report-variant-defaults="{{jsJSON .}}"{{end}}>
+      {{else if and (not $page.LegacyEntityUI) (reportDateOnly $p.Choice)}}
+        <input type="date" name="{{$pname}}" value="{{dateOnlyValue $pval}}"{{with $p.VariantDefaults}} data-ob-report-variant-defaults="{{jsJSON .}}"{{end}}>
+      {{else if $p.IsDateTime}}
+        {{/* step="1" обязателен: шаг поля по умолчанию — 60 секунд, а {{now}}
+             отдаёт секунды, и почти всякое умолчание получило бы stepMismatch. */}}
+        <input type="datetime-local" step="1" name="{{$pname}}" value="{{$pval}}"{{with $p.VariantDefaults}} data-ob-report-variant-defaults="{{jsJSON .}}"{{end}}>
+      {{else if $p.IsNum}}
+        <input type="number" name="{{$pname}}" value="{{$pval}}">
+      {{else if $p.IsSel}}
+        <select name="{{$pname}}">
+          {{range $p.Options}}<option value="{{.}}" {{if eq . $pval}}selected{{end}}>{{if .}}{{.}}{{else}}{{t $page.Lang "— все —"}}{{end}}</option>{{end}}
+        </select>
+      {{else if $p.IsEnum}}
+        <select name="{{$pname}}">
+          <option value="" {{if eq $pval ""}}selected{{end}}>{{t $page.Lang "— все —"}}</option>
+          {{range $p.EnumOptions}}<option value="{{.Value}}" {{if eq .Value $pval}}selected{{end}}>{{.Label}}</option>{{end}}
+        </select>
+      {{else if $p.IsRef}}
+        <div style="display:flex;gap:4px;align-items:center">
+          <select name="{{$pname}}" id="rp-{{$pname}}" style="flex:1;min-width:0" data-ref-entity="{{$p.RefEntity}}" data-ref-empty-label="{{t $page.Lang "— все —"}}"{{refPickAttrs (not $p.NativeChoice) $p.ChoiceShowDeleted}}{{with $p.ChoiceContext $page.Report.Name $page.Report.Params}} data-ref-choice-context="{{.}}"{{end}}>
+            <option value="">{{t $page.Lang "— все —"}}</option>
+            {{range $p.Opts}}
+              <option value="{{index . "id"}}"{{refOptionStyle .}} {{if eq $pval (str (index . "id"))}}selected{{end}}>{{index . "_label"}}</option>
+            {{end}}
+          </select>
+          <button type="button" data-ob-ref-picker="rp-{{$pname}}" style="padding:6px 10px;border:1px solid #e2e8f0;border-radius:7px;background:#f8fafc;cursor:pointer;font-size:13px;flex-shrink:0" title="{{t $page.Lang "Выбрать из списка"}}">...</button>
+          <button type="button" data-ob-ref-current="rp-{{$pname}}" style="padding:6px 9px;border:1px solid #e2e8f0;border-radius:7px;background:#f8fafc;cursor:pointer;font-size:13px;flex-shrink:0" title="{{t $page.Lang "Открыть карточку"}}">🔍</button>
+        </div>
+      {{else}}
+        <input type="text" name="{{$pname}}" value="{{$pval}}">
+      {{end}}
+    </div>
+    {{end}}
+  {{end}}{{end}}
+  </div>
+  {{end}}
+{{end}}
 {{define "page-report"}}
 {{template "head" .}}{{template "nav" .}}
 <main{{if .CompactReport}} class="ob-report-compact{{if eq .ReportDensity "dense"}} ob-report-dense{{end}}"{{end}}>
@@ -3993,6 +4053,8 @@ const tplReport = `
 {{$reportTitlebar := or .CompactReport $headerActions}}
 {{$hasReportParams := or .ReportParams .Report.Variants .ReportPresets .Report.FormActions}}
 {{$hasReportSettings := and .ReportCols .ReportSettingsJSON}}
+{{$hasParamFilters := false}}
+{{range .ReportParams}}{{if .FormFilter}}{{$hasParamFilters = true}}{{end}}{{end}}
 {{$showReportParams := and $hasReportParams (not .ReportResultOnly)}}
 {{$inlineResult := and $headerActions (not .ReportResultOnly) (or $hasReportParams $hasReportSettings)}}
 {{if .ReportResultOnly}}
@@ -4047,63 +4109,7 @@ const tplReport = `
     </select>
   </div>
   {{end}}
-  {{if .ReportParams}}
-  <div{{if .CompactReport}} class="ob-report-param-grid"{{end}} style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-bottom:16px">
-  {{range .ReportParams}}{{$p := .}}{{$pname := .Name}}{{$pval := str (index $.ParamValues .Name)}}
-    {{if $p.FormHidden}}
-    <input type="hidden" name="{{$pname}}" value="{{$pval}}">
-    {{else if $p.IsBool}}
-    <div class="form-group" style="margin-bottom:0"{{with $p.VisibilityJSON}} data-report-param-visible="{{.}}"{{end}}{{if $p.Hidden}} hidden{{end}}>
-      {{/* Снятый checkbox браузер не отправляет вовсе — маркер __has. говорит
-           серверу, что флажок на форме был, и снятую галку не заменят
-           значением по умолчанию. */}}
-      <input type="hidden" name="__has.{{$pname}}" value="1">
-      <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
-        <input type="checkbox" name="{{$pname}}" value="true" {{if $p.Checked $.ParamValues}}checked{{end}}>
-        <span>{{$p.Label}}</span>
-      </label>
-    </div>
-    {{else}}
-    <div class="form-group" style="margin-bottom:0"{{with $p.VisibilityJSON}} data-report-param-visible="{{.}}"{{end}}{{if $p.Hidden}} hidden{{end}}>
-      <label>{{$p.Label}}</label>
-      {{if $p.IsDate}}
-        <input type="date" name="{{$pname}}" value="{{$pval}}"{{with $p.VariantDefaults}} data-ob-report-variant-defaults="{{jsJSON .}}"{{end}}>
-      {{else if and (not $.LegacyEntityUI) (reportDateOnly $p.Choice)}}
-        <input type="date" name="{{$pname}}" value="{{dateOnlyValue $pval}}"{{with $p.VariantDefaults}} data-ob-report-variant-defaults="{{jsJSON .}}"{{end}}>
-      {{else if $p.IsDateTime}}
-        {{/* step="1" обязателен: шаг поля по умолчанию — 60 секунд, а {{now}}
-             отдаёт секунды, и почти всякое умолчание получило бы stepMismatch. */}}
-        <input type="datetime-local" step="1" name="{{$pname}}" value="{{$pval}}"{{with $p.VariantDefaults}} data-ob-report-variant-defaults="{{jsJSON .}}"{{end}}>
-      {{else if $p.IsNum}}
-        <input type="number" name="{{$pname}}" value="{{$pval}}">
-      {{else if $p.IsSel}}
-        <select name="{{$pname}}">
-          {{range $p.Options}}<option value="{{.}}" {{if eq . $pval}}selected{{end}}>{{if .}}{{.}}{{else}}{{t $.Lang "— все —"}}{{end}}</option>{{end}}
-        </select>
-      {{else if $p.IsEnum}}
-        <select name="{{$pname}}">
-          <option value="" {{if eq $pval ""}}selected{{end}}>{{t $.Lang "— все —"}}</option>
-          {{range $p.EnumOptions}}<option value="{{.Value}}" {{if eq .Value $pval}}selected{{end}}>{{.Label}}</option>{{end}}
-        </select>
-      {{else if $p.IsRef}}
-        <div style="display:flex;gap:4px;align-items:center">
-          <select name="{{$pname}}" id="rp-{{$pname}}" style="flex:1;min-width:0" data-ref-entity="{{$p.RefEntity}}" data-ref-empty-label="{{t $.Lang "— все —"}}"{{refPickAttrs (not $p.NativeChoice) $p.ChoiceShowDeleted}}{{with $p.ChoiceContext $.Report.Name $.Report.Params}} data-ref-choice-context="{{.}}"{{end}}>
-            <option value="">{{t $.Lang "— все —"}}</option>
-            {{range $p.Opts}}
-              <option value="{{index . "id"}}"{{refOptionStyle .}} {{if eq $pval (str (index . "id"))}}selected{{end}}>{{index . "_label"}}</option>
-            {{end}}
-          </select>
-          <button type="button" data-ob-ref-picker="rp-{{$pname}}" style="padding:6px 10px;border:1px solid #e2e8f0;border-radius:7px;background:#f8fafc;cursor:pointer;font-size:13px;flex-shrink:0" title="{{t $.Lang "Выбрать из списка"}}">...</button>
-          <button type="button" data-ob-ref-current="rp-{{$pname}}" style="padding:6px 9px;border:1px solid #e2e8f0;border-radius:7px;background:#f8fafc;cursor:pointer;font-size:13px;flex-shrink:0" title="{{t $.Lang "Открыть карточку"}}">🔍</button>
-        </div>
-      {{else}}
-        <input type="text" name="{{$pname}}" value="{{$pval}}">
-      {{end}}
-    </div>
-    {{end}}
-  {{end}}
-  </div>
-  {{end}}
+  {{template "report-param-grid" (dict "Page" . "InFilters" false)}}
   {{if and (not $headerActions) (or (not .CompactReport) .Report.FormActions)}}{{if .Report.FormActions}}<div class="report-form-actions" style="display:flex;flex-basis:100%;justify-content:flex-end;align-items:center;gap:8px;flex-wrap:wrap">{{end}}
   <button class="btn btn-primary" type="submit"{{with reportPrimaryStyle .Report.FormActions}} style="{{.}}"{{end}}>{{t $.Lang "Сформировать"}}</button>
   {{with .Report.FormActions}}{{if or .Cancel (not $.LegacyEntityUI)}}<a href="/ui/" data-ob-close-tab data-ob-close-reason="close" class="btn btn-cancel">{{if $.LegacyEntityUI}}{{t $.Lang "Отмена"}}{{else}}{{t $.Lang "Закрыть"}}{{end}}</a>{{end}}</div>{{end}}{{end}}
@@ -4175,6 +4181,7 @@ const tplReport = `
   <script src="/static/report-result-filter.js" defer></script>
   <div class="rs-filters" style="margin:12px 0">
     <div style="font-weight:600;margin-bottom:6px">{{t $.Lang "Отбор"}}</div>
+    {{if $hasParamFilters}}{{template "report-param-grid" (dict "Page" . "InFilters" true)}}{{end}}
     <div id="rs-filter-rows">
       {{if .UserSettings}}{{range .UserSettings.Filters}}{{$f := .}}
       <div class="rs-filter-row" style="display:flex;gap:6px;margin-bottom:6px;align-items:center">
@@ -4215,6 +4222,14 @@ const tplReport = `
     <button class="btn" type="submit" formaction="/ui/report/{{lower .Report.Name}}/settings/reset"{{if not .UserSettings}} disabled{{end}}>{{t $.Lang "Стандартные настройки"}}</button>
   </div>
 </div>
+</details>
+{{else if and $hasParamFilters $showReportParams}}
+<details class="card report-block" data-block="report-filters" style="margin-bottom:16px">
+  <summary>{{t $.Lang "Отбор"}}</summary>
+  <div class="ob-report-block-body">
+    {{template "report-param-grid" (dict "Page" . "InFilters" true)}}
+    <button class="btn btn-primary" type="submit">{{t $.Lang "Применить"}}</button>
+  </div>
 </details>
 {{end}}
 </form>
