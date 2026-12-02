@@ -114,6 +114,7 @@ func (s *Server) addReportResultFilterData(r *http.Request, data map[string]any)
 		return comp.InternalField(field.Name)
 	})
 	data["ReportFilterFields"] = fields
+	data["ReportSortFields"] = s.reportSortFields(fields, rep, comp, s.resolveLang(r))
 	if columns, ok := data["ReportCols"].([]string); ok && comp != nil && len(comp.InternalFields) > 0 {
 		data["ReportCols"] = slices.DeleteFunc(slices.Clone(columns), comp.InternalField)
 	} else if data["ReportCols"] == nil {
