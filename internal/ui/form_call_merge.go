@@ -168,10 +168,12 @@ func mergeCallServiceFields(entity *metadata.Entity, current, fields map[string]
 
 // Reuse the transactional partial-update path. It reads under the recorder
 // lock, sets CAS to that exact row and keeps the existing hooks and access checks.
-func (m *callFormMerge) bind(req *entityservice.SaveRequest, keep func(string) bool) {
+func (m *callFormMerge) bind(req *entityservice.SaveRequest, keep func(string) bool, taskWrite bool) {
 	if m == nil {
 		return
 	}
+	var beforeTask map[string]any
+	var beforeTaskDigest string
 	if !req.IsNew && req.ExpectedVersion != nil {
 		expected := *req.ExpectedVersion
 		req.ExpectedVersion = nil
@@ -179,10 +181,20 @@ func (m *callFormMerge) bind(req *entityservice.SaveRequest, keep func(string) b
 		req.PreparePartialUpdate = func(ctx context.Context, current, fields map[string]any) error {
 			// Table parts can be updated without advancing the document revision.
 			versionChanged := persistedEntityVersion(current) != expected
-			if len(m.entity.TableParts) != 0 || versionChanged {
+			if len(m.entity.TableParts) != 0 || versionChanged || taskWrite {
 				digest, ok := m.server.storedCallDigest(ctx, m.entity, m.id, current)
-				if !ok || !m.accepts(expected, digest) {
+				if !ok {
 					return storage.ErrVersionConflict
+				}
+				if !m.accepts(expected, digest) {
+					changed := m.taskFieldsSince(expected, current, digest)
+					if len(changed) == 0 {
+						return storage.ErrVersionConflict
+					}
+					keepTaskFields(m.entity, current, fields, changed, keep, taskWrite)
+				}
+				if taskWrite {
+					beforeTask, beforeTaskDigest = current, digest
 				}
 			}
 			// A stale command cannot start another 1C attempt over a newer receipt.
@@ -208,8 +220,13 @@ func (m *callFormMerge) bind(req *entityservice.SaveRequest, keep func(string) b
 		}
 		digest, _ := m.server.storedCallDigest(ctx, m.entity, m.id, row)
 		version := persistedEntityVersion(row)
+		var taskCommit callTaskWrite
+		if beforeTask != nil && beforeTaskDigest != digest && digest != "" {
+			taskCommit = m.makeTaskWrite(ctx, beforeTask, beforeTaskDigest, row, digest)
+		}
 		storage.DeferUntilTxCommit(ctx, func() {
 			m.savedDigest, m.savedVersion = digest, version
+			m.server.callTaskWrites.add(taskCommit)
 		})
 		return nil
 	}
@@ -234,8 +251,16 @@ func (m *callFormMerge) acceptsCommitted(ctx context.Context, row map[string]any
 		return false
 	}
 	digest, ok := m.server.storedCallDigest(ctx, m.entity, m.id, row)
-	if !ok || digest != m.savedDigest {
+	if !ok {
 		return false
+	}
+	if digest != m.savedDigest {
+		if hasBidReceipt(m.entity) || len(m.server.callTaskWrites.fieldsSince(m.id, m.savedVersion,
+			persistedEntityVersion(row), digest, func(d string) bool { return d == m.savedDigest })) == 0 {
+			return false
+		}
+		m.savedDigest = digest
+		m.savedVersion = persistedEntityVersion(row)
 	}
 	if hasBidReceipt(m.entity) {
 		m.savedVersion = persistedEntityVersion(row)

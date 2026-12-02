@@ -272,7 +272,7 @@ func (s *Server) saveManagedObject(r *http.Request, entity *metadata.Entity, for
 			}
 		},
 	}
-	callMerge.bind(&request, nil)
+	callMerge.bind(&request, nil, false)
 	result, err := s.entitySvc.Save(r.Context(), request)
 	if err != nil {
 		switch {

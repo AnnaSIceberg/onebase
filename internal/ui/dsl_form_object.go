@@ -423,7 +423,7 @@ func (f *formObjectThis) save(action string, assignedOnly bool) error {
 		merge.bind(&request, func(field string) bool {
 			_, assigned := f.assigned[strings.ToLower(field)]
 			return assigned
-		})
+		}, assignedOnly)
 	}
 	result, err := f.srv.entitySvc.Save(hookCtx, request)
 	if err != nil {

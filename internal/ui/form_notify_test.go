@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
@@ -110,7 +111,7 @@ func TestFormNotify_ForeignOrUnknownIDRejected(t *testing.T) {
 	_, foreign, cancelForeign := srv.hub.Subscribe(op2.ID, op2.Login, nil)
 	defer cancelForeign()
 
-	srv.notifier(interpreter.NewTxState(auth.ContextWithUser(context.Background(), op1))).(hubNotifier).NotifyForms("Событие", nil, nil)
+	srv.notifier(interpreter.NewTxState(auth.ContextWithUser(context.Background(), op1))).(hubNotifier).NotifyForms("Событие", nil, nil, false)
 	id := waitFormNotify(t, events, "Событие")
 	select {
 	case ev := <-foreign:
@@ -157,7 +158,7 @@ func TestFormNotify_UndeclaredHandlerRejected(t *testing.T) {
 КонецПроцедуры
 `, nil, nil)
 	srv.hub = realtime.NewHub()
-	srv.notifier(interpreter.NewTxState(context.Background())).(hubNotifier).NotifyForms("Событие", nil, nil)
+	srv.notifier(interpreter.NewTxState(context.Background())).(hubNotifier).NotifyForms("Событие", nil, nil, false)
 	var id string
 	for k := range srv.formNotifies().items {
 		id = k
@@ -178,11 +179,11 @@ func TestFormNotifyStore_Expires(t *testing.T) {
 	now := time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC)
 	st.now = func() time.Time { return now }
 	id := st.put(&formNotification{login: "op1", event: "Е"})
-	if _, ok := st.get(id, "op1"); !ok {
+	if _, ok := st.get(id, "op1", ""); !ok {
 		t.Fatal("свежая запись не найдена")
 	}
 	now = now.Add(formNotifyTTL)
-	if _, ok := st.get(id, "op1"); ok {
+	if _, ok := st.get(id, "op1", ""); ok {
 		t.Fatal("истёкшая запись выдана")
 	}
 }
@@ -241,7 +242,7 @@ func TestFormNotify_ProcessorFormReceives(t *testing.T) {
 	srv.hub = realtime.NewHub()
 	_, events, cancel := srv.hub.Subscribe("", "", nil)
 	defer cancel()
-	srv.notifier(interpreter.NewTxState(context.Background())).(hubNotifier).NotifyForms("Обновить", "42", nil)
+	srv.notifier(interpreter.NewTxState(context.Background())).(hubNotifier).NotifyForms("Обновить", "42", nil, false)
 	id := waitFormNotify(t, events, "Обновить")
 
 	body := url.Values{}
@@ -260,5 +261,39 @@ func TestFormNotify_ProcessorFormReceives(t *testing.T) {
 		"application/x-www-form-urlencoded; charset=utf-8", strings.NewReader(body.Encode()))
 	if resp := decodeFormEventResponse(t, rec.Body.Bytes()); resp.OK {
 		t.Fatal("выдуманный идентификатор в форме обработки принят")
+	}
+}
+
+func TestFormNotify_OnlySourceShell(t *testing.T) {
+	srv, _ := setupManagedEventsServer(t, "", nil, nil)
+	srv.hub = realtime.NewHub()
+	operator := &auth.User{ID: "u", Login: "op"}
+	source := uuid.NewString()
+	other := uuid.NewString()
+	_, sourceEvents, cancelSource := srv.hub.SubscribeShellSince(operator.ID, operator.Login, nil, source, 0)
+	defer cancelSource()
+	_, otherEvents, cancelOther := srv.hub.SubscribeShellSince(operator.ID, operator.Login, nil, other, 0)
+	defer cancelOther()
+	_, unscoped, cancelUnscoped := srv.hub.Subscribe(operator.ID, operator.Login, nil)
+	defer cancelUnscoped()
+
+	ctx := auth.ContextWithUser(context.Background(), operator)
+	srv.notifier(interpreter.NewTxState(ctx)).(hubNotifier).NotifyForms("БезОкна", nil, nil, true)
+	srv.notifier(interpreter.NewTxState(withShellID(ctx, source))).(hubNotifier).NotifyForms("СвоёОкно", nil, nil, true)
+	id := waitFormNotify(t, sourceEvents, "СвоёОкно")
+	for _, events := range []<-chan realtime.Event{otherEvents, unscoped} {
+		select {
+		case event := <-events:
+			t.Fatalf("адресное оповещение ушло не в своё окно: %+v", event)
+		default:
+		}
+	}
+	if _, ok := srv.formNotifies().get(id, operator.Login, source); !ok {
+		t.Fatal("исходное окно не получило запись оповещения")
+	}
+	for _, shell := range []string{"", other} {
+		if _, ok := srv.formNotifies().get(id, operator.Login, shell); ok {
+			t.Fatalf("другое окно получило запись оповещения: %q", shell)
+		}
 	}
 }
