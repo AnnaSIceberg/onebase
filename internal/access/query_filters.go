@@ -135,6 +135,7 @@ type queryUserCardKey struct {
 	part                                                  *metadata.TablePart
 	columnPath, catalogMatch                              string
 	fallbackToReference, allowEmpty, uniqueProjectedValue bool
+	latest                                                *metadata.InfoRegister
 }
 
 type queryUserCardResolver struct {
@@ -146,6 +147,7 @@ func (r *queryUserCardResolver) ReadUserCardSource(ctx context.Context, desc sto
 	key := queryUserCardKey{
 		user: user, card: desc.Catalog, account: desc.AccountField.Name, field: desc.Field.Name, part: desc.TablePart,
 		columnPath: desc.ColumnPath(), catalogMatch: desc.CatalogMatchKey(), fallbackToReference: desc.FallbackToReference, allowEmpty: desc.AllowEmpty, uniqueProjectedValue: desc.UniqueProjectedValue,
+		latest: desc.LatestInfoRegister,
 	}
 	if got, ok := r.values[key]; ok {
 		return got, nil

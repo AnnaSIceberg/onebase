@@ -125,6 +125,10 @@ func selectUserCardDescriptor(src *auth.UserCardSource, lookup EntityLookup) (st
 		account = f
 	}
 
+	if src.LatestInfoRegister != nil {
+		return latestUserCardDescriptor(src, catalog, account, lookup)
+	}
+
 	selector := *src
 	column, referencedField, projected := strings.Cut(src.Column, ".")
 	if projected {
@@ -206,6 +210,35 @@ func selectUserCardCatalogMatch(src *auth.UserCardCatalogMatch, desc storage.Use
 		match.Pairs = append(match.Pairs, storage.UserCardFieldPair{Source: from, Target: to})
 	}
 	return match, nil
+}
+
+func latestUserCardDescriptor(src *auth.UserCardSource, card *metadata.Entity, account metadata.Field, lookup EntityLookup) (storage.UserCardDescriptor, error) {
+	fail := func(reason string) (storage.UserCardDescriptor, error) {
+		return storage.UserCardDescriptor{}, fmt.Errorf("user_card latest_inforeg: %s", reason)
+	}
+	if src.Shorthand || src.Field != "" || src.Column != "" || src.TablePart != "" || src.FallbackToReference ||
+		src.AllowEmpty || src.UniqueProjectedValue || src.MatchCatalog != nil {
+		return fail("requires its own selector")
+	}
+	registers, ok := lookup.(linkedInfoRegisterLookup)
+	if !ok {
+		return fail("requires information register metadata")
+	}
+	x := src.LatestInfoRegister
+	register := registers.GetInfoRegister(x.Name)
+	if register == nil || !register.Periodic || register.Recorder || len(register.Dimensions) != 1 {
+		return fail("requires an independent periodic information register with one dimension")
+	}
+	dimension := register.Dimensions[0]
+	if !strings.EqualFold(dimension.Name, x.Dimension) || !strings.EqualFold(dimension.RefEntity, card.Name) {
+		return fail("dimension must reference the user card catalog")
+	}
+	for _, field := range register.Resources {
+		if target := lookup.GetEntity(field.RefEntity); strings.EqualFold(field.Name, x.Field) && target != nil && target.Kind == metadata.KindCatalog && !field.PII && !field.ReportPII {
+			return storage.UserCardDescriptor{Catalog: card, AccountField: account, Field: field, LatestInfoRegister: register}, nil
+		}
+	}
+	return fail("field must be a non-PII resource referencing a catalog")
 }
 
 // Select only ordinary metadata fields. A partial or mixed selector must never
@@ -387,6 +420,12 @@ func CanonicalRowAccess(in auth.RowAccess, lookup EntityLookup) (auth.RowAccess,
 				return p, err
 			}
 			p.Value.UserCard = &auth.UserCardSource{Catalog: desc.Catalog.Name, AccountField: desc.AccountField.Name, Field: desc.Field.Name}
+			if desc.LatestInfoRegister != nil {
+				p.Value.UserCard.Field = ""
+				p.Value.UserCard.LatestInfoRegister = &auth.UserCardLatestInfoRegister{
+					Name: desc.LatestInfoRegister.Name, Dimension: desc.LatestInfoRegister.Dimensions[0].Name, Field: desc.Field.Name,
+				}
+			}
 			if desc.TablePart != nil {
 				p.Value.UserCard.Field = ""
 				p.Value.UserCard.TablePart = desc.TablePart.Name
