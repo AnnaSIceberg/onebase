@@ -215,7 +215,6 @@ func (g *documentHierarchy) load(ref hierarchyRef) (*hierarchyNode, error) {
 		return cached, nil
 	}
 	if len(g.cache) >= documentHierarchyNodes*4 {
-		g.truncated = true
 		return nil, nil
 	}
 	entity := g.entities[ref.entity]
@@ -237,10 +236,6 @@ func (g *documentHierarchy) load(ref hierarchyRef) (*hierarchyNode, error) {
 }
 
 func (g *documentHierarchy) parents(node *hierarchyNode, depth int) ([]*hierarchyNode, error) {
-	if depth == documentHierarchyDepth {
-		g.truncated = true
-		return []*hierarchyNode{node}, nil
-	}
 	entity := g.entities[node.ref.entity]
 	parts := make(map[string][]map[string]any)
 	found := make(map[hierarchyRef]bool)
@@ -287,6 +282,11 @@ func (g *documentHierarchy) parents(node *hierarchyNode, depth int) ([]*hierarch
 	if err != nil {
 		return nil, err
 	}
+	// A boundary node may be a leaf or point only to an already shown node.
+	if depth == documentHierarchyDepth {
+		g.truncated = g.truncated || len(parents) != 0
+		return []*hierarchyNode{node}, nil
+	}
 	for _, parent := range parents {
 		g.shown[parent.ref] = true
 	}
@@ -299,8 +299,8 @@ func (g *documentHierarchy) parents(node *hierarchyNode, depth int) ([]*hierarch
 
 func (g *documentHierarchy) children(frontier []*hierarchyNode) error {
 	for depth := 0; len(frontier) != 0; depth++ {
-		if depth == documentHierarchyDepth || len(g.shown) >= documentHierarchyNodes {
-			g.truncated = true
+		atBoundary := depth == documentHierarchyDepth || len(g.shown) >= documentHierarchyNodes
+		if atBoundary && g.truncated {
 			break
 		}
 		groups := make(map[string][]any)
@@ -329,6 +329,13 @@ func (g *documentHierarchy) children(frontier []*hierarchyNode) error {
 			if err != nil {
 				return err
 			}
+			if atBoundary {
+				if g.truncated || len(nodes) != 0 {
+					g.truncated = true
+					return nil
+				}
+				continue
+			}
 			for _, child := range nodes {
 				parent.Children = append(parent.Children, child)
 				g.shown[child.ref] = true
@@ -353,11 +360,10 @@ func (g *documentHierarchy) findChildren(found map[hierarchyRef]map[hierarchyRef
 	if err != nil {
 		return err
 	}
-	rows, _, truncated, err := query.RunLimit(g.ctx, g.s.store, &res, documentHierarchyNodes)
+	rows, _, _, err := query.RunLimit(g.ctx, g.s.store, &res, documentHierarchyNodes)
 	if err != nil {
 		return err
 	}
-	g.truncated = g.truncated || truncated
 	for _, row := range rows {
 		parent, parentOK := hierarchyRecordRef(row, "Основание", link.target)
 		child, childOK := hierarchyRecordRef(row, "Потомок", link.owner)

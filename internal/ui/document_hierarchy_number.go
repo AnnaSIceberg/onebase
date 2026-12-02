@@ -126,11 +126,10 @@ func (g *documentHierarchy) findNumberChildren(found map[hierarchyRef]map[hierar
 		if err != nil {
 			return err
 		}
-		rows, _, truncated, err := query.RunLimit(g.ctx, g.s.store, &res, documentHierarchyNodes)
+		rows, _, _, err := query.RunLimit(g.ctx, g.s.store, &res, documentHierarchyNodes)
 		if err != nil {
 			return err
 		}
-		g.truncated = g.truncated || truncated
 		for _, row := range rows {
 			parent := parents[hierarchyString(row, "НомерОснования")]
 			child, ok := hierarchyRecordRef(row, "Потомок", link.owner)
