@@ -181,7 +181,7 @@ func (h *Hub) ActiveIdentities() []Identity {
 }
 
 // PublishEphemeralToLogins доставляет событие только подписчикам, чей логин есть
-// в logins, и НЕ кладёт его в replay-окно (план 87, ступень A): «живой список»
+// в logins и чьё окно совпадает с непустым ev.Shell, и НЕ кладёт его в replay-окно (план 87, ступень A): «живой список»
 // перечитывается по сигналу инвалидации, а при SSE reconnect клиент сам помечает
 // списки dirty — переигрывать сигнал по устаревшему за время disconnect снимку
 // прав небезопасно. Пустой logins — no-op.
@@ -201,7 +201,7 @@ func (h *Hub) PublishEphemeralToLogins(ev Event, logins []string) {
 	h.seq++
 	ev.ID = h.seq
 	for id, s := range h.subs {
-		if _, ok := set[s.login]; !ok {
+		if _, ok := set[s.login]; !ok || (ev.Shell != "" && s.shell != ev.Shell) {
 			continue
 		}
 		select {

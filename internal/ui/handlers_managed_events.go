@@ -272,7 +272,7 @@ func (s *Server) saveManagedObject(r *http.Request, entity *metadata.Entity, for
 			}
 		},
 	}
-	callMerge.bind(&request, nil)
+	callMerge.bind(&request, nil, false)
 	result, err := s.entitySvc.Save(r.Context(), request)
 	if err != nil {
 		switch {
@@ -933,6 +933,7 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 		dslCtx = context.WithValue(dslCtx, operatorCallFormKey{}, callMerge)
 		if closeInv != nil {
 			closeInv.callMerge = callMerge
+			callMerge.closeAttempt = closeInv.mode == "save" && !hasBidReceipt(entity)
 		}
 	}
 	if closeInv != nil {
@@ -1077,6 +1078,10 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 		}
 	}
 	if closeInv != nil {
+		if callMerge.canRepeatTaskClose(dslCtx, form, obj) {
+			finishTerminalClose()
+			return
+		}
 		s.captureFormCloseBaseline(r.Context(), form, entity, obj, closeInv)
 		r = r.WithContext(withFormCloseBaseline(r.Context(), closeInv))
 	}
@@ -1725,6 +1730,9 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	if closeInv != nil && closeInv.saved && !closeInv.cancelled && !closeInv.terminal && closePersistedErr == nil {
+		callMerge.rememberCompletedTaskClose(liveCtx, closePersisted, closeInv.version)
+	}
 	opStatus = "ok"
 	endSerialize := serverTimingSpan(r.Context(), "serialize")
 	resp := s.serializeManagedFormEventState(withTPRefDelta(r.Context(), form, tpBefore, obj.TablePartRows), form, entity, obj, condRuntime.rules, msgs).response(true)

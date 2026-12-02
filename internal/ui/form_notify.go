@@ -12,6 +12,7 @@ import (
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
 	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/realtime"
+	"github.com/ivantit66/onebase/internal/storage"
 )
 
 // Оповестить(ИмяСобытия, Параметр, Источник) — как Оповестить/
@@ -47,6 +48,7 @@ const formNotifyMax = 1024
 
 type formNotification struct {
 	login   string
+	shell   string
 	event   string
 	param   any
 	source  any
@@ -81,12 +83,12 @@ func (st *formNotifyStore) put(n *formNotification) string {
 
 // get возвращает запись для этого пользователя. Запись не расходуется: одно
 // оповещение получают все открытые формы пользователя, каждая своим запросом.
-func (st *formNotifyStore) get(id, login string) (*formNotification, bool) {
+func (st *formNotifyStore) get(id, login, shell string) (*formNotification, bool) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	st.pruneLocked(st.now())
 	n, ok := st.items[id]
-	if !ok || n.login != login {
+	if !ok || n.login != login || (n.shell != "" && n.shell != shell) {
 		return nil, false
 	}
 	return n, true
@@ -122,7 +124,7 @@ func (s *Server) formNotifies() *formNotifyStore {
 // идентификатор открытым формам пользователя. Без шины (тесты, CLI) — no-op.
 // На базе без пользователей логин пуст: оповещение получают анонимные окна,
 // а это и есть все окна такой базы.
-func (n hubNotifier) NotifyForms(eventName string, param, source any) {
+func (n hubNotifier) NotifyForms(eventName string, param, source any, sameWindow bool) {
 	if n.hub == nil || n.forms == nil {
 		return
 	}
@@ -130,13 +132,26 @@ func (n hubNotifier) NotifyForms(eventName string, param, source any) {
 	if err != nil {
 		interpreter.RaiseUserError(err.Error())
 	}
-	id := n.forms.put(&formNotification{login: n.login, event: eventName, param: values[0], source: values[1]})
-	// Без replay-окна: оповещение — мгновенное событие, переподключившееся
-	// после разрыва окно не должно получить устаревшее.
-	n.hub.PublishEphemeralToLogins(realtime.Event{
-		Name: formNotifyEvent,
-		Data: map[string]any{"id": id, "событие": eventName},
-	}, []string{n.login})
+	shell := ""
+	if sameWindow {
+		shell = n.shell
+		if shell == "" {
+			return
+		}
+	}
+	publish := func() {
+		id := n.forms.put(&formNotification{login: n.login, shell: shell, event: eventName, param: values[0], source: values[1]})
+		// Без replay-окна: событие относится к состоянию открытых форм.
+		n.hub.PublishEphemeralToLogins(realtime.Event{
+			Name:  formNotifyEvent,
+			Shell: shell,
+			Data:  map[string]any{"id": id, "событие": eventName},
+		}, []string{n.login})
+	}
+	if sameWindow && n.ctxSource != nil && storage.DeferUntilTxCommit(n.ctxSource.Ctx(), publish) {
+		return
+	}
+	publish()
 }
 
 var errFormNotifyUnknown = errors.New("оповещение формы устарело или адресовано другому пользователю")
@@ -155,7 +170,7 @@ func (s *Server) addFormNotifyContext(ctx context.Context, ctxSrc docsCtxSource,
 	if id == "" {
 		return nil, errFormNotifyUnknown
 	}
-	n, ok := s.formNotifies().get(id, login)
+	n, ok := s.formNotifies().get(id, login, shellIDFrom(ctx))
 	if !ok {
 		return nil, errFormNotifyUnknown
 	}

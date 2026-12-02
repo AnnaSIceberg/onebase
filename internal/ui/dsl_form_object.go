@@ -192,11 +192,12 @@ func (f *formObjectThis) CallMethod(method string, args []any) any {
 		return nil
 	}
 	switch strings.ToLower(method) {
-	case "записать", "write":
+	case "записать", "write", "записатьизмененияобработчика":
 		if f.writeBlocked {
 			interpreter.RaiseUserError("Записать недоступно внутри обработчика записи формы")
 		}
-		if err := f.write(); err != nil {
+		assignedOnly := strings.EqualFold(method, "ЗаписатьИзмененияОбработчика")
+		if err := f.save("", assignedOnly); err != nil {
 			message := err.Error()
 			if errors.Is(err, errCloseResultUnreadable) {
 				message = f.srv.tr(f.srv.resolveLangCtx(f.liveCtx()), "доступ запрещён")
@@ -218,7 +219,7 @@ func (f *formObjectThis) CallMethod(method string, args []any) any {
 		if f.writeBlocked {
 			interpreter.RaiseUserError(f.srv.tr(f.srv.resolveLangCtx(f.liveCtx()), "Провести недоступно внутри обработчика записи формы"))
 		}
-		if err := f.save(saveActionPost); err != nil {
+		if err := f.save(saveActionPost, false); err != nil {
 			message := err.Error()
 			if errors.Is(err, errCloseResultUnreadable) {
 				message = f.srv.tr(f.srv.resolveLangCtx(f.liveCtx()), "доступ запрещён")
@@ -241,13 +242,13 @@ const saveActionPost = "post"
 // и проверкой построчного доступа. Нужна обработчикам команд: на новой форме
 // они иначе упирались в незаполненную Ссылка.
 func (f *formObjectThis) write() error {
-	return f.save("")
+	return f.save("", false)
 }
 
 // save — общая часть Записать() и Провести(): action "" — запись,
 // saveActionPost — запись с проведением (права и построчный доступ на «post»
 // проверяются так же, как у кнопки «Провести»).
-func (f *formObjectThis) save(action string) error {
+func (f *formObjectThis) save(action string, assignedOnly bool) error {
 	defer func() { f.obj.TakeServerFieldAssignments() }()
 	if f.srv == nil || f.entity == nil {
 		return fmt.Errorf("запись из обработчика формы недоступна")
@@ -255,6 +256,10 @@ func (f *formObjectThis) save(action string) error {
 	ctx := f.liveCtx()
 	isNew := f.isNew && !f.saved
 	posting := action == saveActionPost
+	if assignedOnly && (f.form == nil || !strings.EqualFold(f.entity.Name, "А_Звонок") ||
+		isNew || posting || f.expectedVersion == nil || *f.expectedVersion < 1) {
+		return errors.New("частичная запись требует открытую форму существующего звонка")
+	}
 	if !isNew {
 		if err := f.srv.checkDSLRowAccess(ctx, f.entity, "write", f.obj.ID, f.obj.Fields); err != nil {
 			return err
@@ -353,14 +358,31 @@ func (f *formObjectThis) save(action string) error {
 	hookCtx := context.WithValue(ctx, hookXDTOOriginKey{}, hookXDTOOrigin{
 		entity: f.entity.Name, id: f.obj.ID, state: hookState,
 	})
+	fields := f.obj.Fields
+	tablePartRows := f.obj.TablePartRows
+	if assignedOnly {
+		// The browser's in-progress edits remain in f.obj. Save merges only
+		// assignments made by this handler into the locked, versioned row.
+		fields = make(map[string]any, len(f.assigned))
+		tablePartRows = nil
+		for _, field := range f.entity.Fields {
+			if _, ok := f.assigned[strings.ToLower(field.Name)]; ok {
+				fields[field.Name] = f.obj.Get(field.Name)
+			}
+		}
+		if len(fields) == 0 {
+			return nil
+		}
+	}
 	request := entityservice.SaveRequest{
-		Entity:            f.entity,
-		ID:                f.obj.ID,
-		IsNew:             isNew,
-		Fields:            f.obj.Fields,
-		TablePartRows:     f.obj.TablePartRows,
-		Action:            action,
-		ServerAssignments: f.obj.TakeServerFieldAssignments(),
+		Entity:              f.entity,
+		ID:                  f.obj.ID,
+		IsNew:               isNew,
+		Fields:              fields,
+		MergeExistingFields: assignedOnly,
+		TablePartRows:       tablePartRows,
+		Action:              action,
+		ServerAssignments:   f.obj.TakeServerFieldAssignments(),
 		ExpectedVersion: func() *int64 {
 			if isNew {
 				return nil
@@ -401,7 +423,7 @@ func (f *formObjectThis) save(action string) error {
 		merge.bind(&request, func(field string) bool {
 			_, assigned := f.assigned[strings.ToLower(field)]
 			return assigned
-		})
+		}, assignedOnly)
 	}
 	result, err := f.srv.entitySvc.Save(hookCtx, request)
 	if err != nil {

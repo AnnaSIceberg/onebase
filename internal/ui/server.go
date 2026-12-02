@@ -153,9 +153,10 @@ type Server struct {
 	tmpl                 *template.Template
 	hub                  *realtime.Hub // real-time-шина уведомлений сервер→браузер (план 74)
 	formNotifyOnce       sync.Once
-	formNotifyStore      *formNotifyStore // оповещения открытых форм (Оповестить), см. form_notify.go
-	formIdleState                         // подпись обработчиков ожидания форм (form_idle.go)
-	devGeneration        string           // метка запуска процесса для dev-режима (см. eventsStream)
+	formNotifyStore      *formNotifyStore     // оповещения открытых форм (Оповестить), см. form_notify.go
+	callTaskWrites       callTaskWriteHistory // verified partial writes from linked tasks
+	formIdleState                             // подпись обработчиков ожидания форм (form_idle.go)
+	devGeneration        string               // метка запуска процесса для dev-режима (см. eventsStream)
 	ops                  *operationLimiter
 	exportJobsMu         sync.Mutex
 	exportJobs           *exportJobStore

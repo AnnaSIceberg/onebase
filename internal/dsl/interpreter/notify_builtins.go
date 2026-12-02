@@ -20,7 +20,7 @@ type Notifier interface {
 // нет, и Оповестить там — тихий no-op, как Оповестить на сервере 1С не
 // существует вовсе.
 type FormNotifier interface {
-	NotifyForms(eventName string, param, source any)
+	NotifyForms(eventName string, param, source any, sameWindow bool)
 }
 
 // NewNotifyFunctions возвращает DSL-функции публикации уведомлений
@@ -82,10 +82,10 @@ func NewNotifyFunctions(n Notifier) map[string]any {
 	// каждая открытая форма пользователя, у которой объявлен обработчик
 	// ОбработкаОповещения, выполнит его на своём текущем состоянии. Адресата
 	// нет: оповещение уходит формам того, кто выполняет код (в 1С — формам
-	// своего клиента).
+	// своего клиента). ВТекущемОкне ограничивает адрес клиентом запроса.
 	notifyForms := BuiltinFunc(func(args []any, _ string, _ int) (any, error) {
-		if len(args) < 1 || len(args) > 3 {
-			return nil, fmt.Errorf("ожидаются аргументы Оповестить(ИмяСобытия[, Параметр[, Источник]])")
+		if len(args) < 1 || len(args) > 4 {
+			return nil, fmt.Errorf("ожидаются аргументы Оповестить(ИмяСобытия[, Параметр[, Источник[, ВТекущемОкне]]])")
 		}
 		name := strings.TrimSpace(notifyArgString(args[0]))
 		if name == "" {
@@ -102,7 +102,15 @@ func NewNotifyFunctions(n Notifier) map[string]any {
 		if len(args) >= 3 {
 			source = args[2]
 		}
-		fn.NotifyForms(name, param, source)
+		sameWindow := false
+		if len(args) == 4 {
+			var ok bool
+			sameWindow, ok = args[3].(bool)
+			if !ok {
+				return nil, fmt.Errorf("Оповестить: ВТекущемОкне должно быть булево")
+			}
+		}
+		fn.NotifyForms(name, param, source, sameWindow)
 		return nil, nil
 	})
 	return map[string]any{
