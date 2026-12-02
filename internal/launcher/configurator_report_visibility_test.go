@@ -21,7 +21,7 @@ params:
     type: datetime
     default: "{{today | end_of_day}}"
     visible_when: {param: ByHours, equals: true}
-  - {name: LegacyBranch, type: "reference:Branches", form_hidden: true}
+  - {name: LegacyBranch, type: "reference:Branches", form_hidden: true, form_filter: true}
 query: ВЫБРАТЬ 1 КАК N
 `)
 	router := chi.NewRouter()
@@ -49,7 +49,7 @@ query: ВЫБРАТЬ 1 КАК N
 	if len(saved.Params) != 3 || saved.Params[1].VisibleWhen == nil || saved.Params[1].VisibleWhen.Equals == nil || !*saved.Params[1].VisibleWhen.Equals || saved.Params[1].Default != "{{today | end_of_day}}" {
 		t.Fatalf("visibility/default lost: %+v", saved.Params)
 	}
-	if saved.Params[2].Name != "LegacyBranch" || !saved.Params[2].FormHidden {
-		t.Fatalf("form_hidden lost: %+v", saved.Params[2])
+	if saved.Params[2].Name != "LegacyBranch" || !saved.Params[2].FormHidden || !saved.Params[2].FormFilter {
+		t.Fatalf("report form placement lost: %+v", saved.Params[2])
 	}
 }

@@ -45,6 +45,8 @@ type Param struct {
 	VisibleWhen *ParamVisibility `yaml:"visible_when,omitempty"`
 	// FormHidden keeps a parameter available to existing callers without an editable control.
 	FormHidden bool `yaml:"form_hidden,omitempty"`
+	// FormFilter places the existing typed input in the report filter section.
+	FormFilter bool `yaml:"form_filter,omitempty"`
 	// Context is a trusted server binding, not an editable/default form value.
 	Context *ParamContext `yaml:"context,omitempty"`
 	// Enhanced changes the input control while keeping the parameter value and type.
