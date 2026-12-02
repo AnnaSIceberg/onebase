@@ -91,7 +91,7 @@ func (s *Server) reportTabularExportDocument(r *http.Request, rep *reportpkg.Rep
 	}
 	var rows []map[string]any
 	if strings.TrimSpace(text) != "" {
-		compiled, err := s.compileReportVariantQuery(ctx, rep, variant, params)
+		compiled, err := s.compileReportVariantQuery(ctx, rep, variant, params, settings)
 		if err != nil {
 			return nil, newReportExportError(http.StatusBadRequest, "query compile error", err)
 		}

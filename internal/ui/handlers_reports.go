@@ -63,7 +63,7 @@ func (s *Server) reportForm(w http.ResponseWriter, r *http.Request) {
 	// Если у отчёта нет ни параметров, ни вариантов компоновки, ни пользовательских
 	// пресетов — строим сразу. Варианты/пресеты требуют формы с выбором.
 	autoReport := len(rep.InputParams()) == 0 && len(rep.Variants) == 0 && len(presets) == 0
-	if autoReport && (s.legacyEntityUI(r) || r.URL.Query().Get("__ob_report_form") != "1") {
+	if autoReport && ((supportsSettings && rep.FormActions == nil) || s.legacyEntityUI(r) || r.URL.Query().Get("__ob_report_form") != "1") {
 		s.runReport(w, r, rep, map[string]any{})
 		return
 	}
@@ -342,7 +342,7 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 			return
 		}
 	}
-	compiled, err := s.compileReportVariantQuery(opCtx, rep, variant, queryValues)
+	compiled, err := s.compileReportVariantQuery(opCtx, rep, variant, queryValues, settings)
 	reportParams := s.buildReportParams(opCtx, s.resolveLang(r), rep.Params, paramValues, rep)
 	if err != nil {
 		opStatus = "error"
@@ -369,7 +369,8 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 	// чтения, а поле под маской в отборе/группировке/агрегате отклоняет отчёт —
 	// имена результирующих колонок могут быть заменены КАК/AS и сами по себе не
 	// годятся как security provenance.
-	if _, err := s.reportResultFilterPlan(opCtx, compiled, settings, rep); err != nil {
+	filterPlan, err := s.reportResultFilterPlan(opCtx, compiled, settings, rep)
+	if err != nil {
 		opStatus = "error"
 		http.Error(w, s.errText(r, err), http.StatusBadRequest)
 		return
@@ -392,7 +393,7 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 		return
 	}
 	opAttrs = []slog.Attr{slog.String("sql_hash", sqlHash(compiled.SQL))}
-	rows, cols, truncated, err := s.runReportResultRows(opCtx, &compiled, settings, s.cfg.Limits.ReportMaxRows, rep)
+	rows, cols, truncated, err := s.runReportResultPlan(opCtx, &compiled, filterPlan, s.cfg.Limits.ReportMaxRows)
 	opTruncated = truncated
 	opRows = len(rows)
 	queryWarning := ""
@@ -773,7 +774,7 @@ func (s *Server) reportExportRows(ctx context.Context, r *http.Request, rep *rep
 	if err != nil {
 		return nil, nil, err
 	}
-	compiled, err := s.compileReportVariantQuery(ctx, rep, variant, paramValues)
+	compiled, err := s.compileReportVariantQuery(ctx, rep, variant, paramValues, settings)
 	if err != nil {
 		return nil, nil, newReportExportError(http.StatusBadRequest, "query compile error", err)
 	}
@@ -781,7 +782,8 @@ func (s *Server) reportExportRows(ctx context.Context, r *http.Request, rep *rep
 	if denied := rep.DeniedFixedQuerySource(auth.UserFromContext(ctx), compiled.Sources); denied != "" {
 		return nil, nil, newReportExportError(http.StatusForbidden, "source access", fmt.Errorf("нет доступа к объекту: %s", denied))
 	}
-	if _, err := s.reportResultFilterPlan(ctx, compiled, settings, rep); err != nil {
+	filterPlan, err := s.reportResultFilterPlan(ctx, compiled, settings, rep)
+	if err != nil {
 		return nil, nil, newReportExportError(http.StatusBadRequest, "report filter", err)
 	}
 	maskPlan := s.reportOutputMaskPlan(ctx, compiled)
@@ -791,7 +793,7 @@ func (s *Server) reportExportRows(ctx context.Context, r *http.Request, rep *rep
 	if stats != nil {
 		stats.attrs = []slog.Attr{slog.String("sql_hash", sqlHash(compiled.SQL))}
 	}
-	data, cols, truncated, err := s.runReportResultRows(ctx, &compiled, settings, s.cfg.Limits.ExportMaxRows, rep)
+	data, cols, truncated, err := s.runReportResultPlan(ctx, &compiled, filterPlan, s.cfg.Limits.ExportMaxRows)
 	if stats != nil {
 		stats.rows = len(data)
 		stats.truncated = truncated

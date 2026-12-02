@@ -3,10 +3,12 @@
 package resultfilter
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/query"
+	reportpkg "github.com/ivantit66/onebase/internal/report"
 	"github.com/ivantit66/onebase/internal/typedempty"
 )
 
@@ -17,15 +19,18 @@ type Lookup func(kind, name string) *metadata.Entity
 type Allowed func(source query.SourceRef, meta *metadata.Entity, field string, uuid bool) bool
 
 type Field struct {
-	Values      []string        `json:"values,omitempty"`
-	Name        string          `json:"name"`
-	Type        string          `json:"type"`
-	RefEntity   string          `json:"ref_entity,omitempty"`
-	EnumName    string          `json:"enum_name,omitempty"`
-	Operators   []string        `json:"operators"`
-	Source      query.SourceRef `json:"-"`
-	SourceField string          `json:"-"`
-	SourceCount int             `json:"-"`
+	KeyPath      []string        `json:"-"`
+	KeyColumn    string          `json:"-"`
+	Hierarchical bool            `json:"hierarchical,omitempty"`
+	Values       []string        `json:"values,omitempty"`
+	Name         string          `json:"name"`
+	Type         string          `json:"type"`
+	RefEntity    string          `json:"ref_entity,omitempty"`
+	EnumName     string          `json:"enum_name,omitempty"`
+	Operators    []string        `json:"operators"`
+	Source       query.SourceRef `json:"-"`
+	SourceField  string          `json:"-"`
+	SourceCount  int             `json:"-"`
 }
 
 // Schema rejects ambiguous/derived output. Aliases only name a proven column.
@@ -45,10 +50,11 @@ func Schema(res query.Result, lookup Lookup, allowed Allowed) []Field {
 		}
 		counts[strings.ToLower(outputName(res, col))]++
 	}
+	private := privateKeys(res.ReportFilterKeys)
 	var out []Field
 	for _, col := range res.Projection.Columns {
 		name := outputName(res, col)
-		if counts[strings.ToLower(name)] != 1 || len(col.Path) == 0 {
+		if private[name] || counts[strings.ToLower(name)] != 1 || len(col.Path) == 0 {
 			continue
 		}
 		source, path, ok := sourcePath(res.SourceOccurrences, col.Path)
@@ -75,6 +81,7 @@ func Schema(res query.Result, lookup Lookup, allowed Allowed) []Field {
 		var desc typedempty.Descriptor
 		sourceField := ""
 		isUUID := false
+		var keyPath []string
 		if len(path) == 1 && (strings.EqualFold(path[0], "Ссылка") || strings.EqualFold(path[0], "Ref")) && source.TablePart == "" && res.RefColumns[name] != "" && strings.EqualFold(res.RefColumns[name], source.Name) {
 			desc = typedempty.Descriptor{Type: metadata.FieldType("reference:" + source.Name), RefEntity: source.Name}
 			sourceField = path[0]
@@ -102,7 +109,9 @@ func Schema(res query.Result, lookup Lookup, allowed Allowed) []Field {
 			}
 			sourceField = field.Name
 			if desc.RefEntity != "" {
-				if len(path) != 2 || (!strings.EqualFold(path[1], "Ссылка") && !strings.EqualFold(path[1], "Ref")) || !strings.EqualFold(res.RefColumns[name], desc.RefEntity) {
+				if len(path) == 1 && res.ReportKeysAvailable {
+					keyPath = slices.Clone(col.Path)
+				} else if len(path) != 2 || (!strings.EqualFold(path[1], "Ссылка") && !strings.EqualFold(path[1], "Ref")) || !strings.EqualFold(res.RefColumns[name], desc.RefEntity) {
 					continue
 				}
 				isUUID = true
@@ -113,7 +122,7 @@ func Schema(res query.Result, lookup Lookup, allowed Allowed) []Field {
 		if !allowed(source.SourceRef, meta, sourceField, isUUID) {
 			continue
 		}
-		f := Field{Name: name, Type: string(desc.Type), RefEntity: desc.RefEntity, EnumName: desc.EnumName, Source: source.SourceRef, SourceField: sourceField}
+		f := Field{Name: name, KeyPath: keyPath, KeyColumn: res.ReportFilterKeys[name], Type: string(desc.Type), RefEntity: desc.RefEntity, EnumName: desc.EnumName, Source: source.SourceRef, SourceField: sourceField}
 		for _, occurrence := range res.SourceOccurrences {
 			if occurrence.SourceRef == source.SourceRef {
 				f.SourceCount++
@@ -186,20 +195,49 @@ func outerReferenceSchema(res query.Result, lookup Lookup, allowed Allowed) []Fi
 	return fields
 }
 
+// KeyPaths selects the compiled paths needed for active conditions. A bare
+// reference's displayed value stays intact for composition and export.
+func KeyPaths(fields []Field, filters []reportpkg.Filter) map[string][]string {
+	wanted := make(map[string]bool, len(filters))
+	for _, f := range filters {
+		wanted[strings.ToLower(f.Field)] = true
+	}
+	out := make(map[string][]string)
+	for _, f := range fields {
+		if wanted[strings.ToLower(f.Name)] && len(f.KeyPath) != 0 {
+			out[f.Name] = f.KeyPath
+		}
+	}
+	return out
+}
+
+func privateKeys(keys map[string]string) map[string]bool {
+	out := make(map[string]bool, len(keys))
+	for _, key := range keys {
+		out[key] = true
+	}
+	return out
+}
+
 func operators(f Field) []string {
-	if f.RefEntity != "" || f.EnumName != "" {
-		return []string{"eq", "ne", "is_null", "not_null"}
+	base := []string{"eq", "ne", "in", "not_in", "filled", "unfilled", "is_null", "not_null"}
+	if f.RefEntity != "" {
+		return append(base, "contains", "in_group", "not_in_group")
+	}
+	if f.EnumName != "" {
+		return base
 	}
 	switch f.Type {
 	case "string":
-		return []string{"eq", "ne", "contains", "is_null", "not_null"}
+		return append(base, "contains", "not_contains", "starts_with", "not_starts_with")
 	case "number", "date", "datetime":
-		return []string{"eq", "ne", "gt", "ge", "lt", "le", "is_null", "not_null"}
+		return append(base, "gt", "ge", "lt", "le")
 	case "bool":
 		return []string{"eq", "ne", "is_null", "not_null"}
 	}
 	return nil
 }
+
 func sourcePath(sources []query.SourceOccurrence, path []string) (query.SourceOccurrence, []string, bool) {
 	if len(path) > 1 {
 		var found query.SourceOccurrence
