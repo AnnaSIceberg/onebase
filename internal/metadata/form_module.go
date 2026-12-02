@@ -847,6 +847,7 @@ type FormAction struct {
 	IncludeAdmin     bool                     `yaml:"include_admin,omitempty"`
 	DescriptionField string                   `yaml:"description_field,omitempty"`
 	NumberLink       *FormHierarchyNumberLink `yaml:"number_link,omitempty"`
+	CheckCreate      bool                     `yaml:"check_create,omitempty"`
 	// Visible — показывать ли кнопку действия. nil = поведение по умолчанию
 	// (для delete — по праву CanDelete). false = скрыть кнопку.
 	Visible *bool `yaml:"visible,omitempty"`

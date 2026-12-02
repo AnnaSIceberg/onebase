@@ -776,7 +776,7 @@ func formModuleYAMLSchema() *yamlLintSchema {
 		// attachments.visible:false скрывает панель вложений выбранной
 		// managed-формы (план 181C, #1621); attachment endpoint не меняется.
 		"attachments": action,
-		"hierarchy": with(obj("visible", "roles", "include_admin", "description_field"), map[string]*yamlLintSchema{
+		"hierarchy": with(obj("visible", "roles", "include_admin", "description_field", "check_create"), map[string]*yamlLintSchema{
 			"number_link": obj("field", "document", "branch_field"),
 		}),
 	})

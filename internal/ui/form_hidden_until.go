@@ -28,6 +28,7 @@ import (
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
 	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/runtime"
+	"github.com/ivantit66/onebase/internal/storage"
 )
 
 // hiddenWhenConstant — hidden_when, всегда истинный по записи: «Истина» или
@@ -71,12 +72,19 @@ func formCreateHook(form *metadata.FormModule) (*ast.Program, *ast.ProcedureDecl
 // (fail-closed), иначе содержимое, которое обработчик должен был скрыть, ушло
 // бы в браузер.
 func (s *Server) runFormCreateHook(ctx context.Context, entity *metadata.Entity, form *metadata.FormModule, data map[string]any, openingContext interpreter.BuiltinFunc) error {
+	return s.executeFormCreateHook(ctx, entity, form, data, openingContext, false)
+}
+
+func (s *Server) executeFormCreateHook(ctx context.Context, entity *metadata.Entity, form *metadata.FormModule, data map[string]any, openingContext interpreter.BuiltinFunc, checkOnly bool) error {
 	if form == nil || entity == nil || s.interp == nil {
 		return nil
 	}
 	program, decl := formCreateHook(form)
 	if program == nil || decl == nil {
 		return nil
+	}
+	if checkOnly {
+		ctx = storage.ReadOnlyContext(ctx)
 	}
 	values, _ := data["Values"].(map[string]string)
 	isNew, _ := data["IsNew"].(bool)
@@ -110,6 +118,9 @@ func (s *Server) runFormCreateHook(ctx context.Context, entity *metadata.Entity,
 	vars, txState := s.buildDSLVarsWithMessagesTx(ctx, mc, &msgs)
 	defer rollbackDSLExecution(txState)
 	thisObj := s.newFormObjectThisLive(ctx, txState, obj, entity, form, isNew)
+	if checkOnly {
+		thisObj.writeBlocked = true
+	}
 	vars["Объект"] = thisObj
 	vars["ЭтотОбъект"] = thisObj
 	if openingContext != nil {
@@ -121,8 +132,20 @@ func (s *Server) runFormCreateHook(ctx context.Context, entity *metadata.Entity,
 		formProcs[strings.ToLower(p.Name.Literal)] = p
 	}
 	vars["__form_procs__"] = formProcs
-	if err := finishDSLExecution(txState, s.interp.Run(decl, thisObj, vars)); err != nil {
+	var runErr error
+	if checkOnly {
+		runErr = s.interp.RunSandboxed(decl, thisObj, interpreter.SandboxProfile{
+			Context: ctx, DenyNet: true, DenyFile: true, DenyExec: true, DenySecrets: true,
+			MaxWallClock: 3 * time.Second,
+		}, nil, vars)
+	} else {
+		runErr = s.interp.Run(decl, thisObj, vars)
+	}
+	if err := finishDSLExecution(txState, runErr); err != nil {
 		return err
+	}
+	if checkOnly {
+		return nil
 	}
 	if values == nil {
 		values = map[string]string{}

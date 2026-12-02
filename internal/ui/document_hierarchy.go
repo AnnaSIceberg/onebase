@@ -103,6 +103,10 @@ func (s *Server) documentHierarchy(w http.ResponseWriter, r *http.Request) {
 	if row == nil {
 		return
 	}
+	if err := s.checkHierarchyFormOpen(ctx, entity, id); err != nil {
+		s.renderReadHookDenied(w, r, err)
+		return
+	}
 	opts, err := s.queryCompileOptionsWithAccess(ctx, "", nil)
 	if err != nil {
 		s.serverError(w, r, err)
@@ -129,6 +133,18 @@ func (s *Server) documentHierarchy(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "page-document-hierarchy", map[string]any{
 		"HierarchyRoots": roots, "HierarchyTruncated": graph.truncated,
 	})
+}
+
+// Some object forms reject reads in their server-side initialization.
+// Only forms with a read-only initializer explicitly opt in to this check.
+func (s *Server) checkHierarchyFormOpen(ctx context.Context, entity *metadata.Entity, id uuid.UUID) error {
+	form := pickManagedFormCtx(ctx, entity, "object")
+	if form != nil {
+		if action := form.Actions["hierarchy"]; action != nil && action.CheckCreate {
+			return s.executeFormCreateHook(ctx, entity, form, map[string]any{"ID": id.String()}, nil, true)
+		}
+	}
+	return nil
 }
 
 func (g *documentHierarchy) indexLinks() {
@@ -212,6 +228,9 @@ func (g *documentHierarchy) load(ref hierarchyRef) (*hierarchyNode, error) {
 		return nil, nil
 	}
 	if err := g.s.runFormReadHook(g.ctx, entity, pickObjectFormWithReadHook(entity), ref.id); err != nil {
+		return nil, nil
+	}
+	if err := g.s.checkHierarchyFormOpen(g.ctx, entity, ref.id); err != nil {
 		return nil, nil
 	}
 	return g.makeNode(entity, ref.id, row), nil
