@@ -196,13 +196,14 @@ type DBConfig struct {
 // На SQLite число исполнителей срезается до одного (там один коннект на базу) —
 // с предупреждением при старте, см. jobqueue.New.
 type QueueConfig struct {
-	Workers         *int `yaml:"workers,omitempty"`           // nil = 4; 0 = выключено
-	PollIntervalSec int  `yaml:"poll_interval_sec,omitempty"` // как часто спрашивать очередь (по умолчанию 2)
-	LeaseSec        int  `yaml:"lease_sec,omitempty"`         // аренда задачи; после истечения её изымают (300)
-	MaxAttempts     int  `yaml:"max_attempts,omitempty"`      // попыток до карантина (3)
-	RetryBackoffSec int  `yaml:"retry_backoff_sec,omitempty"` // база экспоненциальной отсрочки повтора (15)
-	RetentionDays   int  `yaml:"retention_days,omitempty"`    // сколько хранить выполненные задачи (14)
-	DrainTimeoutSec int  `yaml:"drain_timeout_sec,omitempty"` // сколько ждать взятые задачи при остановке (30)
+	DedicatedJobs   []string `yaml:"dedicated_jobs,omitempty"`    // точные имена заданий для одного отдельного исполнителя PostgreSQL
+	Workers         *int     `yaml:"workers,omitempty"`           // nil = 4; 0 = выключено
+	PollIntervalSec int      `yaml:"poll_interval_sec,omitempty"` // как часто спрашивать очередь (по умолчанию 2)
+	LeaseSec        int      `yaml:"lease_sec,omitempty"`         // аренда задачи; после истечения её изымают (300)
+	MaxAttempts     int      `yaml:"max_attempts,omitempty"`      // попыток до карантина (3)
+	RetryBackoffSec int      `yaml:"retry_backoff_sec,omitempty"` // база экспоненциальной отсрочки повтора (15)
+	RetentionDays   int      `yaml:"retention_days,omitempty"`    // сколько хранить выполненные задачи (14)
+	DrainTimeoutSec int      `yaml:"drain_timeout_sec,omitempty"` // сколько ждать взятые задачи при остановке (30)
 }
 
 // AppConfig holds the optional config/app.yaml metadata.

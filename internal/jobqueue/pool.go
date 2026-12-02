@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -80,13 +81,14 @@ type Executor interface {
 // умолчанию»: иначе выключить её было бы нечем, кроме отрицательного числа.
 // Точка отсчёта для вызывающих — DefaultConfig().
 type Config struct {
-	Workers      int
-	PollInterval time.Duration
-	Lease        time.Duration
-	MaxAttempts  int
-	Retention    time.Duration
-	RetryBackoff time.Duration
-	DrainTimeout time.Duration
+	DedicatedJobs []string // точные имена заданий для одного отдельного исполнителя PostgreSQL
+	Workers       int
+	PollInterval  time.Duration
+	Lease         time.Duration
+	MaxAttempts   int
+	Retention     time.Duration
+	RetryBackoff  time.Duration
+	DrainTimeout  time.Duration
 }
 
 // DefaultConfig — настройки очереди по умолчанию (нет блока `queue:` в
@@ -141,9 +143,10 @@ type Pool struct {
 	worker   string
 	degraded bool // SQLite: параллелизм срезан до одного исполнителя
 
-	nudge chan struct{}
-	sem   chan struct{}
-	wg    sync.WaitGroup
+	nudge     chan struct{}
+	sem       chan struct{}
+	dedicated chan struct{}
+	wg        sync.WaitGroup
 
 	mu         sync.Mutex
 	rootCtx    context.Context
@@ -171,12 +174,15 @@ func New(db *storage.DB, exec Executor, cfg Config) *Pool {
 	cfg = cfg.withDefaults()
 	log := oblog.Component("jobqueue")
 	degraded := false
-	if db != nil && db.Dialect() != nil && db.Dialect().Name() == "sqlite" && cfg.Workers > 1 {
-		log.Warn("очередь: SQLite — параллелизм недоступен, исполнителей срезано до 1",
-			"requested", cfg.Workers, "hint", "пул на 16–32 исполнителя требует PostgreSQL")
+	if cfg.Workers > 0 && db != nil && db.Dialect() != nil && db.Dialect().Name() == "sqlite" &&
+		(cfg.Workers > 1 || len(cfg.DedicatedJobs) > 0) {
+		log.Warn("очередь: SQLite — задачи обслуживает один общий исполнитель",
+			"workers_requested", cfg.Workers, "dedicated_requested", len(cfg.DedicatedJobs) > 0)
 		cfg.Workers = 1
+		cfg.DedicatedJobs = nil
 		degraded = true
 	}
+	cfg.DedicatedJobs = slices.Clone(cfg.DedicatedJobs)
 	p := &Pool{
 		db:       db,
 		exec:     exec,
@@ -189,6 +195,9 @@ func New(db *storage.DB, exec Executor, cfg Config) *Pool {
 	}
 	if cfg.Workers > 0 {
 		p.sem = make(chan struct{}, cfg.Workers)
+		if len(cfg.DedicatedJobs) > 0 {
+			p.dedicated = make(chan struct{}, 1)
+		}
 	}
 	return p
 }
@@ -206,7 +215,7 @@ func (p *Pool) Workers() int {
 	if p == nil {
 		return 0
 	}
-	return p.cfg.Workers
+	return cap(p.sem) + cap(p.dedicated)
 }
 
 // Degraded сообщает, что параллелизм срезан бэкендом (SQLite).
@@ -341,7 +350,7 @@ func (p *Pool) Run(ctx context.Context) error {
 	p.mu.Unlock()
 
 	p.log.Info("очередь фоновых заданий запущена",
-		"workers", p.cfg.Workers, "poll", p.cfg.PollInterval, "lease", p.cfg.Lease,
+		"workers", p.Workers(), "poll", p.cfg.PollInterval, "lease", p.cfg.Lease,
 		"max_attempts", p.cfg.MaxAttempts, "worker", p.worker)
 
 	// Первым делом — развёртка. Возвращает она только задачи с УЖЕ ИСТЁКШЕЙ
@@ -382,12 +391,17 @@ func (p *Pool) Run(ctx context.Context) error {
 
 // dispatch захватывает работу на свободные слоты и раздаёт её исполнителям.
 func (p *Pool) dispatch(ctx context.Context) {
-	free := p.freeSlots()
+	p.dispatchSlots(ctx, p.dedicated, false)
+	p.dispatchSlots(ctx, p.sem, true)
+}
+
+func (p *Pool) dispatchSlots(ctx context.Context, slots chan struct{}, exclude bool) {
+	free := cap(slots) - len(slots)
 	if free <= 0 || p.isStopping() {
 		return
 	}
 	now := time.Now()
-	tasks, err := p.db.ClaimJobTasks(ctx, p.worker, free, now.UnixMilli(), now.Add(p.cfg.Lease).UnixMilli())
+	tasks, err := p.db.ClaimJobTasksByName(ctx, p.worker, free, now.UnixMilli(), now.Add(p.cfg.Lease).UnixMilli(), p.cfg.DedicatedJobs, exclude)
 	if err != nil {
 		if ctx.Err() == nil {
 			p.log.Warn("очередь: захват задач не удался", "err", err)
@@ -395,22 +409,15 @@ func (p *Pool) dispatch(ctx context.Context) {
 		return
 	}
 	for _, task := range tasks {
-		p.start(task)
+		p.start(task, slots)
 	}
-}
-
-func (p *Pool) freeSlots() int {
-	if p.sem == nil {
-		return 0
-	}
-	return cap(p.sem) - len(p.sem)
 }
 
 // start запускает исполнителя. Слот занимается ДО горутины: иначе диспетчер
 // успел бы захватить следующую пачку, не увидев, что места уже нет.
-func (p *Pool) start(task storage.JobTask) {
+func (p *Pool) start(task storage.JobTask, slots chan struct{}) {
 	select {
-	case p.sem <- struct{}{}:
+	case slots <- struct{}{}:
 	default:
 		// Слотов не осталось — вернуть задачу в очередь, а не держать в running.
 		p.requeueUnstarted(task, "исполнитель освободился раньше, чем задача была принята")
@@ -419,7 +426,7 @@ func (p *Pool) start(task storage.JobTask) {
 	p.mu.Lock()
 	if p.stopping || p.rootCtx == nil {
 		p.mu.Unlock()
-		<-p.sem
+		<-slots
 		p.requeueUnstarted(task, "сервер остановлен до начала исполнения")
 		return
 	}
@@ -433,7 +440,7 @@ func (p *Pool) start(task storage.JobTask) {
 		defer p.wg.Done()
 		defer func() {
 			cancel()
-			<-p.sem
+			<-slots
 			p.wake() // освободился слот — дать диспетчеру шанс сразу взять ещё
 		}()
 		p.execute(taskCtx, task)

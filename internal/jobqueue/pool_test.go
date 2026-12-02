@@ -516,3 +516,96 @@ func TestPool_КлючИдемпотентностиВозвращаетЖиву
 		}
 	})
 }
+
+func TestPool_ВыделеннаяПолосаНеЖдетОбщихИсполнителей(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		const export = "ВыгрузкаВ1СФоном"
+		const messenger = "МессенджерЗадача"
+		ctx := context.Background()
+		release := make(chan struct{})
+		finishExport := make(chan struct{})
+		exec := newFakeExec(func(ctx context.Context, params map[string]any) (string, error) {
+			switch params["receipt"] {
+			case "call-receipt":
+				select {
+				case <-finishExport:
+				case <-ctx.Done():
+					return "", ctx.Err()
+				}
+			case nil:
+				select {
+				case <-release:
+				case <-ctx.Done():
+					return "", ctx.Err()
+				}
+				return "messenger", nil
+			}
+			return params["receipt"].(string), nil
+		})
+		cfg := testConfig(4)
+		cfg.DedicatedJobs = []string{export}
+		pool, _ := startPool(t, db, exec, cfg)
+
+		enqueue := func(name, receipt string) storage.JobTask {
+			t.Helper()
+			params := map[string]any{}
+			if receipt != "" {
+				params["receipt"] = receipt
+			}
+			task, _, err := pool.Enqueue(ctx, name, params, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return task
+		}
+
+		workers := 4
+		if db.Dialect().Name() == "sqlite" {
+			workers = 1
+			if pool.Workers() != workers || !pool.Degraded() {
+				t.Fatalf("SQLite: workers=%d degraded=%v", pool.Workers(), pool.Degraded())
+			}
+		} else if pool.Workers() != workers+1 {
+			t.Fatalf("PostgreSQL: workers=%d, want %d", pool.Workers(), workers+1)
+		}
+
+		messages := make([]storage.JobTask, 0, workers)
+		for range workers {
+			messages = append(messages, enqueue(messenger, ""))
+		}
+		waitStarts(t, exec, workers)
+
+		if workers == 1 {
+			// SQLite обслуживает задачи обоих типов одним общим исполнителем.
+			call := enqueue(export, "call-receipt")
+			waitStatus(t, pool, call.ID, storage.JobTaskPending)
+			close(release)
+			close(finishExport)
+			waitStatus(t, pool, call.ID, storage.JobTaskDone)
+			return
+		}
+
+		queuedMessage := enqueue(messenger, "")
+		call := enqueue(export, "call-receipt")
+		waitStarts(t, exec, 1)
+		waitStatus(t, pool, call.ID, storage.JobTaskRunning)
+		bid := enqueue(export, "bid-receipt")
+		waitStatus(t, pool, bid.ID, storage.JobTaskPending)
+		waitStatus(t, pool, queuedMessage.ID, storage.JobTaskPending)
+
+		close(finishExport)
+		callResult := waitStatus(t, pool, call.ID, storage.JobTaskDone)
+		bidResult := waitStatus(t, pool, bid.ID, storage.JobTaskDone)
+		if callResult.Output != "call-receipt" || bidResult.Output != "bid-receipt" ||
+			callResult.Attempts != 1 || bidResult.Attempts != 1 || bidResult.StartedAt < callResult.FinishedAt {
+			t.Fatalf("неверный порядок или квитанции: call=%+v bid=%+v", callResult, bidResult)
+		}
+		waitStatus(t, pool, queuedMessage.ID, storage.JobTaskPending)
+		for _, message := range messages {
+			waitStatus(t, pool, message.ID, storage.JobTaskRunning)
+		}
+
+		close(release)
+		waitStatus(t, pool, queuedMessage.ID, storage.JobTaskDone)
+	})
+}
