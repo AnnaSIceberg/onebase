@@ -393,7 +393,13 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 		return
 	}
 	opAttrs = []slog.Attr{slog.String("sql_hash", sqlHash(compiled.SQL))}
-	rows, cols, truncated, err := s.runReportResultPlan(opCtx, &compiled, filterPlan, s.cfg.Limits.ReportMaxRows)
+	ordered, err := s.orderReportResult(opCtx, compiled, settings, rep)
+	if err != nil {
+		opStatus = "error"
+		http.Error(w, s.errText(r, err), http.StatusBadRequest)
+		return
+	}
+	rows, cols, truncated, err := s.runReportResultPlan(opCtx, &ordered, filterPlan, s.cfg.Limits.ReportMaxRows)
 	opTruncated = truncated
 	opRows = len(rows)
 	queryWarning := ""
@@ -793,7 +799,11 @@ func (s *Server) reportExportRows(ctx context.Context, r *http.Request, rep *rep
 	if stats != nil {
 		stats.attrs = []slog.Attr{slog.String("sql_hash", sqlHash(compiled.SQL))}
 	}
-	data, cols, truncated, err := s.runReportResultPlan(ctx, &compiled, filterPlan, s.cfg.Limits.ExportMaxRows)
+	ordered, err := s.orderReportResult(ctx, compiled, settings, rep)
+	if err != nil {
+		return nil, nil, newReportExportError(http.StatusBadRequest, "report sort", err)
+	}
+	data, cols, truncated, err := s.runReportResultPlan(ctx, &ordered, filterPlan, s.cfg.Limits.ExportMaxRows)
 	if stats != nil {
 		stats.rows = len(data)
 		stats.truncated = truncated

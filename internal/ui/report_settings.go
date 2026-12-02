@@ -167,19 +167,38 @@ func effectiveComposition(rep *reportpkg.Report, s *reportpkg.UserReportSettings
 	if base == nil {
 		return nil
 	}
-	if s == nil || s.Composition == nil {
-		// Preserve the legacy shared read-only pointer for existing reports.
+	comp := base
+	if s != nil && s.Composition != nil {
+		comp = mergeUserComposition(base, s.Composition)
+	} else {
 		// New mutable rule slices must be detached from the trusted registry.
-		for _, m := range base.Measures {
-			if len(m.Calculations) > 0 {
-				out := *base
-				out.Measures = cloneTrustedMeasures(base.Measures)
-				return &out
+		for _, measure := range base.Measures {
+			if len(measure.Calculations) > 0 {
+				cloned := *base
+				cloned.Measures = cloneTrustedMeasures(base.Measures)
+				comp = &cloned
+				break
 			}
 		}
-		return base
 	}
-	return mergeUserComposition(base, s.Composition)
+	if s == nil || len(s.Sort) == 0 {
+		return comp
+	}
+	out := *comp
+	out.Sort = append([]reportpkg.SortKey(nil), s.Sort...)
+	for i := range out.Sort {
+		for _, grouping := range out.Groupings {
+			if strings.EqualFold(out.Sort[i].Field, grouping) {
+				out.Sort[i].Field = grouping
+			}
+		}
+		for _, measure := range out.Measures {
+			if strings.EqualFold(out.Sort[i].Field, measure.Field) {
+				out.Sort[i].Field = measure.Field
+			}
+		}
+	}
+	return &out
 }
 
 // reportSettingsPanelJSON возвращает JSON, которым панель «Настройка отчёта»
@@ -202,16 +221,26 @@ func reportSettingsPanelState(rep *reportpkg.Report, s *reportpkg.UserReportSett
 	if !reportSupportsRuntimeSettings(rep) {
 		return nil
 	}
-	comp := effectiveComposition(rep, s)
+	// The panel stores a user order separately. Copying that effective order
+	// into the legacy Composition field would resurrect it when all sort
+	// rows are deleted and the Author variant's order should take over.
+	baseSettings := s
+	if s != nil && len(s.Sort) != 0 {
+		copy := *s
+		copy.Sort = nil
+		baseSettings = &copy
+	}
+	comp := effectiveComposition(rep, baseSettings)
 	out := &reportpkg.UserReportSettings{}
 	if s != nil {
 		out.Variant = s.Variant
 		out.Filters = append([]reportpkg.Filter(nil), s.Filters...)
+		out.Sort = append([]reportpkg.SortKey(nil), s.Sort...)
 	}
 	if comp != nil {
 		out.Composition = panelComposition(comp)
 	}
-	if strings.TrimSpace(rep.Query) == "" && out.Variant == "" && out.Composition == nil && len(out.Filters) == 0 {
+	if strings.TrimSpace(rep.Query) == "" && out.Variant == "" && out.Composition == nil && len(out.Filters) == 0 && len(out.Sort) == 0 {
 		return nil
 	}
 	return out

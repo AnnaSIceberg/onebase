@@ -43,12 +43,30 @@ func (s *Server) reportResultFilterPlan(ctx context.Context, res query.Result, s
 	}
 	return resultfilter.New(fields, filters, resultfilter.RegistryEnums(s.reg), s.reportReferenceSelection(ctx))
 }
+func (s *Server) orderReportResult(ctx context.Context, res query.Result, settings *reportpkg.UserReportSettings, rep *reportpkg.Report) (query.Result, error) {
+	if settings == nil || len(settings.Sort) == 0 {
+		return res, nil
+	}
+	fields := s.reportResultFilterFields(ctx, res, rep)
+	if rep != nil {
+		composition := effectiveComposition(rep, settings)
+		fields = slices.DeleteFunc(fields, func(field resultfilter.Field) bool {
+			return composition.InternalField(field.Name)
+		})
+	}
+	return resultfilter.OrderSource(res, fields, settings.Sort, s.store.IsSQLite())
+}
+
 func (s *Server) runReportResultRows(ctx context.Context, res *query.Result, settings *reportpkg.UserReportSettings, maxRows int, rep *reportpkg.Report) ([]map[string]any, []string, bool, error) {
 	plan, err := s.reportResultFilterPlan(ctx, *res, settings, rep)
 	if err != nil {
 		return nil, nil, false, err
 	}
-	return s.runReportResultPlan(ctx, res, plan, maxRows)
+	ordered, err := s.orderReportResult(ctx, *res, settings, rep)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	return s.runReportResultPlan(ctx, &ordered, plan, maxRows)
 }
 
 func (s *Server) runReportResultPlan(ctx context.Context, res *query.Result, plan *resultfilter.Plan, maxRows int) ([]map[string]any, []string, bool, error) {
@@ -111,7 +129,7 @@ func (s *Server) addReportResultFilterData(r *http.Request, data map[string]any)
 	}
 }
 func (s *Server) validateReportResultSettings(r *http.Request, rep *reportpkg.Report, settings *reportpkg.UserReportSettings) error {
-	if settings == nil || len(settings.Filters) == 0 {
+	if settings == nil || (len(settings.Filters) == 0 && len(settings.Sort) == 0) {
 		return nil
 	}
 	values, err := reportParamValuesFromRequest(r, rep, s.constantResolver(r.Context()))
@@ -129,6 +147,9 @@ func (s *Server) validateReportResultSettings(r *http.Request, rep *reportpkg.Re
 	rep = rep.WithVariantRenderer(settings.Variant)
 	if rep.DeniedFixedQuerySource(auth.UserFromContext(r.Context()), res.Sources) != "" {
 		return errors.New("нет доступа к источнику отчёта")
+	}
+	if _, err := s.orderReportResult(r.Context(), res, settings, rep); err != nil {
+		return err
 	}
 	_, err = s.reportResultFilterPlan(r.Context(), res, settings, rep)
 	return err
