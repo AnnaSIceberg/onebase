@@ -124,6 +124,10 @@ type callFormMerge struct {
 
 	savedDigest  string
 	savedVersion int64
+
+	closeAttempt      bool
+	beforeClose       map[string]any
+	beforeCloseDigest string
 }
 
 func (s *Server) prepareCallFormMerge(r *http.Request, entity *metadata.Entity, id uuid.UUID, version *int64) *callFormMerge {
@@ -188,13 +192,16 @@ func (m *callFormMerge) bind(req *entityservice.SaveRequest, keep func(string) b
 				}
 				if !m.accepts(expected, digest) {
 					changed := m.taskFieldsSince(expected, current, digest)
-					if len(changed) == 0 {
+					if len(changed) == 0 || !m.keepTaskFields(current, fields, changed, keep, taskWrite) {
 						return storage.ErrVersionConflict
 					}
-					keepTaskFields(m.entity, current, fields, changed, keep, taskWrite)
 				}
 				if taskWrite {
 					beforeTask, beforeTaskDigest = current, digest
+				}
+				if m.closeAttempt && m.beforeClose == nil &&
+					m.server.callTaskWrites.hasTaskState(m.id, persistedEntityVersion(current), digest) {
+					m.beforeClose, m.beforeCloseDigest = current, digest
 				}
 			}
 			// A stale command cannot start another 1C attempt over a newer receipt.
@@ -256,7 +263,7 @@ func (m *callFormMerge) acceptsCommitted(ctx context.Context, row map[string]any
 	}
 	if digest != m.savedDigest {
 		if hasBidReceipt(m.entity) || len(m.server.callTaskWrites.fieldsSince(m.id, m.savedVersion,
-			persistedEntityVersion(row), digest, func(d string) bool { return d == m.savedDigest })) == 0 {
+			persistedEntityVersion(row), digest, false, func(d string) bool { return d == m.savedDigest })) == 0 {
 			return false
 		}
 		m.savedDigest = digest
