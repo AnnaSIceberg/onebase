@@ -2007,19 +2007,19 @@ const tplHead = `
 .ob-report-commandbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .ob-report-commandbar>div{margin:0!important;gap:6px!important}
 .ob-report-compact .btn{padding:3px 8px;font-size:12px;line-height:18px}
-.ob-report-compact>.report-block{margin-bottom:4px!important;padding:0;border-radius:2px;box-shadow:none}
+.ob-report-compact>.report-block,.ob-report-compact>form>.report-block{margin-bottom:4px!important;padding:0;border-radius:2px;box-shadow:none}
 .ob-report-compact .report-block>summary{padding:3px 8px;font-size:12px;line-height:18px}
-.ob-report-compact .report-block>form{padding:4px 8px}
-.ob-report-compact form[data-ob-report-params]{display:flex;flex-wrap:wrap;align-items:end;gap:4px 8px}
+.ob-report-compact .report-block>.ob-report-block-body{padding:4px 8px}
+.ob-report-compact [data-block="params"]>.ob-report-block-body{display:flex;flex-wrap:wrap;align-items:end;gap:4px 8px}
 .ob-report-compact .ob-report-param-grid{display:contents!important}
 .ob-report-compact .form-group{margin-bottom:4px!important}
-.ob-report-compact form[data-ob-report-params] .form-group{flex:0 1 180px;min-width:120px;max-width:240px!important}
+.ob-report-compact [data-block="params"] .form-group{flex:0 1 180px;min-width:120px;max-width:240px!important}
 .ob-report-compact label{font-size:12px;line-height:16px;margin-bottom:2px}
 .ob-report-compact input:not([type=checkbox]):not([type=radio]),.ob-report-compact select{min-height:0;height:26px;padding:2px 6px;font-size:12px}
 .ob-report-compact .card{padding:4px 8px}
 .ob-report-compact table th{padding:3px 6px}
 .ob-report-compact table td{padding:2px 6px}
-.ob-report-compact .report-block>form>div[style*="margin-bottom"]{margin-bottom:4px!important;gap:4px 8px!important}
+.ob-report-compact .report-block>.ob-report-block-body>div[style*="margin-bottom"]{margin-bottom:4px!important;gap:4px 8px!important}
 @media(max-width:640px){.ob-report-titlebar{align-items:flex-start}.ob-report-commandbar{width:100%}}
 </style>{{end}}
 {{with .FormColorContrastFactor}}<style id="ob-form-color-contrast" data-factor="{{.}}">
@@ -3885,7 +3885,7 @@ const tplReport = `
 <style>
 @media print {
   .topbar,#ob-nav,.ob-report-commandbar,.ob-report-menu,.ob-report-result-actions,
-  main > [data-block="params"],main > [data-block="settings"] {display:none!important}
+  main > #ob-report-params {display:none!important}
   main {margin:0!important;padding:0!important;max-width:none!important}
   main .ob-report-fit {overflow:visible!important;max-width:none!important}
 }
@@ -4000,6 +4000,7 @@ const tplReport = `
 {{if $showReportParams}}
 <details class="card report-block" data-block="params" open style="margin-bottom:16px">
 <summary>{{t $.Lang "Параметры"}}</summary>
+<div class="ob-report-block-body">
   {{if and .ReportPresets (not $hasReportSettings)}}
   <div class="form-group" style="margin-bottom:16px;max-width:360px">
     <label>{{t $.Lang "Вариант пользователя"}}</label>
@@ -4077,11 +4078,13 @@ const tplReport = `
   <button class="btn btn-primary" type="submit"{{with reportPrimaryStyle .Report.FormActions}} style="{{.}}"{{end}}>{{t $.Lang "Сформировать"}}</button>
   {{with .Report.FormActions}}{{if or .Cancel (not $.LegacyEntityUI)}}<a href="/ui/" data-ob-close-tab data-ob-close-reason="close" class="btn btn-cancel">{{if $.LegacyEntityUI}}{{t $.Lang "Отмена"}}{{else}}{{t $.Lang "Закрыть"}}{{end}}</a>{{end}}</div>{{end}}{{end}}
 {{if .ReportParams}}<script src="/static/report_params.js" defer></script>{{end}}
+</div>
 </details>
 {{end}}
 {{if $hasReportSettings}}
 <details class="card report-block" data-block="settings" style="margin-bottom:16px">
 <summary>{{t $.Lang "Настройка отчёта"}}{{if .UserSettings}} <span style="background:#fef3c7;color:#92400e;border-radius:6px;padding:1px 8px;font-size:12px;font-weight:600">{{t $.Lang "изменено"}}</span>{{end}}</summary>
+<div class="ob-report-block-body">
   {{if not (and $showReportParams .Report.Variants)}}<input type="hidden" name="__variant" value="{{.ActiveVariant}}">{{end}}
   <div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-bottom:12px">
     <div class="form-group" style="margin-bottom:0;min-width:220px">
@@ -4128,6 +4131,7 @@ const tplReport = `
     <button class="btn" type="submit" formaction="/ui/report/{{lower .Report.Name}}/settings/delete"{{if not .ActivePreset}} disabled{{end}}>{{t $.Lang "Удалить вариант"}}</button>
     <button class="btn" type="submit" formaction="/ui/report/{{lower .Report.Name}}/settings/reset"{{if not .UserSettings}} disabled{{end}}>{{t $.Lang "Стандартные настройки"}}</button>
   </div>
+</div>
 </details>
 {{end}}
 </form>
