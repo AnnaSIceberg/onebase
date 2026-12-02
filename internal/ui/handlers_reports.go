@@ -102,13 +102,13 @@ func (s *Server) reportRun(w http.ResponseWriter, r *http.Request) {
 	s.runReport(w, r, rep)
 }
 
-// constantResolver — источник значений констант для подстановки
-// {{constant:Имя}} в умолчаниях параметров. Один на все пути отчёта, чтобы
-// экран, экспорт и REST не разошлись в том, что считают значением настройки.
 func (s *Server) reportParamsForVariant(ctx context.Context, rep *reportpkg.Report, variant string) []reportpkg.Param {
 	return reportpkg.ResolveUserCardDefaults(ctx, rep, variant, s.store, s.reg)
 }
 
+// constantResolver — источник значений констант для подстановки
+// {{constant:Имя}} в умолчаниях параметров. Один на все пути отчёта, чтобы
+// экран, экспорт и REST не разошлись в том, что считают значением настройки.
 func (s *Server) constantResolver(ctx context.Context) scheduler.ConstantResolver {
 	return scheduler.NewConstantResolver(ctx, s.store, s.reg)
 }

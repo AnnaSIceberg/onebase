@@ -3990,7 +3990,7 @@ const tplReport = `
   {{$page := .Page}}
   {{if $page.ReportParams}}
   <div{{if $page.CompactReport}} class="ob-report-param-grid"{{end}} style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-bottom:16px">
-  {{range $page.ReportParams}}{{if eq .FormFilter $.InFilters}}{{$p := .}}{{$pname := .Name}}{{$pval := str (index $page.ParamValues .Name)}}
+  {{range $page.ReportParams}}{{if eq (and .FormFilter (not $page.LegacyEntityUI)) $.InFilters}}{{$p := .}}{{$pname := .Name}}{{$pval := str (index $page.ParamValues .Name)}}
     {{if $p.FormHidden}}
     <input type="hidden" name="{{$pname}}" value="{{$pval}}">
     {{else if $p.IsBool}}
@@ -4054,7 +4054,7 @@ const tplReport = `
 {{$hasReportParams := or .ReportParams .Report.Variants .ReportPresets .Report.FormActions}}
 {{$hasReportSettings := and .ReportCols .ReportSettingsJSON}}
 {{$hasParamFilters := false}}
-{{range .ReportParams}}{{if .FormFilter}}{{$hasParamFilters = true}}{{end}}{{end}}
+{{if not .LegacyEntityUI}}{{range .ReportParams}}{{if .FormFilter}}{{$hasParamFilters = true}}{{end}}{{end}}{{end}}
 {{$showReportParams := and $hasReportParams (not .ReportResultOnly)}}
 {{$inlineResult := and $headerActions (not .ReportResultOnly) (or $hasReportParams $hasReportSettings)}}
 {{if .ReportResultOnly}}
