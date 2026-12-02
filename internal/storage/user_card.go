@@ -117,11 +117,13 @@ func (db *DB) ReadUserCardSource(ctx context.Context, desc UserCardDescriptor, u
 	args := []any{idArg(d, id)}
 	if registerTable != "" {
 		dimension := metadata.ColumnName(desc.LatestInfoRegister.Dimensions[0])
+		period := linkedAssignmentTime(d, "r.period")
+		now := linkedAssignmentTime(d, d.Placeholder(2))
 		sqlText += fmt.Sprintf(` SELECT c.n, m.id, (
- SELECT r.%s FROM %s AS r WHERE r.%s = m.id AND r.period <= %s
- ORDER BY r.period DESC LIMIT 1
+ SELECT r.%s FROM %s AS r WHERE r.%s = m.id AND %s <= %s
+ ORDER BY %s DESC LIMIT 1
  ) FROM %s AS c LEFT JOIN %s AS m ON c.n = 1`,
-			metadata.ColumnName(desc.Field), registerTable, dimension, d.Placeholder(2), countCTE, matched)
+			metadata.ColumnName(desc.Field), registerTable, dimension, period, now, period, countCTE, matched)
 		args = append(args, time.Now())
 	} else if desc.TablePart == nil {
 		sqlText += fmt.Sprintf(` SELECT c.n, m.id, m.value
