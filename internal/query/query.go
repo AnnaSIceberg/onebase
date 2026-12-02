@@ -4795,7 +4795,7 @@ func (tr *translator) sqliteDateParamField(idx int) int {
 func (tr *translator) sqliteRegisterDateBetweenField(idx int) int {
 	for _, first := range []int{idx, idx - 2} {
 		field, last := first-2, first+2
-		if !tr.dateFieldAt(field) || !tr.registerFieldAt(field) ||
+		if !tr.sqliteRegisterDateBetweenColumn(field) ||
 			!tr.keywordAt(first-1, "МЕЖДУ", "BETWEEN") || !tr.keywordAt(first+1, "И", "AND") ||
 			!tr.dateBoundaryParamAt(first) || !tr.dateBoundaryParamAt(last) ||
 			(!tr.timeParamAt(first) && !tr.timeParamAt(last)) {
@@ -4820,6 +4820,37 @@ func (tr *translator) sqliteRegisterDateBetweenField(idx int) int {
 		}
 	}
 	return -1
+}
+
+// A physical periodic information register owns its system period even though
+// the field is absent from the declared dimensions and resources. Use that
+// proof only for the typed BETWEEN comparison; other expressions retain their
+// existing treatment of implicit columns.
+func (tr *translator) sqliteRegisterDateBetweenColumn(idx int) bool {
+	if idx < 0 || idx >= len(tr.tokens) || tr.tokens[idx].kind != tIdent || !tr.registerFieldAt(idx) {
+		return false
+	}
+	if tr.dateFieldAt(idx) {
+		return true
+	}
+	name := lowerFast(tr.tokens[idx].val)
+	if name != "период" && name != "period" {
+		return false
+	}
+	_, source, _ := tr.columnSourceAt(idx, name, tr.columnQualifierAt(idx))
+	pos := source.tokenPos
+	if source.fields == nil || pos < 0 || pos+2 >= len(tr.tokens) || !isInfoRegType(upperFast(tr.tokens[pos].val)) {
+		return false
+	}
+	if pos+3 < len(tr.tokens) && tr.tokens[pos+3].kind == tDot {
+		return false
+	}
+	for _, ir := range tr.opts.InfoRegs {
+		if strings.EqualFold(ir.Name, tr.tokens[pos+2].val) {
+			return ir.Periodic
+		}
+	}
+	return false
 }
 
 func (tr *translator) dateBoundaryParamAt(idx int) bool {
@@ -5040,7 +5071,7 @@ func (tr *translator) useSQLiteUTCDateKey(idx int) bool {
 // Use the same UTC ordering key on both sides of direct typed comparisons.
 // SELECT/ORDER BY and string-only comparisons keep their original representation.
 func (tr *translator) sqliteUTCDateComparisonAt(idx int) bool {
-	if !tr.dateFieldAt(idx) || !tr.useSQLiteUTCDateKey(idx) {
+	if !tr.useSQLiteUTCDateKey(idx) {
 		return false
 	}
 	start := idx
@@ -6777,6 +6808,12 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 			// Объявление алиаса и квалификатор источника — не имена колонок.
 			if !prevAlias && !nextIsDot {
 				if col, ok := tr.systemColumnAlias(t.val, prevDot); ok {
+					if col == "period" && tr.sqliteUTCDateComparisonAt(tr.pos-1) {
+						if prevDot {
+							col = tr.takeQualifier() + col
+						}
+						col = "ob_utc_datetime(" + col + ")"
+					}
 					tr.emit(col)
 					continue
 				}
