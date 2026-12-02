@@ -15,17 +15,21 @@ type PredefinedDB interface {
 // PredefinedRoot is the DSL global ПредопределённыеЗначения / PredefinedValues.
 // Each property access (.Валюта) returns a PredefinedCatalogProxy for that entity.
 type PredefinedRoot struct {
-	db  PredefinedDB
-	ctx context.Context
+	db     PredefinedDB
+	ctxSrc CtxSource
 }
 
 // NewPredefinedRoot creates the root object for injection as DSL extraVar.
 func NewPredefinedRoot(ctx context.Context, db PredefinedDB) *PredefinedRoot {
-	return &PredefinedRoot{db: db, ctx: ctx}
+	return NewPredefinedRootWithCtxSource(NewStaticCtx(ctx), db)
+}
+
+func NewPredefinedRootWithCtxSource(ctxSrc CtxSource, db PredefinedDB) *PredefinedRoot {
+	return &PredefinedRoot{db: db, ctxSrc: ctxSrc}
 }
 
 func (r *PredefinedRoot) Get(entityName string) any {
-	return &PredefinedCatalogProxy{entityName: entityName, db: r.db, ctx: r.ctx}
+	return &PredefinedCatalogProxy{entityName: entityName, db: r.db, ctxSrc: r.ctxSrc}
 }
 
 func (r *PredefinedRoot) Set(_ string, _ any) {}
@@ -35,11 +39,11 @@ func (r *PredefinedRoot) Set(_ string, _ any) {}
 type PredefinedCatalogProxy struct {
 	entityName string
 	db         PredefinedDB
-	ctx        context.Context
+	ctxSrc     CtxSource
 }
 
 func (p *PredefinedCatalogProxy) Get(itemName string) any {
-	id, err := p.db.GetPredefinedIDStr(p.ctx, p.entityName, itemName)
+	id, err := p.db.GetPredefinedIDStr(p.ctxSrc.Ctx(), p.entityName, itemName)
 	if err != nil {
 		if storage.IsNotFound(err) {
 			panic(userError{
