@@ -391,17 +391,19 @@ func (p *Pool) Run(ctx context.Context) error {
 
 // dispatch захватывает работу на свободные слоты и раздаёт её исполнителям.
 func (p *Pool) dispatch(ctx context.Context) {
-	p.dispatchSlots(ctx, p.dedicated, false)
-	p.dispatchSlots(ctx, p.sem, true)
+	// Сначала заполняем резерв. Свободные общие слоты сохраняют обычную
+	// очередь, в том числе для параллельных независимых выгрузок.
+	p.dispatchSlots(ctx, p.dedicated, p.cfg.DedicatedJobs)
+	p.dispatchSlots(ctx, p.sem, nil)
 }
 
-func (p *Pool) dispatchSlots(ctx context.Context, slots chan struct{}, exclude bool) {
+func (p *Pool) dispatchSlots(ctx context.Context, slots chan struct{}, names []string) {
 	free := cap(slots) - len(slots)
 	if free <= 0 || p.isStopping() {
 		return
 	}
 	now := time.Now()
-	tasks, err := p.db.ClaimJobTasksByName(ctx, p.worker, free, now.UnixMilli(), now.Add(p.cfg.Lease).UnixMilli(), p.cfg.DedicatedJobs, exclude)
+	tasks, err := p.db.ClaimJobTasksByName(ctx, p.worker, free, now.UnixMilli(), now.Add(p.cfg.Lease).UnixMilli(), names)
 	if err != nil {
 		if ctx.Err() == nil {
 			p.log.Warn("очередь: захват задач не удался", "err", err)

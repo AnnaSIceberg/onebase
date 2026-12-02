@@ -255,12 +255,12 @@ func (db *DB) liveJobTaskByKey(ctx context.Context, key string) (*JobTask, error
 // FOR UPDATE SKIP LOCKED — конкуренты пропускают занятые строки вместо ожидания;
 // на SQLite писатель один, и его же файловая блокировка даёт ту же гарантию.
 func (db *DB) ClaimJobTasks(ctx context.Context, worker string, limit int, nowMs, leaseUntilMs int64) ([]JobTask, error) {
-	return db.ClaimJobTasksByName(ctx, worker, limit, nowMs, leaseUntilMs, nil, false)
+	return db.ClaimJobTasksByName(ctx, worker, limit, nowMs, leaseUntilMs, nil)
 }
 
-// ClaimJobTasksByName ограничивает захват указанными именами или, при exclude,
-// всеми остальными. Пустой список отключает фильтр.
-func (db *DB) ClaimJobTasksByName(ctx context.Context, worker string, limit int, nowMs, leaseUntilMs int64, names []string, exclude bool) ([]JobTask, error) {
+// ClaimJobTasksByName захватывает готовые задачи с указанными именами.
+// Пустой список отключает фильтр.
+func (db *DB) ClaimJobTasksByName(ctx context.Context, worker string, limit int, nowMs, leaseUntilMs int64, names []string) ([]JobTask, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
@@ -273,11 +273,7 @@ func (db *DB) ClaimJobTasksByName(ctx context.Context, worker string, limit int,
 			placeholders = append(placeholders, d.Placeholder(len(args)+1))
 			args = append(args, name)
 		}
-		op := "IN"
-		if exclude {
-			op = "NOT IN"
-		}
-		nameFilter = " AND job_name " + op + " (" + strings.Join(placeholders, ", ") + ")"
+		nameFilter = " AND job_name IN (" + strings.Join(placeholders, ", ") + ")"
 	}
 	args = append(args, limit)
 	skipLocked := ""

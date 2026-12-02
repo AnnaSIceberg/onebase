@@ -609,3 +609,56 @@ func TestPool_ВыделеннаяПолосаНеЖдетОбщихИсполн
 		waitStatus(t, pool, queuedMessage.ID, storage.JobTaskDone)
 	})
 }
+
+func TestPool_ОбщиеИсполнителиБерутНезависимыеВыгрузки(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		if db.Dialect().Name() != "postgres" {
+			t.Skip("отдельный исполнитель доступен только на PostgreSQL")
+		}
+
+		const export = "ВыгрузкаВ1СФоном"
+		ctx := context.Background()
+		release := make(chan struct{})
+		exec := newFakeExec(func(ctx context.Context, params map[string]any) (string, error) {
+			select {
+			case <-release:
+				return params["receipt"].(string), nil
+			case <-ctx.Done():
+				return "", ctx.Err()
+			}
+		})
+		cfg := testConfig(4)
+		cfg.DedicatedJobs = []string{export}
+		pool, _ := startPool(t, db, exec, cfg)
+
+		enqueue := func(key string, wantCreated bool) storage.JobTask {
+			t.Helper()
+			task, created, err := pool.Enqueue(ctx, export, map[string]any{"receipt": key}, key)
+			if err != nil || created != wantCreated {
+				t.Fatalf("Enqueue(%q): created=%v, err=%v", key, created, err)
+			}
+			return task
+		}
+
+		first := enqueue("first-call", true)
+		waitStarts(t, exec, 1)
+		second := enqueue("second-call", true)
+		waitStarts(t, exec, 1)
+		waitStatus(t, pool, first.ID, storage.JobTaskRunning)
+		waitStatus(t, pool, second.ID, storage.JobTaskRunning)
+		if duplicate := enqueue("second-call", false); duplicate.ID != second.ID {
+			t.Fatalf("повторная постановка вернула задание %s вместо %s", duplicate.ID, second.ID)
+		}
+
+		close(release)
+		for _, task := range []storage.JobTask{first, second} {
+			done := waitStatus(t, pool, task.ID, storage.JobTaskDone)
+			if done.Attempts != 1 || done.Output != task.Key {
+				t.Fatalf("неверная квитанция или повтор: %+v", done)
+			}
+		}
+		if attempts := exec.attempts(); attempts != 2 {
+			t.Fatalf("исполнено %d задач, ожидаются две", attempts)
+		}
+	})
+}
