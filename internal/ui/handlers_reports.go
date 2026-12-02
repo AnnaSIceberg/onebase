@@ -675,6 +675,7 @@ func applyResolvedLabels(rows []map[string]any, uuidToLabel map[string]string, s
 
 // reportParamUI is a template-friendly wrapper around a report parameter.
 type reportParamUI struct {
+	FormHidden  bool
 	VisibleWhen *reportpkg.ParamVisibility
 	Hidden      bool
 	Choice      reportpkg.Param
@@ -753,6 +754,10 @@ func (s *Server) buildReportParams(ctx context.Context, lang string, params []re
 	out := make([]reportParamUI, 0, len(params))
 	for _, p := range params {
 		if p.Context != nil {
+			continue
+		}
+		if p.FormHidden {
+			out = append(out, reportParamUI{Name: p.Name, FormHidden: true})
 			continue
 		}
 		ui := reportParamUI{
