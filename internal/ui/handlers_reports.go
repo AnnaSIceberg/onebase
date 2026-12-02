@@ -39,12 +39,7 @@ func (s *Server) reportForm(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, s.errText(r, err), 400)
 			return
 		}
-		values, verr := reportParamValuesFromRequest(r, rep, s.constantResolver(r.Context()))
-		if verr != nil {
-			s.serverError(w, r, verr)
-			return
-		}
-		s.runReport(w, r, rep, values)
+		s.runReport(w, r, rep)
 		return
 	}
 	user := currentUserLogin(r)
@@ -64,12 +59,13 @@ func (s *Server) reportForm(w http.ResponseWriter, r *http.Request) {
 	// пресетов — строим сразу. Варианты/пресеты требуют формы с выбором.
 	autoReport := len(rep.InputParams()) == 0 && len(rep.Variants) == 0 && len(presets) == 0
 	if autoReport && (s.legacyEntityUI(r) || r.URL.Query().Get("__ob_report_form") != "1") {
-		s.runReport(w, r, rep, map[string]any{})
+		s.runReport(w, r, rep)
 		return
 	}
 	// Умолчания видны сразу при открытии отчёта: поле «На дату» заполнено, и его
 	// можно изменить до первого построения.
-	defaults, derr := reportParamDefaults(rep.Params, s.constantResolver(r.Context()))
+	variant := r.FormValue("__variant")
+	defaults, derr := reportParamDefaults(rep.ParamsForVariant(variant), s.constantResolver(r.Context()))
 	if derr != nil {
 		s.serverError(w, r, derr)
 		return
@@ -83,7 +79,7 @@ func (s *Server) reportForm(w http.ResponseWriter, r *http.Request) {
 		"ReportAutoResult": autoReport,
 		"ParamValues":      defaults,
 		"ReportParams":     s.buildReportParams(r.Context(), s.resolveLang(r), rep.Params, defaults, rep),
-		"ActiveVariant":    r.FormValue("__variant"),
+		"ActiveVariant":    variant,
 		"ReportPresets":    presets,
 		"ActivePresetID":   activePresetID,
 		"ActivePreset":     activePreset,
@@ -103,12 +99,7 @@ func (s *Server) reportRun(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, s.errText(r, err), 400)
 		return
 	}
-	values, verr := reportParamValuesFromRequest(r, rep, s.constantResolver(r.Context()))
-	if verr != nil {
-		s.serverError(w, r, verr)
-		return
-	}
-	s.runReport(w, r, rep, values)
+	s.runReport(w, r, rep)
 }
 
 // constantResolver — источник значений констант для подстановки
@@ -183,9 +174,9 @@ func reportParamRequestValue(r *http.Request, p reportpkg.Param) (string, bool) 
 	return "", false
 }
 
-func reportParamValuesFromRequest(r *http.Request, rep *reportpkg.Report, res scheduler.ConstantResolver) (map[string]any, error) {
-	paramValues := make(map[string]any, len(rep.Params))
-	for _, p := range rep.Params {
+func reportParamValuesFromRequest(r *http.Request, params []reportpkg.Param, res scheduler.ConstantResolver) (map[string]any, error) {
+	paramValues := make(map[string]any, len(params))
+	for _, p := range params {
 		if p.Context != nil {
 			continue
 		}
@@ -219,7 +210,7 @@ func (s *Server) getReport(w http.ResponseWriter, r *http.Request) *reportpkg.Re
 	return rep
 }
 
-func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpkg.Report, paramValues map[string]any) {
+func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpkg.Report) {
 	opCtx, finish, ok := s.beginOperation(r, opReportRun, rep.Name)
 	if !ok {
 		http.Error(w, "слишком много одновременно выполняемых отчётов, повторите позже", http.StatusTooManyRequests)
@@ -231,27 +222,6 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 	opTruncated := false
 	var opAttrs []slog.Attr
 	defer func() { finish(opStatus, opRows, opTruncated, opAttrs...) }()
-	// Bind before every execution path, including result_proc in runtime.
-	var contextErr error
-	paramValues, contextErr = reportpkg.ResolveContextParams(opCtx, rep, paramValues, s.reg, s.store)
-	if contextErr != nil {
-		opStatus = "error"
-		http.Error(w, reportpkg.ContextErrorText(contextErr), http.StatusForbidden)
-		return
-	}
-
-	if err := reportpkg.ValidateEnumParams(rep.Params, paramValues, s.reg); err != nil {
-		opStatus = "error"
-		http.Error(w, s.errText(r, err), http.StatusBadRequest)
-		return
-	}
-
-	if err := s.validateReportChoiceValues(opCtx, rep, paramValues); err != nil {
-		opStatus = "error"
-		http.Error(w, s.errText(r, err), http.StatusBadRequest)
-		return
-	}
-
 	// Выбранный вариант компоновки (параметр __variant); пусто → основной.
 	variant := r.FormValue("__variant") //nolint:gosec // G120: предел тела ставит вызывающий обработчик; gosec видит только присваивание r.Body в той же функции
 	user := currentUserLogin(r)
@@ -287,6 +257,33 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 	if settings != nil {
 		variant = settings.Variant
 	}
+	paramValues, err := reportParamValuesFromRequest(r, rep.ParamsForVariant(variant), s.constantResolver(opCtx))
+	if err != nil {
+		opStatus = "error"
+		s.serverError(w, r, err)
+		return
+	}
+	// Bind before every execution path, including result_proc in runtime.
+	var contextErr error
+	paramValues, contextErr = reportpkg.ResolveContextParams(opCtx, rep, paramValues, s.reg, s.store)
+	if contextErr != nil {
+		opStatus = "error"
+		http.Error(w, reportpkg.ContextErrorText(contextErr), http.StatusForbidden)
+		return
+	}
+
+	if err := reportpkg.ValidateEnumParams(rep.Params, paramValues, s.reg); err != nil {
+		opStatus = "error"
+		http.Error(w, s.errText(r, err), http.StatusBadRequest)
+		return
+	}
+
+	if err := s.validateReportChoiceValues(opCtx, rep, paramValues); err != nil {
+		opStatus = "error"
+		http.Error(w, s.errText(r, err), http.StatusBadRequest)
+		return
+	}
+
 	rep = rep.WithVariantRenderer(variant)
 	comp := effectiveComposition(rep, settings)
 	settingsJSON := reportSettingsPanelJSON(rep, settings)
@@ -769,7 +766,7 @@ func (s *Server) reportExportRows(ctx context.Context, r *http.Request, rep *rep
 	if stats != nil {
 		stats.composition = comp
 	}
-	paramValues, err := s.reportExportParamValues(ctx, r, rep)
+	paramValues, err := s.reportExportParamValues(ctx, r, rep, variant)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -853,14 +850,15 @@ func (s *Server) reportExportRows(ctx context.Context, r *http.Request, rep *rep
 	return cols, flat, nil
 }
 
-func (s *Server) reportExportParamValues(ctx context.Context, r *http.Request, rep *reportpkg.Report) (map[string]any, error) {
-	paramValues := make(map[string]any, len(rep.Params))
+func (s *Server) reportExportParamValues(ctx context.Context, r *http.Request, rep *reportpkg.Report, variant string) (map[string]any, error) {
+	params := rep.ParamsForVariant(variant)
+	paramValues := make(map[string]any, len(params))
 	// Ссылка выгрузки — снимок формы: reportParamQuery выкладывает в неё ВСЕ
 	// объявленные параметры, включая пустые. Поэтому здесь работает то же
 	// правило, что и на экране: умолчание подставляется, только если параметра в
 	// ссылке нет вовсе (прямой вызов /export/excel без параметров).
 	qs := r.URL.Query()
-	for _, p := range rep.Params {
+	for _, p := range params {
 		if p.Context != nil {
 			continue
 		}

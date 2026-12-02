@@ -1,7 +1,9 @@
 package report
 
 import (
+	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -116,8 +118,30 @@ type ReportVariant struct {
 	Composition *Composition `yaml:"composition"`
 	Query       string       `yaml:"query,omitempty"`
 	// An omitted ResultProc inherits the report's renderer; an empty one uses ordinary composition.
-	ResultProc *string         `yaml:"result_proc,omitempty"`
-	Filters    []VariantFilter `yaml:"filters,omitempty"`
+	ResultProc    *string           `yaml:"result_proc,omitempty"`
+	ParamDefaults map[string]string `yaml:"param_defaults,omitempty"`
+	Filters       []VariantFilter   `yaml:"filters,omitempty"`
+}
+
+// ParamsForVariant returns the report's parameters with the selected variant's
+// defaults. A present empty string clears an inherited default.
+func (r *Report) ParamsForVariant(name string) []Param {
+	if name == "" {
+		return r.Params
+	}
+	for _, variant := range r.Variants {
+		if variant.Name != name || len(variant.ParamDefaults) == 0 {
+			continue
+		}
+		params := slices.Clone(r.Params)
+		for i := range params {
+			if value, ok := variant.ParamDefaults[params[i].Name]; ok {
+				params[i].Default = value
+			}
+		}
+		return params
+	}
+	return r.Params
 }
 
 // WithVariantRenderer selects a configured procedure without changing the shared report.
@@ -329,6 +353,13 @@ func ParseBytes(data []byte) (*Report, error) {
 	var r Report
 	if err := yaml.Unmarshal(data, &r); err != nil {
 		return nil, err
+	}
+	for _, variant := range r.Variants {
+		for name := range variant.ParamDefaults {
+			if !slices.ContainsFunc(r.Params, func(param Param) bool { return param.Name == name && param.Context == nil }) {
+				return nil, fmt.Errorf("variant %q: default for unknown or server-bound parameter %q", variant.Name, name)
+			}
+		}
 	}
 	return &r, nil
 }
