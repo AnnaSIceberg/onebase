@@ -449,6 +449,10 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 		}
 		return
 	}
+	rowCount := ""
+	if !s.legacyEntityUI(r) {
+		rowCount = s.resultRowCountLabel(r, len(rows))
+	}
 	detailLinkCol := ""
 	if comp != nil {
 		detailLinkCol = comp.DetailLink
@@ -488,6 +492,7 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 			}
 			s.render(w, r, "page-report", map[string]any{
 				"Report":             rep,
+				"ReportRowCount":     rowCount,
 				"ComposedHTML":       renderCrossTablePresented(cr, comp, s.compositionPresentation(rep, comp, &compiled, s.resolveLang(r))),
 				"Capped":             cr.Capped,
 				"ComposeWarnings":    cr.Warnings,
@@ -527,6 +532,7 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 		}
 		s.render(w, r, "page-report", map[string]any{
 			"Report":             rep,
+			"ReportRowCount":     rowCount,
 			"ComposedHTML":       renderComposedTablePresented(res, comp, presentation, drilldowns),
 			"Capped":             res.Capped,
 			"ComposeWarnings":    res.Warnings,
@@ -555,6 +561,7 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 		"Cols":               cols,
 		"Rows":               rows,
 		"Drilldowns":         drilldowns,
+		"ReportRowCount":     rowCount,
 		"ParamValues":        paramValues,
 		"ChartOption":        chartOption,
 		"ReportParams":       reportParams,
