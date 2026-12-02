@@ -31,6 +31,7 @@ type tabularScope struct {
 	CustomDrilldown             bool
 	PlainRows, Compact          bool
 	Period                      string
+	ReportRows                  *int
 	MandatoryRowSnapshot        [32]byte
 }
 type tabularResult struct {
@@ -371,7 +372,11 @@ func (s *Server) tabularView(w http.ResponseWriter, r *http.Request) {
 		if flow && title != "" && v.scope.Period != "" {
 			title += " — " + v.scope.Period
 		}
-		_, _ = w.Write([]byte(v.doc.HTML(sheet.HTMLOptions{Title: title, CellTextFlow: flow, DoubleClickReferences: flow && (v.scope.Kind == "report" || v.scope.Kind == "processor"), PDFURL: base + "/pdf", PrintURL: printURL, XLSXURL: base + "/xlsx", Embedded: v.scope.Form != "", PlainRows: v.scope.PlainRows, Compact: v.scope.Compact, ParentDrilldown: v.scope.CustomDrilldown, DrilldownURL: func(row, col int) string {
+		rows := ""
+		if flow && v.scope.ReportRows != nil {
+			rows = s.resultRowCountLabel(r, *v.scope.ReportRows)
+		}
+		_, _ = w.Write([]byte(v.doc.HTML(sheet.HTMLOptions{Title: title, RowCountLabel: rows, CellTextFlow: flow, DoubleClickReferences: flow && (v.scope.Kind == "report" || v.scope.Kind == "processor"), PDFURL: base + "/pdf", PrintURL: printURL, XLSXURL: base + "/xlsx", Embedded: v.scope.Form != "" || (v.scope.Kind == "report" && r.URL.Query().Get("embedded") == "1"), PlainRows: v.scope.PlainRows, Compact: v.scope.Compact, ParentDrilldown: v.scope.CustomDrilldown, DrilldownURL: func(row, col int) string {
 			return base + "/cell?row=" + strconv.Itoa(row) + "&col=" + strconv.Itoa(col)
 		}})))
 	}
@@ -547,15 +552,21 @@ func (s *Server) buildTabularReportDocument(r *http.Request, rep *reportpkg.Repo
 	return doc.Doc, nil
 }
 
-func (s *Server) runTabularReport(w http.ResponseWriter, r *http.Request, rep *reportpkg.Report, params map[string]any, rows []map[string]any, snapshot [32]byte) error {
+func (s *Server) runTabularReport(w http.ResponseWriter, r *http.Request, rep *reportpkg.Report, params map[string]any, rows []map[string]any, snapshot [32]byte, page map[string]any) error {
 	doc, err := s.buildTabularReportDocument(r, rep, params, rows)
 	if err != nil {
 		return err
 	}
-	path, err := s.publishTabular(w, r, tabularScope{Kind: "report", Name: rep.Name, Period: reportPeriodCaption(rep, params), MandatoryRowSnapshot: snapshot}, doc)
+	count := len(rows)
+	path, err := s.publishTabular(w, r, tabularScope{Kind: "report", Name: rep.Name, Period: reportPeriodCaption(rep, params), ReportRows: &count, MandatoryRowSnapshot: snapshot}, doc)
 	if err != nil {
 		return err
 	}
-	http.Redirect(w, r, path, http.StatusSeeOther)
+	if page != nil {
+		page["TabularReportURL"] = path + "?embedded=1"
+		s.render(w, r, "page-report", page)
+	} else {
+		http.Redirect(w, r, path, http.StatusSeeOther)
+	}
 	return nil
 }

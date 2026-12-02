@@ -16,8 +16,44 @@
       container.hidden = control.checked !== when.equals;
     });
   }
+  var variantDefault = 'data-ob-report-variant-defaults';
+  var variantDefaultSelector = '[' + variantDefault + ']';
+
+  function keepExplicitDate(event) {
+    var control = event.target;
+    if (control && control.hasAttribute && control.hasAttribute(variantDefault)) {
+      control.removeAttribute(variantDefault);
+    }
+  }
+
+  function changeVariantDates(event) {
+    var select = event.target;
+    if (!select || !select.form || !select.hasAttribute ||
+        !select.hasAttribute('data-ob-report-variant-submit')) return;
+    select.form.querySelectorAll(variantDefaultSelector).forEach(function (control) {
+      var defaults = JSON.parse(control.getAttribute(variantDefault));
+      var value = Object.prototype.hasOwnProperty.call(defaults, select.value) ? defaults[select.value] : defaults[''];
+      if (typeof window.obSetDateInputValue !== 'function' || !window.obSetDateInputValue(control, value)) {
+        control.value = value;
+      }
+    });
+  }
+
   if (!window.obReportParamVisibilityInstalled) {
     window.obReportParamVisibilityInstalled = true;
+    document.addEventListener('input', keepExplicitDate, true);
+    document.addEventListener('change', function (event) {
+      keepExplicitDate(event);
+      changeVariantDates(event);
+    }, true);
+    // Let the server resolve defaults for the selected variant. An edited or
+    // explicitly cleared date remains a successful control.
+    document.addEventListener('formdata', function (event) {
+      if (!event.formData || !event.target.matches || !event.target.matches('[data-ob-report-params]')) return;
+      event.target.querySelectorAll(variantDefaultSelector).forEach(function (control) {
+        event.formData.delete(control.name);
+      });
+    }, true);
     document.addEventListener('change', function (event) {
       if (event.target && event.target.form) update(event.target.form);
     });

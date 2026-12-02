@@ -114,3 +114,34 @@ func TestReportGroupMetadataCompilerProvenance(t *testing.T) {
 		})
 	}
 }
+
+func TestReportMeasureCaptionFromMetadata(t *testing.T) {
+	const title = "Сумма по отказу"
+	entity := &metadata.Entity{Name: "Tickets", Kind: metadata.KindDocument, Fields: []metadata.Field{
+		{Name: "СуммаПоОтказу", Type: "number", Title: title},
+	}}
+	rep := &reportpkg.Report{Name: "measure_caption", Query: "ВЫБРАТЬ T.СуммаПоОтказу ИЗ Документ.Tickets КАК T",
+		Composition: &reportpkg.Composition{Measures: []reportpkg.Measure{{Field: "суммапоотказу", Agg: "sum"}}}}
+	s := newReportExportTestServer(t, rep)
+	s.reg.Load(runtime.LoadOptions{Reports: []*reportpkg.Report{rep}, Entities: []*metadata.Entity{entity}})
+	compiled, err := query.Compile(rep.Query, query.CompileOpts{Entities: []*metadata.Entity{entity}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := rep.Composition
+	p := s.compositionPresentation(rep, spec, &compiled, "ru")
+	if got := p.measureTitle(spec.Measures[0]); got != title {
+		t.Fatalf("caption=%q, want %q", got, title)
+	}
+	for _, tc := range []struct{ field, label, want string }{
+		{"неповторка", "НеПовторка", "Не повторка"},
+		{"СуммаПоОтказу", "Сумма по данным ОТК", "Сумма по данным ОТК"},
+	} {
+		if got := reportMeasureCaption(tc.field, tc.label); got != tc.want {
+			t.Errorf("caption(%q, %q) = %q, want %q", tc.field, tc.label, got, tc.want)
+		}
+	}
+	if spec.Measures[0].Field != "суммапоотказу" || spec.Measures[0].Title != "" {
+		t.Fatal("presentation must not mutate saved measure identity or metadata")
+	}
+}

@@ -34,7 +34,7 @@ func crossSheetRowsPresented(cr *compose.CrossResult, spec *report.Composition, 
 	}
 	totalMeasures := crossTotalMeasures(spec)
 	for _, m := range totalMeasures {
-		headers = append(headers, crossTotalTitle(presentation.grandTitle(), m, multiMeasure))
+		headers = append(headers, crossTotalTitle(presentation, m, multiMeasure))
 	}
 
 	colCount := 1 + len(cr.Cols) + len(totalMeasures)

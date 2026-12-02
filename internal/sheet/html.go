@@ -26,6 +26,7 @@ var tabularCellOpenJS string
 // Точная семантика повторяет прежний toHTML из interpreter.
 type HTMLOptions struct {
 	Title                 string
+	RowCountLabel         string
 	CellTextFlow          bool
 	BackURL               string
 	PDFURL                string
@@ -112,6 +113,9 @@ td:has(a[data-sheet-reference]):hover{cursor:pointer;box-shadow:inset 0 0 0 100v
 		sb.WriteString(`<a class="btn btn-back" href="` + escapeHTML(opts.BackURL) + `">&#8592; Назад</a>`)
 	} else {
 		sb.WriteString(`<button class="btn-back" onclick="history.back()">&#8592; Назад</button>`)
+	}
+	if opts.RowCountLabel != "" {
+		fmt.Fprintf(&sb, `<output data-ob-report-row-count style="font-weight:600;white-space:nowrap">%s</output>`, escapeHTML(opts.RowCountLabel))
 	}
 	if opts.PrintURL != "" {
 		sb.WriteString(`
@@ -208,7 +212,7 @@ td:has(a[data-sheet-reference]):hover{cursor:pointer;box-shadow:inset 0 0 0 100v
 			}
 
 			if cell != nil {
-				style = buildCellStyle(cell, width, height)
+				style = buildCellStyle(cell, width, height, opts.CellTextFlow)
 				if cell.ColSpan > 1 {
 					attrs += fmt.Sprintf(` colspan="%d"`, cell.ColSpan)
 					for c := col + 1; c < col+cell.ColSpan; c++ {
@@ -327,7 +331,7 @@ func (d *Document) hasRichContent() bool {
 
 // buildCellStyle строит CSS-стиль ячейки. width/height — эффективные размеры
 // (колоночная/строчная с Document либо индивидуальная ячейки), вычислены вызывающим.
-func buildCellStyle(cell *Cell, width, height float64) string {
+func buildCellStyle(cell *Cell, width, height float64, reportLayout bool) string {
 	var styles []string
 
 	if cell.Align != "" && cell.Align != "left" {
@@ -369,7 +373,7 @@ func buildCellStyle(cell *Cell, width, height float64) string {
 			styles = append(styles, "color:"+safe)
 		}
 	}
-	styles = append(styles, borderStyles(cell)...)
+	styles = append(styles, borderStyles(cell, reportLayout)...)
 
 	return strings.Join(styles, ";")
 }
@@ -378,20 +382,32 @@ func buildCellStyle(cell *Cell, width, height float64) string {
 // (BorderLeft/Top/Right/Bottom) имеют приоритет над legacy-пресетом Border:
 // при наличии хотя бы одной стороны переопределяются все четыре, иначе
 // применяется таблично-широкая рамка (Border == "none" → border:none).
-func borderStyles(cell *Cell) []string {
+func borderStyles(cell *Cell, reportLayout bool) []string {
+	color := ""
+	if reportLayout {
+		color = safeColor(cell.BorderColor)
+	}
 	if hasPerSideBorders(cell) {
 		return []string{
-			"border-left:" + cssBorder(cell.BorderLeft),
-			"border-top:" + cssBorder(cell.BorderTop),
-			"border-right:" + cssBorder(cell.BorderRight),
-			"border-bottom:" + cssBorder(cell.BorderBottom),
+			"border-left:" + cssBorder(cell.BorderLeft, color),
+			"border-top:" + cssBorder(cell.BorderTop, color),
+			"border-right:" + cssBorder(cell.BorderRight, color),
+			"border-bottom:" + cssBorder(cell.BorderBottom, color),
 		}
 	}
-	if strings.EqualFold(cell.Border, "none") {
+	switch strings.ToLower(strings.TrimSpace(cell.Border)) {
+	case "none":
 		return []string{"border:none"}
-	}
-	if strings.EqualFold(cell.Border, "hair") {
-		return []string{"border:" + cssBorder("hair")}
+	case "medium", "thick":
+		if reportLayout {
+			return []string{"border:" + cssBorder(cell.Border, color)}
+		}
+	case "hair":
+		return []string{"border:" + cssBorder(cell.Border, color)}
+	case "all", "thin":
+		if color != "" {
+			return []string{"border:" + cssBorder("thin", color)}
+		}
 	}
 	return nil
 }
@@ -403,18 +419,21 @@ func hasPerSideBorders(cell *Cell) bool {
 }
 
 // cssBorder переводит пресет стороны в CSS-объявление рамки.
-func cssBorder(side string) string {
-	switch strings.ToLower(side) {
+func cssBorder(side, color string) string {
+	if color == "" {
+		color = "#000"
+	}
+	switch strings.ToLower(strings.TrimSpace(side)) {
 	case "", "none":
 		return "none"
 	case "medium":
-		return "1.5px solid #000"
+		return "1.5px solid " + color
 	case "thick":
-		return "2px solid #000"
+		return "2px solid " + color
 	case "hair":
-		return "0.25pt solid #000"
+		return "0.25pt solid " + color
 	default: // thin
-		return "1px solid #000"
+		return "1px solid " + color
 	}
 }
 
