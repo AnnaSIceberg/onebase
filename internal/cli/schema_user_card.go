@@ -8,7 +8,7 @@ func roleRowAccessSchema() map[string]any {
 		map[string]any{"type": "object", "additionalProperties": false, "required": []string{"catalog", "account_field", "field"}, "properties": map[string]any{
 			"catalog": stringSchema("Catalog containing the employee card"), "account_field": stringSchema("reference:_users field"), "field": stringSchema("Ordinary scalar field")}},
 		map[string]any{"type": "object", "additionalProperties": false, "required": []string{"catalog", "account_field", "table_part", "column"}, "properties": map[string]any{
-			"catalog": stringSchema("Catalog containing the employee card"), "account_field": stringSchema("reference:_users field"), "table_part": stringSchema("Table part of the employee card"), "column": stringSchema("Ordinary column; in/not_in, at most 1000 source rows")}},
+			"catalog": stringSchema("Catalog containing the employee card"), "account_field": stringSchema("reference:_users field"), "table_part": stringSchema("Table part of the employee card"), "column": stringSchema("Ordinary column; in/not_in, at most 1000 source rows by default"), "complete_set": map[string]any{"type": "boolean", "description": "Read all distinct typed references; available only with in"}}},
 	}}
 	sources := map[string]any{"user": stringSchema("id|login"), "user_attr": stringSchema("Built-in user attribute"), "literal": map[string]any{}, "list": arrayOf(map[string]any{}), "user_card": source}
 	alternatives := []any{}

@@ -130,12 +130,12 @@ func DeniedReadSource(u *auth.User, sources []query.SourceRef) string {
 // Scope lookups are reused during one query compilation. Each request sees
 // fresh card data, including a revocation made since the previous request.
 type queryUserCardKey struct {
-	user, account, field                                  string
-	card                                                  *metadata.Entity
-	part                                                  *metadata.TablePart
-	columnPath, catalogMatch                              string
-	fallbackToReference, allowEmpty, uniqueProjectedValue bool
-	latest                                                *metadata.InfoRegister
+	user, account, field                                               string
+	card                                                               *metadata.Entity
+	part                                                               *metadata.TablePart
+	columnPath, catalogMatch                                           string
+	fallbackToReference, allowEmpty, uniqueProjectedValue, completeSet bool
+	latest                                                             *metadata.InfoRegister
 }
 
 type queryUserCardResolver struct {
@@ -146,7 +146,7 @@ type queryUserCardResolver struct {
 func (r *queryUserCardResolver) ReadUserCardSource(ctx context.Context, desc storage.UserCardDescriptor, user string) (storage.UserCardValue, error) {
 	key := queryUserCardKey{
 		user: user, card: desc.Catalog, account: desc.AccountField.Name, field: desc.Field.Name, part: desc.TablePart,
-		columnPath: desc.ColumnPath(), catalogMatch: desc.CatalogMatchKey(), fallbackToReference: desc.FallbackToReference, allowEmpty: desc.AllowEmpty, uniqueProjectedValue: desc.UniqueProjectedValue,
+		columnPath: desc.ColumnPath(), catalogMatch: desc.CatalogMatchKey(), fallbackToReference: desc.FallbackToReference, allowEmpty: desc.AllowEmpty, uniqueProjectedValue: desc.UniqueProjectedValue, completeSet: desc.CompleteSet,
 		latest: desc.LatestInfoRegister,
 	}
 	if got, ok := r.values[key]; ok {

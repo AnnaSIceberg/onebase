@@ -195,12 +195,12 @@ func predicateSQL(d Dialect, entity *metadata.Entity, p Predicate, nextArg int, 
 		}
 		return fmt.Sprintf("%s %s (%s)", col, sqlOp, strings.Join(ph, ", ")), args, nextArg, nil
 	case "empty":
-		if predicateStringLikeField(field) {
+		if predicateHasEmptyString(d, field) {
 			return fmt.Sprintf("(%s IS NULL OR %s = '')", col, col), nil, nextArg, nil
 		}
 		return fmt.Sprintf("%s IS NULL", col), nil, nextArg, nil
 	case "not_empty":
-		if predicateStringLikeField(field) {
+		if predicateHasEmptyString(d, field) {
 			return fmt.Sprintf("(%s IS NOT NULL AND %s <> '')", col, col), nil, nextArg, nil
 		}
 		return fmt.Sprintf("%s IS NOT NULL", col), nil, nextArg, nil
@@ -493,7 +493,12 @@ func predicateEntityUsesBoundTime(entity *metadata.Entity) bool {
 	}
 }
 
-func predicateStringLikeField(field *metadata.Field) bool {
+func predicateHasEmptyString(d Dialect, field *metadata.Field) bool {
+	// PostgreSQL stores references as UUID columns. An unset UUID is NULL
+	// and comparing these columns to an empty string produces SQLSTATE 22P02.
+	if field != nil && field.RefEntity != "" && d.Name() == "postgres" {
+		return false
+	}
 	return field == nil || field.Type == metadata.FieldTypeString || field.RefEntity != "" ||
 		strings.EqualFold(field.Name, "id") || strings.EqualFold(field.Name, "parent_id")
 }

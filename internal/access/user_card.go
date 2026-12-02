@@ -46,6 +46,9 @@ func userCardDescriptor(src *auth.UserCardSource, target *metadata.Entity, field
 	if err != nil {
 		return storage.UserCardDescriptor{}, err
 	}
+	if desc.CompleteSet && op != "in" {
+		return storage.UserCardDescriptor{}, fmt.Errorf("user_card: complete_set requires in")
+	}
 	if desc.AllowEmpty && op != "in" {
 		return storage.UserCardDescriptor{}, fmt.Errorf("user_card: allow_empty requires in")
 	}
@@ -141,7 +144,10 @@ func selectUserCardDescriptor(src *auth.UserCardSource, lookup EntityLookup) (st
 	if src.AllowEmpty && tablePart == nil {
 		return fail("allow_empty requires a table-part source")
 	}
-	desc := storage.UserCardDescriptor{Catalog: catalog, AccountField: account, Field: value, TablePart: tablePart, AllowEmpty: src.AllowEmpty}
+	if src.CompleteSet && (tablePart == nil || value.RefEntity == "") {
+		return fail("complete_set requires a table-part reference column")
+	}
+	desc := storage.UserCardDescriptor{Catalog: catalog, AccountField: account, Field: value, TablePart: tablePart, AllowEmpty: src.AllowEmpty, CompleteSet: src.CompleteSet}
 	var projectedCatalog *metadata.Entity
 	if projected {
 		next := &desc.Through
@@ -217,7 +223,7 @@ func latestUserCardDescriptor(src *auth.UserCardSource, card *metadata.Entity, a
 		return storage.UserCardDescriptor{}, fmt.Errorf("user_card latest_inforeg: %s", reason)
 	}
 	if src.Shorthand || src.Field != "" || src.Column != "" || src.TablePart != "" || src.FallbackToReference ||
-		src.AllowEmpty || src.UniqueProjectedValue || src.MatchCatalog != nil {
+		src.AllowEmpty || src.UniqueProjectedValue || src.MatchCatalog != nil || src.CompleteSet {
 		return fail("requires its own selector")
 	}
 	registers, ok := lookup.(linkedInfoRegisterLookup)
@@ -432,6 +438,7 @@ func CanonicalRowAccess(in auth.RowAccess, lookup EntityLookup) (auth.RowAccess,
 				p.Value.UserCard.Column = desc.ColumnPath()
 				p.Value.UserCard.FallbackToReference = desc.FallbackToReference
 				p.Value.UserCard.AllowEmpty = desc.AllowEmpty
+				p.Value.UserCard.CompleteSet = desc.CompleteSet
 				p.Value.UserCard.UniqueProjectedValue = desc.UniqueProjectedValue
 				if match := desc.MatchCatalog; match != nil {
 					spec := &auth.UserCardCatalogMatch{Catalog: match.Target.Name}
