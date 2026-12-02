@@ -72,6 +72,9 @@ func (s *Server) subsystemVisible(r *http.Request, u *auth.User, sub *metadata.S
 	}
 	// Журнал объединяет документы: доступен, если читается хотя бы один из них.
 	for _, jn := range c.Journals {
+		if u.DeniesRead("journal", jn) {
+			continue
+		}
 		if j := s.reg.GetJournal(jn); j != nil {
 			for _, dn := range j.Documents {
 				if u.Has("document", dn, "read") {

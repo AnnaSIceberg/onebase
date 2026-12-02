@@ -24,6 +24,8 @@ type Permission struct {
 	InfoRegs     map[string][]string `yaml:"inforegs"`
 	Reports      map[string][]string `yaml:"reports"`
 	Processors   map[string][]string `yaml:"processors"`
+	// ReadDenials names objects whose direct read grant is blocked for the user.
+	ReadDenials map[string][]string `yaml:"read_denials,omitempty"`
 	// ProcessorsDefault — осознанный compatibility-режим плана 162: ровно
 	// значение "allow", сохраняющее роли доступ ко всем обработкам. Разрешено
 	// только при отсутствующей/null-секции processors; сочетание с любой картой
@@ -258,6 +260,9 @@ func (u *User) Has(kind, entity, op string) bool {
 	if u.IsAdmin {
 		return true
 	}
+	if op == "read" && u.DeniesRead(kind, entity) {
+		return false
+	}
 	if kind == "processor" {
 		// Права на обработки решает единый helper (план 162): раньше здесь и в
 		// PermissionHas жили две расходящиеся копии allow-all ветки.
@@ -271,6 +276,21 @@ func (u *User) Has(kind, entity, op string) bool {
 	for _, r := range u.Roles {
 		if PermissionHas(r.Permissions, kind, entity, op) {
 			return true
+		}
+	}
+	return false
+}
+
+// DeniesRead checks explicit read restrictions of the assigned roles.
+func (u *User) DeniesRead(kind, entity string) bool {
+	if u == nil || u.IsAdmin {
+		return false
+	}
+	for _, role := range u.Roles {
+		for _, name := range role.Permissions.ReadDenials[kind] {
+			if strings.EqualFold(name, entity) {
+				return true
+			}
 		}
 	}
 	return false
@@ -407,6 +427,7 @@ func normalizePermission(p Permission) Permission {
 		InfoRegs:          normalizePermissionMap(p.InfoRegs),
 		Reports:           normalizePermissionMap(p.Reports),
 		Processors:        normalizePermissionMap(p.Processors),
+		ReadDenials:       p.ReadDenials,
 		ProcessorsDefault: strings.TrimSpace(p.ProcessorsDefault),
 		RowAccess:         normalizeRowAccess(p.RowAccess),
 		FieldAccess:       normalizeFieldAccess(p.FieldAccess),
@@ -446,6 +467,7 @@ func mergePermissions(dst, src Permission) Permission {
 	dst.InfoRegs = mergePermissionMap(dst.InfoRegs, src.InfoRegs)
 	dst.Reports = mergePermissionMap(dst.Reports, src.Reports)
 	dst.Processors = mergePermissionMap(dst.Processors, src.Processors)
+	dst.ReadDenials = mergePermissionMap(dst.ReadDenials, src.ReadDenials)
 	dst.RowAccess = mergeRowAccess(dst.RowAccess, src.RowAccess)
 	dst.FieldAccess = mergeFieldAccess(dst.FieldAccess, src.FieldAccess)
 	return normalizePermission(dst)
@@ -792,6 +814,7 @@ func marshalPermissions(p Permission) (string, error) {
 		InfoRegs          map[string][]string `json:"inforegs,omitempty"`
 		Reports           map[string][]string `json:"reports,omitempty"`
 		Processors        map[string][]string `json:"processors"`
+		ReadDenials       map[string][]string `json:"read_denials,omitempty"`
 		ProcessorsDefault string              `json:"processors_default,omitempty"`
 		RowAccess         RowAccess           `json:"row_access,omitempty"`
 		FieldAccess       FieldAccess         `json:"field_access,omitempty"`
@@ -837,6 +860,11 @@ func permissionFromJSONMap(raw map[string]json.RawMessage) Permission {
 			var d string
 			if err := json.Unmarshal(value, &d); err == nil {
 				p.ProcessorsDefault = d
+			}
+		case key == "read_denials":
+			var denials map[string][]string
+			if err := json.Unmarshal(value, &denials); err == nil {
+				p.ReadDenials = mergePermissionMap(p.ReadDenials, denials)
 			}
 		case permissionWrapperKey(key):
 			var nested map[string]json.RawMessage

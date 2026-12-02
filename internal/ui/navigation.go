@@ -546,6 +546,9 @@ func (s *Server) navigationItemVisible(r *http.Request, object navigation.Object
 		// Preserve legacy journal links. Semantic menus follow the same document
 		// access rule as subsystem visibility; journal routes still filter rows.
 		user := auth.UserFromContext(r.Context())
+		if user.DeniesRead("journal", resolved.Name) {
+			return false
+		}
 		if !semantic || user == nil || user.IsAdmin {
 			return true
 		}

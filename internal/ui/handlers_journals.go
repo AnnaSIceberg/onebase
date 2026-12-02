@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/excel"
 	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/storage"
@@ -161,6 +162,10 @@ func (s *Server) getJournal(w http.ResponseWriter, r *http.Request) *metadata.Jo
 	j := s.reg.GetJournal(name)
 	if j == nil {
 		http.Error(w, "unknown journal: "+name, 404)
+		return nil
+	}
+	if auth.UserFromContext(r.Context()).DeniesRead("journal", j.Name) {
+		s.renderForbidden(w, r)
 		return nil
 	}
 	return j

@@ -2,6 +2,32 @@ package auth
 
 import "testing"
 
+func TestUserReadDenials(t *testing.T) {
+	user := &User{Roles: []*Role{
+		{Permissions: Permission{Catalogs: map[string][]string{
+			"Constants": {"read"}, "Contacts": {"read"},
+		}, Documents: map[string][]string{"Fine": {"read"}}}},
+		{Permissions: Permission{ReadDenials: map[string][]string{
+			"catalog": {"constants"}, "journal": {"Fines"},
+		}}},
+	}}
+	raw, err := marshalPermissions(user.Roles[1].Permissions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	user.Roles[1].Permissions = unmarshalPermissions([]byte(raw))
+	if user.Has("catalog", "Constants", "read") || !user.Has("catalog", "Contacts", "read") {
+		t.Fatal("only the named catalog read must be denied")
+	}
+	if !user.DeniesRead("journal", "Fines") || !user.Has("document", "Fine", "read") {
+		t.Fatal("denying a journal must preserve access to its documents")
+	}
+	user.IsAdmin = true
+	if !user.Has("catalog", "Constants", "read") || user.DeniesRead("journal", "Fines") {
+		t.Fatal("an administrator must retain access")
+	}
+}
+
 func TestUserHas(t *testing.T) {
 	role := &Role{
 		Name: "Менеджер",
