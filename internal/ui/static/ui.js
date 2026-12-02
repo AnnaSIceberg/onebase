@@ -1634,7 +1634,9 @@ window.rsCollect = function () {
       validFilters = false;
       return;
     }
-    if (f && op && f.value) filters.push({ field: f.value, op: op.value, value: v ? v.value : '' });
+    if (!f || !op || !f.value) return;
+    var typed = typeof window.obReportFilterValue === 'function' ? window.obReportFilterValue(v) : {value: v ? v.value : ''};
+    filters.push(Object.assign({field: f.value, op: op.value}, typed));
   });
   if (!validFilters) return false;
   var variant = hidden && hidden.form && hidden.form.elements.namedItem('__variant');

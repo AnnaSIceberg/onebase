@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ivantit66/onebase/internal/auth"
+	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/query"
 	reportpkg "github.com/ivantit66/onebase/internal/report"
 	"github.com/ivantit66/onebase/internal/report/resultfilter"
@@ -16,6 +17,12 @@ import (
 func (s *Server) reportResultFilterFields(ctx context.Context, res query.Result, rep *reportpkg.Report) []resultfilter.Field {
 	fields := resultfilter.Schema(res, s.sourceMeta, resultfilter.ReportAllowed(auth.UserFromContext(ctx), rep))
 	for i := range fields {
+		field := &fields[i]
+		if field.RefEntity != "" {
+			if ent := s.reg.GetEntity(field.RefEntity); ent != nil {
+				field.Hierarchical = ent.Hierarchical && ent.Kind == metadata.KindCatalog
+			}
+		}
 		if fields[i].EnumName != "" {
 			fields[i].Values = resultfilter.RegistryEnums(s.reg)(fields[i].EnumName)
 		}
@@ -34,13 +41,17 @@ func (s *Server) reportResultFilterPlan(ctx context.Context, res query.Result, s
 			return composition.InternalField(field.Name)
 		})
 	}
-	return resultfilter.New(fields, filters, resultfilter.RegistryEnums(s.reg))
+	return resultfilter.New(fields, filters, resultfilter.RegistryEnums(s.reg), s.reportReferenceSelection(ctx))
 }
 func (s *Server) runReportResultRows(ctx context.Context, res *query.Result, settings *reportpkg.UserReportSettings, maxRows int, rep *reportpkg.Report) ([]map[string]any, []string, bool, error) {
 	plan, err := s.reportResultFilterPlan(ctx, *res, settings, rep)
 	if err != nil {
 		return nil, nil, false, err
 	}
+	return s.runReportResultPlan(ctx, res, plan, maxRows)
+}
+
+func (s *Server) runReportResultPlan(ctx context.Context, res *query.Result, plan *resultfilter.Plan, maxRows int) ([]map[string]any, []string, bool, error) {
 	if plan.Empty() {
 		return query.RunLimit(ctx, s.store, res, maxRows)
 	}
@@ -111,7 +122,7 @@ func (s *Server) validateReportResultSettings(r *http.Request, rep *reportpkg.Re
 	if err != nil {
 		return err
 	}
-	res, err := s.compileReportVariantQuery(r.Context(), rep, settings.Variant, values)
+	res, err := s.compileReportVariantQuery(r.Context(), rep, settings.Variant, values, settings)
 	if err != nil {
 		return err
 	}
