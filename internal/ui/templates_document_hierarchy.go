@@ -2,7 +2,7 @@ package ui
 
 const tplDocumentHierarchy = `
 {{define "document-hierarchy-command"}}
-{{with .DocumentHierarchyURL}}<a class="btn" href="{{.}}" target="_blank" rel="noopener" data-document-hierarchy><span aria-hidden="true">☷</span> Иерархия</a>{{end}}
+{{with .DocumentHierarchyURL}}<a class="btn btn-sm btn-secondary" href="{{.}}" target="_blank" rel="noopener" data-document-hierarchy><span aria-hidden="true">☷</span> Иерархия</a>{{end}}
 {{end}}
 
 {{define "document-hierarchy-row"}}
