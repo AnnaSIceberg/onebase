@@ -24,6 +24,8 @@ type UserCardDescriptor struct {
 	AllowEmpty           bool
 	UniqueProjectedValue bool
 	LatestInfoRegister   *metadata.InfoRegister
+	// CompleteSet reads the distinct values of an explicitly configured reference assignment list.
+	CompleteSet bool
 }
 
 // UserCardReference selects a field of the catalog referenced by a table-part column.
@@ -143,6 +145,10 @@ func (db *DB) ReadUserCardSource(ctx context.Context, desc UserCardDescriptor, u
 		}
 		// Form tuples on the same assigned direction. Distinct folder IDs
 		// avoid counting the same match repeatedly when source rows repeat.
+		limit := " LIMIT 1001"
+		if desc.CompleteSet {
+			limit = ""
+		}
 		sqlText += fmt.Sprintf(`
  SELECT c.n, f.id, f.id
  FROM %s AS c LEFT JOIN (
@@ -153,11 +159,11 @@ func (db *DB) ReadUserCardSource(ctx context.Context, desc UserCardDescriptor, u
   WHERE f.is_folder = %s
     AND (f.deletion_mark IS NULL OR f.deletion_mark = %s)
     AND (s.deletion_mark IS NULL OR s.deletion_mark = %s)%s
-  ORDER BY f.id LIMIT 1001
+  ORDER BY f.id%s
  ) AS f ON c.n = 1 ORDER BY f.id`, countCTE, tpTable, matched,
 			metadata.TableName(match.Source.Name), metadata.ColumnName(match.Column),
 			metadata.TableName(match.Target.Name), strings.Join(pairs, " AND "),
-			boolTrueLit(d), boolFalseLit(d), boolFalseLit(d), sourceFolderScope)
+			boolTrueLit(d), boolFalseLit(d), boolFalseLit(d), sourceFolderScope, limit)
 	} else {
 		valueColumn := "v." + metadata.ColumnName(desc.Field)
 		join, scope := "", ""
@@ -181,7 +187,6 @@ func (db *DB) ReadUserCardSource(ctx context.Context, desc UserCardDescriptor, u
 			if desc.FallbackToReference {
 				valueColumn = "COALESCE(" + valueColumn + ", " + previous + ".id)"
 			}
-			scope += " AND " + valueColumn + " IS NOT NULL"
 			if desc.AllowEmpty && desc.Field.Type == metadata.FieldTypeString {
 				// An optional string at the end of a reference path may be stored
 				// as NULL or as an empty string. Neither supplies a value.
@@ -192,9 +197,26 @@ func (db *DB) ReadUserCardSource(ctx context.Context, desc UserCardDescriptor, u
 					projectedTable, metadata.ColumnName(desc.Field), valueColumn, previous)
 			}
 		}
-		// Limit RAW rows before deduplication. A NULL row ID after the left
-		// join denotes an empty table part, not a selected empty value.
-		sqlText += fmt.Sprintf(`, %s AS (
+		if desc.Through != nil || desc.CompleteSet {
+			scope += " AND " + valueColumn + " IS NOT NULL"
+		}
+		if desc.CompleteSet {
+			if desc.Field.RefEntity != "" {
+				// An unset reference is represented as NULL, an empty SQLite
+				// string or the zero UUID. None supplies a member of the set.
+				scope += " AND CAST(" + valueColumn + " AS TEXT) NOT IN ('','" + uuid.Nil.String() + "')"
+			}
+			sqlText += fmt.Sprintf(`, %s AS (
+ SELECT DISTINCT %s AS value
+ FROM %s AS v JOIN %s AS m ON v.parent_id = m.id%s
+ CROSS JOIN %s AS c WHERE c.n = 1%s
+ ) SELECT c.n, v.value, v.value
+ FROM %s AS c LEFT JOIN %s AS v ON TRUE ORDER BY v.value`,
+				valuesCTE, valueColumn, tpTable, matched, join, countCTE, scope, countCTE, valuesCTE)
+		} else {
+			// Limit RAW rows before deduplication. A NULL row ID after the left
+			// join denotes an empty table part, not a selected empty value.
+			sqlText += fmt.Sprintf(`, %s AS (
  SELECT v.id, v.строка AS row_number, %s AS value
  FROM %s AS v JOIN %s AS m ON v.parent_id = m.id%s
  CROSS JOIN %s AS c WHERE c.n = 1%s
@@ -202,6 +224,7 @@ func (db *DB) ReadUserCardSource(ctx context.Context, desc UserCardDescriptor, u
  ) SELECT c.n, v.id, v.value
  FROM %s AS c LEFT JOIN %s AS v ON TRUE
  ORDER BY v.row_number, v.id`, valuesCTE, valueColumn, tpTable, matched, join, countCTE, scope, countCTE, valuesCTE)
+		}
 	}
 	// Keep the ordinary read-only context gate: this statically read-only
 	// statement starts with SELECT, with its CTEs inside the derived table.
@@ -254,7 +277,7 @@ func (db *DB) ReadUserCardSource(ctx context.Context, desc UserCardDescriptor, u
 	if err := rows.Err(); err != nil {
 		return UserCardValue{}, err
 	}
-	if invalid || rawCount > 1000 {
+	if invalid || (!desc.CompleteSet && rawCount > 1000) {
 		return UserCardValue{}, nil
 	}
 	result.Available = true

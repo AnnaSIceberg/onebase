@@ -16,6 +16,7 @@ type UserCardSource struct {
 	TablePart            string                      `yaml:"table_part,omitempty" json:"table_part,omitempty"`
 	Column               string                      `yaml:"column,omitempty" json:"column,omitempty"`
 	FallbackToReference  bool                        `yaml:"fallback_to_reference,omitempty" json:"fallback_to_reference,omitempty"`
+	CompleteSet          bool                        `yaml:"complete_set,omitempty" json:"complete_set,omitempty"`
 	AllowEmpty           bool                        `yaml:"allow_empty,omitempty" json:"allow_empty,omitempty"`
 	UniqueProjectedValue bool                        `yaml:"unique_projected_value,omitempty" json:"unique_projected_value,omitempty"`
 	MatchCatalog         *UserCardCatalogMatch       `yaml:"match_catalog,omitempty" json:"match_catalog,omitempty"`
@@ -74,7 +75,7 @@ func (s *UserCardSource) UnmarshalYAML(n *yaml.Node) error {
 		}
 		seen[k] = true
 		switch k {
-		case "catalog", "account_field", "field", "table_part", "column", "fallback_to_reference", "allow_empty", "match_catalog", "unique_projected_value", "latest_inforeg":
+		case "catalog", "account_field", "field", "table_part", "column", "fallback_to_reference", "allow_empty", "match_catalog", "unique_projected_value", "latest_inforeg", "complete_set":
 		default:
 			return fmt.Errorf("unknown user_card key %q", k)
 		}
@@ -82,7 +83,7 @@ func (s *UserCardSource) UnmarshalYAML(n *yaml.Node) error {
 	if seen["field"] && (seen["table_part"] || seen["column"]) {
 		return fmt.Errorf("user_card field and table_part/column are mutually exclusive")
 	}
-	if seen["latest_inforeg"] && (seen["field"] || seen["table_part"] || seen["column"] || seen["fallback_to_reference"] || seen["allow_empty"] || seen["unique_projected_value"] || seen["match_catalog"]) {
+	if seen["latest_inforeg"] && (seen["field"] || seen["table_part"] || seen["column"] || seen["fallback_to_reference"] || seen["allow_empty"] || seen["unique_projected_value"] || seen["match_catalog"] || seen["complete_set"]) {
 		return fmt.Errorf("user_card latest_inforeg requires its own selector")
 	}
 	type plain UserCardSource
