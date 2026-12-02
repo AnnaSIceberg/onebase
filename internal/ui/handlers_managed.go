@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"github.com/go-chi/chi/v5"
 	"html/template"
 	"net/http"
 	"strconv"
@@ -172,6 +173,11 @@ func (s *Server) renderEntityForm(w http.ResponseWriter, r *http.Request, kind s
 	}
 	if managed != nil {
 		data["Form"] = managed
+		if !isNew && entity.Kind == metadata.KindDocument && canOpenDocumentHierarchy(r.Context(), managed) {
+			if id, err := uuid.Parse(chi.URLParam(r, "id")); err == nil {
+				data["DocumentHierarchyURL"] = (hierarchyRef{entity: entity.Name, id: id}).url() + "/hierarchy"
+			}
+		}
 		var openingContext interpreter.BuiltinFunc
 		if !isNew && managed.InstanceContext && entity.Kind == metadata.KindDocument {
 			openingContext = s.prepareFormOpeningContext(r, entity, managed, data)

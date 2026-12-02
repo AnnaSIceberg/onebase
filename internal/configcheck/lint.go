@@ -776,6 +776,9 @@ func formModuleYAMLSchema() *yamlLintSchema {
 		// attachments.visible:false скрывает панель вложений выбранной
 		// managed-формы (план 181C, #1621); attachment endpoint не меняется.
 		"attachments": action,
+		"hierarchy": with(obj("visible", "roles", "include_admin", "description_field"), map[string]*yamlLintSchema{
+			"number_link": obj("field", "document", "branch_field"),
+		}),
 	})
 	// tab_skip_readonly и autofocus также читаются только из form:.
 	return with(obj("schema", "entity", "name", "kind", "layout_kind", "original_id", "auto_save_settings", "auto_save_data_in_settings", "vertical_scroll", "density"), map[string]*yamlLintSchema{
