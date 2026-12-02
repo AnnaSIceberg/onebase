@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/ivantit66/onebase/internal/query"
@@ -46,6 +47,7 @@ func Run(ctx context.Context, db *storage.DB, res *query.Result, plan *Plan, opt
 	}
 	ctx, cancel := context.WithTimeout(ctx, opts.Timeout)
 	defer cancel()
+	private := privateKeys(res.ReportFilterKeys)
 	var physical []string
 	cols, err := db.VisitQuery(ctx, res.SQL, res.Args, func(row map[string]any, cols []string) (bool, error) {
 		result.Scanned++
@@ -81,6 +83,9 @@ func Run(ctx context.Context, db *storage.DB, res *query.Result, plan *Plan, opt
 			result.Truncated = true
 			return opts.CountAll, nil
 		}
+		for key := range private {
+			delete(row, key)
+		}
 		result.Rows = append(result.Rows, row)
 		return true, nil
 	})
@@ -89,5 +94,6 @@ func Run(ctx context.Context, db *storage.DB, res *query.Result, plan *Plan, opt
 	}
 	result.Columns = append([]string(nil), cols...)
 	query.RestoreLongLabels(res, nil, result.Columns)
+	result.Columns = slices.DeleteFunc(result.Columns, func(col string) bool { return private[col] })
 	return result, nil
 }

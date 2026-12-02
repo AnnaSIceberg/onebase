@@ -337,6 +337,8 @@ func (s *Server) referenceOptionsWithParams(ctx context.Context, refEntity *meta
 	params.Dir = extra.Dir
 	params.Limit = extra.Limit
 	params.Offset = extra.Offset
+	params.ParentStr = extra.ParentStr
+	params.OnlyFolders = extra.OnlyFolders
 	params.ChoicePredicates = extra.ChoicePredicates
 	params.ChoiceSearchIDs = extra.ChoiceSearchIDs
 	params.AccountPriority = extra.AccountPriority
@@ -396,6 +398,8 @@ func (s *Server) referenceOptionsPageWithParams(ctx context.Context, refEntity *
 	countParams := s.refListParamsForMode(refEntity, mode)
 	countParams.ExcludeMarked = !mode.markedVisible(refEntity)
 	countParams.Filters = extra.Filters
+	countParams.ParentStr = extra.ParentStr
+	countParams.OnlyFolders = extra.OnlyFolders
 	countParams.Search = strings.TrimSpace(search)
 	countParams.ChoicePredicates = extra.ChoicePredicates
 	countParams.ChoiceSearchIDs = extra.ChoiceSearchIDs

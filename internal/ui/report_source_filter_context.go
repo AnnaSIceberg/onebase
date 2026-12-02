@@ -48,7 +48,7 @@ func (s *Server) reportFilteredVars(ctx context.Context, tx *interpreter.TxState
 		if err != nil {
 			return nil, err
 		}
-		plan, err := resultfilter.New(fields, filters, resultfilter.RegistryEnums(s.reg))
+		plan, err := resultfilter.New(fields, filters, resultfilter.RegistryEnums(s.reg), s.reportReferenceSelection(ctx))
 		if err != nil {
 			return nil, err
 		}
