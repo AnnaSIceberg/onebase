@@ -418,7 +418,7 @@ func (h *handler) runReportV2() http.HandlerFunc {
 			return
 		}
 		variant := reportResultVariantV2(r, sourceSettings)
-		params, err := reportParamsFromQuery(r.URL.Query(), rep.ParamsForVariant(variant), scheduler.NewConstantResolver(r.Context(), h.store, h.reg))
+		params, err := reportParamsFromQuery(r.URL.Query(), reportpkg.ResolveUserCardDefaults(r.Context(), rep, variant, h.store, h.reg), scheduler.NewConstantResolver(r.Context(), h.store, h.reg))
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error(), "", 0)
 			return

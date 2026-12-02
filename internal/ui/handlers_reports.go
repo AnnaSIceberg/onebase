@@ -65,7 +65,7 @@ func (s *Server) reportForm(w http.ResponseWriter, r *http.Request) {
 	// Умолчания видны сразу при открытии отчёта: поле «На дату» заполнено, и его
 	// можно изменить до первого построения.
 	variant := r.FormValue("__variant")
-	defaults, derr := reportParamDefaults(rep.ParamsForVariant(variant), s.constantResolver(r.Context()))
+	defaults, derr := reportParamDefaults(s.reportParamsForVariant(r.Context(), rep, variant), s.constantResolver(r.Context()))
 	if derr != nil {
 		s.serverError(w, r, derr)
 		return
@@ -105,6 +105,10 @@ func (s *Server) reportRun(w http.ResponseWriter, r *http.Request) {
 // constantResolver — источник значений констант для подстановки
 // {{constant:Имя}} в умолчаниях параметров. Один на все пути отчёта, чтобы
 // экран, экспорт и REST не разошлись в том, что считают значением настройки.
+func (s *Server) reportParamsForVariant(ctx context.Context, rep *reportpkg.Report, variant string) []reportpkg.Param {
+	return reportpkg.ResolveUserCardDefaults(ctx, rep, variant, s.store, s.reg)
+}
+
 func (s *Server) constantResolver(ctx context.Context) scheduler.ConstantResolver {
 	return scheduler.NewConstantResolver(ctx, s.store, s.reg)
 }
@@ -274,7 +278,7 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 	if settings != nil {
 		variant = settings.Variant
 	}
-	paramValues, err := reportParamValuesFromRequest(r, rep.ParamsForVariant(variant), s.constantResolver(opCtx))
+	paramValues, err := reportParamValuesFromRequest(r, s.reportParamsForVariant(opCtx, rep, variant), s.constantResolver(opCtx))
 	if err != nil {
 		opStatus = "error"
 		s.serverError(w, r, err)
@@ -706,7 +710,7 @@ type reportParamUI struct {
 
 // Only track date parameters whose defaults can change with the variant.
 func (s *Server) buildReportFormParams(ctx context.Context, r *http.Request, rep *reportpkg.Report, values map[string]any, submitted bool) []reportParamUI {
-	params := s.buildReportParams(ctx, s.resolveLang(r), rep.Params, values, rep)
+	params := s.buildReportParams(ctx, s.resolveLang(r), s.reportParamsForVariant(ctx, rep, ""), values, rep)
 	if len(rep.Variants) == 0 {
 		return params
 	}
@@ -956,7 +960,7 @@ func (s *Server) reportExportRows(ctx context.Context, r *http.Request, rep *rep
 }
 
 func (s *Server) reportExportParamValues(ctx context.Context, r *http.Request, rep *reportpkg.Report, variant string) (map[string]any, error) {
-	params := rep.ParamsForVariant(variant)
+	params := s.reportParamsForVariant(ctx, rep, variant)
 	paramValues := make(map[string]any, len(params))
 	// Ссылка выгрузки — снимок формы: reportParamQuery выкладывает в неё ВСЕ
 	// объявленные параметры, включая пустые. Поэтому здесь работает то же
