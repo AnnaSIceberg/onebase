@@ -1,7 +1,9 @@
 package report
 
 import (
+	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -112,8 +114,30 @@ type ReportVariant struct {
 	Composition *Composition `yaml:"composition"`
 	Query       string       `yaml:"query,omitempty"`
 	// An omitted ResultProc inherits the report's renderer; an empty one uses ordinary composition.
-	ResultProc *string         `yaml:"result_proc,omitempty"`
-	Filters    []VariantFilter `yaml:"filters,omitempty"`
+	ResultProc    *string           `yaml:"result_proc,omitempty"`
+	ParamDefaults map[string]string `yaml:"param_defaults,omitempty"`
+	Filters       []VariantFilter   `yaml:"filters,omitempty"`
+}
+
+// ParamsForVariant returns the report's parameters with the selected variant's
+// defaults. A present empty string clears an inherited default.
+func (r *Report) ParamsForVariant(name string) []Param {
+	if name == "" {
+		return r.Params
+	}
+	for _, variant := range r.Variants {
+		if variant.Name != name || len(variant.ParamDefaults) == 0 {
+			continue
+		}
+		params := slices.Clone(r.Params)
+		for i := range params {
+			if value, ok := variant.ParamDefaults[params[i].Name]; ok {
+				params[i].Default = value
+			}
+		}
+		return params
+	}
+	return r.Params
 }
 
 // WithVariantRenderer selects a configured procedure without changing the shared report.
@@ -130,13 +154,15 @@ func (r *Report) WithVariantRenderer(name string) *Report {
 
 // Composition описывает настройки компоновки данных отчёта.
 type Composition struct {
-	Groupings []string `yaml:"groupings"`
+	Groupings      []string   `yaml:"groupings"`
+	GroupingLevels [][]string `yaml:"-" json:",omitempty"`
 	// GroupingKeys contains internal projections used solely as row group identities.
 	GroupingKeys map[string]string `yaml:"grouping_keys,omitempty" json:"-"`
 	// ReferenceGroupings groups these projected references by UUID and displays their authorized labels.
 	ReferenceGroupings []string  `yaml:"reference_groupings,omitempty" json:",omitempty"`
 	Columns            []string  `yaml:"columns"` // непусто = режим кросс-таблицы: измерения в колонки
 	Measures           []Measure `yaml:"measures"`
+	MeasuresEdited     bool      `yaml:"-" json:",omitempty"`
 	// DistinctMeasureKeys maps a measure to a projected identity. Only trusted
 	// metadata sets it, including for measures selected by older presets.
 	DistinctMeasureKeys map[string]string `yaml:"distinct_measure_keys,omitempty" json:"-"`
@@ -168,6 +194,18 @@ type Composition struct {
 	// RowTotals — общий итог строки справа в кросс-таблице; nil = выводится,
 	// false = нет (1С: ГоризонтальноеРасположениеОбщихИтогов = Нет).
 	RowTotals *bool `yaml:"row_totals,omitempty"`
+}
+
+// Levels returns the selected fields at each level, preserving legacy flat nesting.
+func (c Composition) Levels() [][]string {
+	if len(c.GroupingLevels) > 0 {
+		return c.GroupingLevels
+	}
+	levels := make([][]string, len(c.Groupings))
+	for i, field := range c.Groupings {
+		levels[i] = []string{field}
+	}
+	return levels
 }
 
 // InternalField reports whether the runtime settings should offer the field.
@@ -325,6 +363,13 @@ func ParseBytes(data []byte) (*Report, error) {
 	var r Report
 	if err := yaml.Unmarshal(data, &r); err != nil {
 		return nil, err
+	}
+	for _, variant := range r.Variants {
+		for name := range variant.ParamDefaults {
+			if !slices.ContainsFunc(r.Params, func(param Param) bool { return param.Name == name && param.Context == nil }) {
+				return nil, fmt.Errorf("variant %q: default for unknown or server-bound parameter %q", variant.Name, name)
+			}
+		}
 	}
 	return &r, nil
 }

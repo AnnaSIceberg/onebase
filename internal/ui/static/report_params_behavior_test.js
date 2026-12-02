@@ -33,3 +33,52 @@ test('changing period visibility preserves both independent pairs and never subm
   assert.ok(containers.every(c => !Object.hasOwn(c, 'disabled')));
   assert.ok(Object.values(inputs).every(c => c.disabled === false));
 });
+
+
+test('variant dates follow defaults until edited, including an explicit empty date', () => {
+  const selector = '[data-ob-report-variant-defaults]';
+  const attr = 'data-ob-report-variant-defaults';
+  const listeners = {};
+  const defaults = { '': '2026-12-02', OTK: '' };
+  const makeDate = name => {
+    const attrs = new Map([[attr, JSON.stringify(defaults)]]);
+    return {
+      name, value: defaults[''],
+      hasAttribute: key => attrs.has(key),
+      getAttribute: key => attrs.get(key),
+      removeAttribute: key => attrs.delete(key)
+    };
+  };
+  const implicit = makeDate('Implicit');
+  const edited = makeDate('Edited');
+  const cleared = makeDate('Cleared');
+  const fields = [implicit, edited, cleared];
+  const form = {
+    matches: key => key === '[data-ob-report-params]',
+    querySelectorAll: key => key === selector ? fields.filter(field => field.hasAttribute(attr)) : []
+  };
+  fields.forEach(field => { field.form = form; });
+  const variant = { form, value: 'OTK', hasAttribute: key => key === 'data-ob-report-variant-submit' };
+  const document = {
+    readyState: 'complete',
+    querySelectorAll: () => [],
+    addEventListener(name, fn) { (listeners[name] ||= []).push(fn); }
+  };
+  vm.runInNewContext(fs.readFileSync(__dirname + '/report_params.js', 'utf8'), { window: {}, document });
+  const fire = (name, event) => listeners[name].forEach(fn => fn(event));
+  // User supplied the same date as the default. Clearing also means explicit input.
+  fire('input', { target: edited });
+  cleared.value = '';
+  fire('change', { target: cleared });
+  fire('change', { target: variant });
+  assert.equal(implicit.value, '');
+  assert.equal(edited.value, '2026-12-02');
+  assert.equal(cleared.value, '');
+  variant.value = '';
+  fire('change', { target: variant });
+  assert.equal(implicit.value, '2026-12-02');
+  assert.equal(cleared.value, '');
+  const formData = new Map(fields.map(field => [field.name, field.value]));
+  fire('formdata', { target: form, formData });
+  assert.deepEqual([...formData], [['Edited', '2026-12-02'], ['Cleared', '']]);
+});

@@ -45,7 +45,7 @@ func renderComposedTablePresented(res *compose.Result, spec *report.Composition,
 		b.WriteString(`<th class="detail-field">` + html.EscapeString(detailFieldTitle(d)) + `</th>`)
 	}
 	for _, m := range spec.Measures {
-		b.WriteString(`<th class="num" style="` + html.EscapeString(measureAlign(m)) + `">` + html.EscapeString(measureTitle(m)) + `</th>`)
+		b.WriteString(`<th class="num" style="` + html.EscapeString(measureAlign(m)) + `">` + html.EscapeString(presentation.measureTitle(m)) + `</th>`)
 	}
 	if links.HasRows() {
 		b.WriteString(`<th>` + html.EscapeString(links.RowTitle()) + `</th>`)
@@ -258,13 +258,6 @@ func cssStyle(color, background string, bold, italic bool) string {
 		p = append(p, "font-style:italic")
 	}
 	return strings.Join(p, ";")
-}
-
-func measureTitle(m report.Measure) string {
-	if m.Title != "" {
-		return m.Title
-	}
-	return m.Field
 }
 
 // measureAlign возвращает CSS-свойство выравнивания для ячейки показателя.

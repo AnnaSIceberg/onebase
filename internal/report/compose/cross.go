@@ -109,7 +109,7 @@ func ComposeCrossN(rows []Row, spec report.Composition, ev Evaluator, maxRows in
 			ctx.paths = append(ctx.paths, col.Path)
 		}
 	}
-	res.Rows = buildCrossRows(rows, spec, 0, ev, wc, ctx)
+	res.Rows = buildCrossRows(rows, spec, spec.Levels(), ev, wc, ctx)
 	res.RowTotal = crossCells(rows, spec, ev, wc, ctx)
 	res.GrandTotal = crossTotals(rows, spec, ev, wc, ctx)
 	res.Warnings = wc.msgs
@@ -209,39 +209,39 @@ func crossColumns(rows []Row, spec report.Composition) []CrossCol {
 // агрегирует показатели по колонкам (crossCells по строкам узла). Сиблинги
 // каждого уровня сортируются по spec.Sort (issue #27): прежде строки шли строго
 // в порядке выборки, тогда как колонки уже сортировались — несимметрично.
-func buildCrossRows(rows []Row, spec report.Composition, level int, ev Evaluator, wc *warnCollector, ctx crossContext) []*CrossRow {
-	if level >= len(spec.Groupings) {
+func buildCrossRows(rows []Row, spec report.Composition, levels [][]string, ev Evaluator, wc *warnCollector, ctx crossContext) []*CrossRow {
+	if len(levels) == 0 {
 		return nil
 	}
-	field := spec.Groupings[level]
-	var order []any
-	buckets := map[any][]Row{}
-	for _, r := range rows {
-		k := rowGroupingKey(r, field, spec.GroupingKeys[field])
-		if _, ok := buckets[k]; !ok {
-			order = append(order, k)
-		}
-		buckets[k] = append(buckets[k], r)
-	}
-	out := make([]*CrossRow, 0, len(order))
-	for _, k := range order {
+	field := levels[0][0]
+	buckets := reportGroupBuckets(rows, spec, levels[0])
+	out := make([]*CrossRow, 0, len(buckets))
+	for _, bucket := range buckets {
 		rowCtx := ctx
 		rowCtx.level = field
-		cells, styles := crossAgg(buckets[k], spec, ev, wc, rowCtx)
-		label, reference := groupingDisplay(buckets[k][0], field, k)
+		cells, styles := crossAgg(bucket.rows, spec, ev, wc, rowCtx)
+		label, reference := bucket.label, bucket.reference
 		cr := &CrossRow{
 			Field:          field,
 			Key:            label,
 			ReferenceGroup: reference,
-			Count:          len(buckets[k]),
+			Count:          len(bucket.rows),
 			Cells:          cells,
 			Styles:         styles,
-			Total:          crossTotals(buckets[k], spec, ev, wc, rowCtx),
+			Total:          crossTotals(bucket.rows, spec, ev, wc, rowCtx),
 
-			sortValues: sortFieldValues(buckets[k], spec),
+			sortValues: sortFieldValues(bucket.rows, spec),
 		}
-		if level+1 < len(spec.Groupings) {
-			cr.Children = buildCrossRows(buckets[k], spec, level+1, ev, wc, ctx)
+		if bucket.values != nil {
+			if cr.sortValues == nil {
+				cr.sortValues = make(map[string]any)
+			}
+			for name, value := range bucket.values {
+				cr.sortValues[name] = value
+			}
+		}
+		if len(levels) > 1 {
+			cr.Children = buildCrossRows(bucket.rows, spec, levels[1:], ev, wc, ctx)
 		}
 		out = append(out, cr)
 	}
@@ -263,13 +263,10 @@ func sortCrossRows(rows []*CrossRow, spec report.Composition) {
 	sort.SliceStable(rows, func(i, j int) bool {
 		for _, sk := range spec.Sort {
 			vi, vj := rows[i].Key, rows[j].Key
-			if sk.Field != field {
-				// Поле запроса вне группировок (sortFieldValues).
-				var ok bool
-				if vi, ok = rows[i].sortValues[sk.Field]; !ok {
-					continue
-				}
-				vj = rows[j].sortValues[sk.Field]
+			if value, ok := rows[i].sortValues[sk.Field]; ok {
+				vi, vj = value, rows[j].sortValues[sk.Field]
+			} else if sk.Field != field {
+				continue
 			}
 			if c := compareVals(vi, vj); c != 0 {
 				if sk.Dir == "desc" {

@@ -79,7 +79,7 @@ func (s *Server) reportTabularExportDocument(r *http.Request, rep *reportpkg.Rep
 	if settings != nil && len(settings.Filters) > 0 {
 		return nil, newReportExportError(http.StatusUnprocessableEntity, "report filter", errReportFilterProducerUnproven)
 	}
-	params, err := s.reportExportParamValues(ctx, r, rep)
+	params, err := s.reportExportParamValues(ctx, r, rep, variant)
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +89,7 @@ func (s *Server) reportTabularExportDocument(r *http.Request, rep *reportpkg.Rep
 	}
 	var rows []map[string]any
 	if strings.TrimSpace(text) != "" {
-		compiled, err := s.compileReportVariantQuery(ctx, rep, variant, params)
+		compiled, err := s.compileReportVariantQuery(ctx, rep, variant, params, settings)
 		if err != nil {
 			return nil, newReportExportError(http.StatusBadRequest, "query compile error", err)
 		}

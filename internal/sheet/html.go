@@ -26,6 +26,7 @@ var tabularCellOpenJS string
 // Точная семантика повторяет прежний toHTML из interpreter.
 type HTMLOptions struct {
 	Title                 string
+	RowCountLabel         string
 	CellTextFlow          bool
 	BackURL               string
 	PDFURL                string
@@ -112,6 +113,9 @@ td:has(a[data-sheet-reference]):hover{cursor:pointer;box-shadow:inset 0 0 0 100v
 		sb.WriteString(`<a class="btn btn-back" href="` + escapeHTML(opts.BackURL) + `">&#8592; Назад</a>`)
 	} else {
 		sb.WriteString(`<button class="btn-back" onclick="history.back()">&#8592; Назад</button>`)
+	}
+	if opts.RowCountLabel != "" {
+		fmt.Fprintf(&sb, `<output data-ob-report-row-count style="font-weight:600;white-space:nowrap">%s</output>`, escapeHTML(opts.RowCountLabel))
 	}
 	if opts.PrintURL != "" {
 		sb.WriteString(`
