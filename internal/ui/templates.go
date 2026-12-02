@@ -4224,9 +4224,10 @@ const tplReport = `
 </div>
 </details>
 {{else if and $hasParamFilters $showReportParams}}
-<details class="card report-block" data-block="report-filters" style="margin-bottom:16px">
-  <summary>{{t $.Lang "Отбор"}}</summary>
+<details class="card report-block" data-block="settings" open style="margin-bottom:16px">
+  <summary>{{t $.Lang "Настройка отчёта"}}</summary>
   <div class="ob-report-block-body">
+    <div style="font-weight:600;margin-bottom:6px">{{t $.Lang "Отбор"}}</div>
     {{template "report-param-grid" (dict "Page" . "InFilters" true)}}
     <button class="btn btn-primary" type="submit">{{t $.Lang "Применить"}}</button>
   </div>

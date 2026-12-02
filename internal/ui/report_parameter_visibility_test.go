@@ -315,6 +315,10 @@ func TestReportFormFilterPlacement(t *testing.T) {
 		}
 		stop := start + strings.Index(body[start:], "</details>")
 		filter := strings.Index(body, `name="Count"`)
+		settings := strings.Index(body, `data-block="settings"`)
+		if settings < stop || filter < settings {
+			t.Fatalf("filter must be in report settings: parameters end %d, settings start %d, filter %d", stop, settings, filter)
+		}
 		if stop < start || filter < stop || strings.Count(body, `name="Count"`) != 1 {
 			t.Fatalf("filter field must appear once after the parameters section: %d/%d/%d", start, stop, filter)
 		}
