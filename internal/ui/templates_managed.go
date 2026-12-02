@@ -603,7 +603,7 @@ const tplManagedForm = `
        её перебивает — «покажи 15 строк» иначе задать нечем. */}}
   <div id="sg-{{$tpName}}" class="ob-grid{{tableHeaderClass $el}}" style="{{tpGridCSS $tableLayout (len $tpRows)}}{{tableHeaderVars $el}}"
        data-sg-tp="{{$tpName}}"
-       data-sg-el="{{$el.Name}}"{{if $el.RowNumbers}} data-sg-row-numbers="1"{{end}}{{if $el.WrapHeaders}} data-sg-wrap-headers="1"{{end}}{{with $el.TotalsCaption}} data-sg-totals-caption="{{.}}"{{end}}{{if $tableLayout.FitWindow}}
+       data-sg-el="{{$el.Name}}"{{if $el.HideTotals}} data-sg-hide-totals="1"{{end}}{{if $el.RowNumbers}} data-sg-row-numbers="1"{{end}}{{if $el.WrapHeaders}} data-sg-wrap-headers="1"{{end}}{{with $el.TotalsCaption}} data-sg-totals-caption="{{.}}"{{end}}{{if $tableLayout.FitWindow}}
        data-ob-fit-grid="1"{{end}}
        data-sg-path="{{elPath $ctx $el}}"
        {{with gridLayoutAttr $ctx $el.Name}}data-sg-layout="{{.}}"{{end}}
@@ -718,10 +718,10 @@ const tplManagedForm = `
       </tr>
     {{end}}
     </tbody>
-    <tfoot id="tp-foot-{{$tpName}}" class="tp-footer" style="display:none"><tr>
+    {{if not $el.HideTotals}}<tfoot id="tp-foot-{{$tpName}}" class="tp-footer" style="display:none"><tr>
       {{if $tpHasCommands}}<td></td>{{end}}
       {{range $c := $tpPlan}}{{$f := $c.Field}}{{if $c.Hidden}}<td style="display:none"></td>{{else if eq (str $f.Type) "number"}}<td class="tp-total" data-tp-total="{{$tpName}}.{{$f.Name}}" style="text-align:right;font-variant-numeric:tabular-nums">0</td>{{else}}<td></td>{{end}}{{end}}{{range $tpVirtualCols}}<td></td>{{end}}{{if $rowActions}}<td></td>{{end}}
-    </tr></tfoot>
+    </tr></tfoot>{{end}}
   </table>
 {{if or $ctx.ObjectFormLayout (not $ctx.LegacyEntityUI)}}</div>{{end}}
   {{if $rowActions}}
@@ -1228,7 +1228,7 @@ main:has(#main-form .ob-equal-columns.ob-equal-columns-conditional)>.card,
 {{if $dockedHeader}}<div class="ob-object-inline-header">{{end}}
 {{/* В окне формы результата заголовок и крестик рисует оболочка (tabs.go):
      собственная шапка формы дала бы второй заголовок и второй ×. */}}
-<div class="ob-form-head" style="display:{{if .IsResultForm}}none{{else}}flex{{end}};justify-content:space-between;align-items:center;margin-bottom:20px;max-width:1400px">
+{{if not .ProcessorWindow}}<div class="ob-form-head" style="display:{{if .IsResultForm}}none{{else}}flex{{end}};justify-content:space-between;align-items:center;margin-bottom:20px;max-width:1400px">
   <h2 style="margin-bottom:0">
     <span data-ob-form-title>{{if .DisplayTitleConfigured}}{{.RecordTitle}}{{else if .ObjectFormTitle}}{{.ObjectFormTitle}}{{else}}{{if .IsProcessor}}{{.Processor.DisplayName $.Lang}}{{else}}{{if .IsNew}}{{t $.Lang "Создать"}} — {{.Entity.DisplayName $.Lang}}{{else}}{{if .RecordTitle}}{{.RecordTitle}}{{else}}{{t $.Lang "Редактировать"}} — {{.Entity.DisplayName $.Lang}}{{end}}{{end}}{{end}}{{end}}</span>
     {{if .LegacyEntityUI}}<span style="font-size:11px;color:#10b981;background:#d1fae5;padding:2px 8px;border-radius:10px;vertical-align:middle;font-weight:500" title="Управляемая форма из forms/{{if .IsProcessor}}{{lower .Processor.Name}}{{else}}{{lower .Entity.Name}}{{end}}/">◇ managed</span>{{end}}
@@ -1241,7 +1241,7 @@ main:has(#main-form .ob-equal-columns.ob-equal-columns-conditional)>.card,
   {{else}}
   <a href="{{if .IsProcessor}}/ui/{{else}}/ui/{{lower (str .Entity.Kind)}}/{{lower .Entity.Name}}{{end}}" data-ob-close-tab title="Закрыть" style="font-size:22px;line-height:1;color:#94a3b8;text-decoration:none;padding:2px 8px;border-radius:5px;background:#f1f5f9;font-weight:300">×</a>
   {{end}}
-</div>
+</div>{{end}}
 {{if not $dockedHeader}}{{template "managed-form-notices" .}}{{end}}
 
 {{if not .IsPopup}}
@@ -1340,7 +1340,7 @@ main:has(#main-form .ob-equal-columns.ob-equal-columns-conditional)>.card,
     {{end}}
   {{end}}
   {{end}}{{/* end if not .IsProcessor */}}
-  {{if or .IsNew .IsProcessor}}{{template "form-header-commands" .}}{{end}}
+  {{if and (or .IsNew .IsProcessor) (not .ProcessorWindow)}}{{template "form-header-commands" .}}{{end}}
 </div>
 {{end}}{{/* end if not .IsPopup */}}
 {{if $dockedHeader}}</div>{{template "managed-form-notices" .}}{{end}}

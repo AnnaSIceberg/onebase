@@ -462,6 +462,7 @@ func (s *Server) renderProcessorManagedResult(w http.ResponseWriter, r *http.Req
 // Server.render подставить право фиктивного справочника по умолчанию.
 func (s *Server) setProcessorManagedContext(r *http.Request, data map[string]any, proc *processorpkg.Processor) {
 	data["IsProcessor"] = true
+	data["ProcessorWindow"] = r.URL.Query().Get("__ob_processor_window") == "1"
 	data["ResultQuery"] = ""
 	if token := r.URL.Query().Get(resultContextQuery); token != "" {
 		data["ResultQuery"] = "?" + resultContextQuery + "=" + url.QueryEscape(token)

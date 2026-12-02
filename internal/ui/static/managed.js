@@ -6003,6 +6003,7 @@ function obGridColumnWidths(columns) {
     dataView.setItems(items);
 
     var readOnly = div.getAttribute("data-sg-ro") === "1";
+    var showTotals = div.getAttribute("data-sg-hide-totals") !== "1";
     var options = {
       enableCellNavigation: true,
       enableColumnReorder: false,
@@ -6022,8 +6023,8 @@ function obGridColumnWidths(columns) {
       // ВАЖНО: footer-строке нужны ОБЕ опции — createFooterRow создаёт DOM,
       // showFooterRow показывает его. Только showFooterRow без createFooterRow
       // роняет рендер (обращение к несуществующему _footerRowScroller[0]).
-      createFooterRow: true,
-      showFooterRow: true,
+      createFooterRow: showTotals,
+      showFooterRow: showTotals,
       footerRowHeight: 28
     };
 
