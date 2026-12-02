@@ -932,6 +932,7 @@ func (s *Server) captureFormCloseResponse(w http.ResponseWriter, r *http.Request
 	// correlated response that is stored for an exact replay.
 	defer func() {
 		if recovered := recover(); recovered != nil {
+			oblog.SetFormRequestOutcome(r.Context(), "error")
 			text := fmt.Sprint(recovered)
 			stack := string(debug.Stack())
 			where := incident.WhereOf(r)
@@ -963,6 +964,7 @@ func (s *Server) captureFormCloseResponse(w http.ResponseWriter, r *http.Request
 	run(captured)
 	recheckFormCloseAccess(inv)
 	if inv.replay != nil {
+		oblog.SetFormRequestOutcome(r.Context(), "replayed")
 		writeFormCloseReplay(w, sanitizeFormCloseReplay(inv, *inv.replay))
 		return
 	}
@@ -1108,6 +1110,7 @@ func (s *Server) captureFormCloseResponse(w http.ResponseWriter, r *http.Request
 		// provenance-free recovery tombstone, never cached handler-derived state.
 		inv.reservation.complete(compactStoredFormCloseReplay(replayResult))
 	}
+	recordFormResponseOutcome(r.Context(), response)
 	writeFormCloseReplay(w, result)
 }
 
