@@ -14,6 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/configdb"
 	"github.com/ivantit66/onebase/internal/dsl/ast"
 	"github.com/ivantit66/onebase/internal/dsl/lexer"
@@ -276,9 +277,10 @@ type AppConfig struct {
 	Lang    string `yaml:"lang,omitempty"`
 	Logo    string `yaml:"logo,omitempty"`
 	// UI — оформление интерфейса всей базы (list_density и др.).
-	UI          *UIConfig          `yaml:"ui,omitempty"`
-	Email       *EmailConfig       `yaml:"email,omitempty"`
-	Attachments *AttachmentsConfig `yaml:"attachments,omitempty"`
+	UI                 *UIConfig                `yaml:"ui,omitempty"`
+	MandatoryRowAccess *auth.MandatoryRowAccess `yaml:"mandatory_row_access,omitempty"`
+	Email              *EmailConfig             `yaml:"email,omitempty"`
+	Attachments        *AttachmentsConfig       `yaml:"attachments,omitempty"`
 	// DeprecatedRussianPost preserves the permissive v0.9.3 behavior for
 	// downstream project-owned integration settings. OneBase does not consume
 	// this block; `onebase check` asks projects to move it out of app.yaml.

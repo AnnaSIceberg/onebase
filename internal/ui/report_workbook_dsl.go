@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
+	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
 	reportpkg "github.com/ivantit66/onebase/internal/report"
 	"github.com/ivantit66/onebase/internal/sheet"
@@ -60,6 +61,7 @@ func (s *Server) reportWorkbookBuiltin(tx *interpreter.TxState) interpreter.Buil
 		// settings. The request is local to this invocation.
 		values.Set("__preset", standardReportPresetID)
 		values.Set("__variant", variant)
+		ctx = reportpkg.WithSystemWorkbookContext(ctx)
 		req := (&http.Request{
 			Method: http.MethodGet,
 			URL:    &url.URL{RawQuery: values.Encode()},
@@ -93,7 +95,7 @@ func (s *Server) reportTabularExportDocument(r *http.Request, rep *reportpkg.Rep
 		if err != nil {
 			return nil, newReportExportError(http.StatusBadRequest, "query compile error", err)
 		}
-		if denied := s.deniedQuerySource(ctx, compiled.Sources); denied != "" {
+		if denied := rep.DeniedOutputQuerySource(auth.UserFromContext(ctx), compiled.Sources); denied != "" {
 			return nil, newReportExportError(http.StatusForbidden, "source access", &querySourceAccessDenied{source: denied})
 		}
 		mask := s.reportOutputMaskPlan(ctx, compiled)

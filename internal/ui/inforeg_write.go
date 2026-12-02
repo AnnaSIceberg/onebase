@@ -31,8 +31,8 @@ import (
 // работающую с HTTP-запросом, DSL — свою, по контексту сессии.
 type infoRegAccess func(ctx context.Context, row map[string]any) error
 
-// errRowPolicyDenied — отказ строковой политики. Вызывающий из HTTP уже
-// отправил ответ, поэтому текст ошибки наружу не идёт.
+// errRowPolicyDenied lets the HTTP handler produce a forbidden response
+// after the write transaction has ended.
 var errRowPolicyDenied = errors.New("строковая политика запрещает запись")
 
 // infoRegWrite записывает (upsert) строку регистра сведений.

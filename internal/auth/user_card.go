@@ -10,12 +10,49 @@ import (
 
 // UserCardSource selects a scalar or a set from one catalog linked to the login.
 type UserCardSource struct {
-	Catalog      string `yaml:"catalog" json:"catalog"`
-	AccountField string `yaml:"account_field" json:"account_field"`
-	Field        string `yaml:"field,omitempty" json:"field,omitempty"`
-	TablePart    string `yaml:"table_part,omitempty" json:"table_part,omitempty"`
-	Column       string `yaml:"column,omitempty" json:"column,omitempty"`
-	Shorthand    bool   `yaml:"-" json:"-"`
+	Catalog              string                      `yaml:"catalog" json:"catalog"`
+	AccountField         string                      `yaml:"account_field" json:"account_field"`
+	Field                string                      `yaml:"field,omitempty" json:"field,omitempty"`
+	TablePart            string                      `yaml:"table_part,omitempty" json:"table_part,omitempty"`
+	Column               string                      `yaml:"column,omitempty" json:"column,omitempty"`
+	FallbackToReference  bool                        `yaml:"fallback_to_reference,omitempty" json:"fallback_to_reference,omitempty"`
+	CompleteSet          bool                        `yaml:"complete_set,omitempty" json:"complete_set,omitempty"`
+	AllowEmpty           bool                        `yaml:"allow_empty,omitempty" json:"allow_empty,omitempty"`
+	UniqueProjectedValue bool                        `yaml:"unique_projected_value,omitempty" json:"unique_projected_value,omitempty"`
+	MatchCatalog         *UserCardCatalogMatch       `yaml:"match_catalog,omitempty" json:"match_catalog,omitempty"`
+	LatestInfoRegister   *UserCardLatestInfoRegister `yaml:"latest_inforeg,omitempty" json:"latest_inforeg,omitempty"`
+	Shorthand            bool                        `yaml:"-" json:"-"`
+}
+
+type UserCardCatalogMatch struct {
+	Catalog string              `yaml:"catalog" json:"catalog"`
+	Pairs   []UserCardFieldPair `yaml:"pairs" json:"pairs"`
+}
+
+type UserCardFieldPair struct {
+	Source string `yaml:"source" json:"source"`
+	Target string `yaml:"target" json:"target"`
+}
+
+type UserCardLatestInfoRegister struct {
+	Name      string `yaml:"name" json:"name"`
+	Dimension string `yaml:"dimension" json:"dimension"`
+	Field     string `yaml:"field" json:"field"`
+}
+
+func (s *UserCardLatestInfoRegister) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind != yaml.MappingNode {
+		return fmt.Errorf("user_card latest_inforeg requires a mapping")
+	}
+	for i := 0; i < len(n.Content); i += 2 {
+		switch n.Content[i].Value {
+		case "name", "dimension", "field":
+		default:
+			return fmt.Errorf("unknown user_card latest_inforeg key %q", n.Content[i].Value)
+		}
+	}
+	type plain UserCardLatestInfoRegister
+	return n.Decode((*plain)(s))
 }
 
 func (s *UserCardSource) UnmarshalYAML(n *yaml.Node) error {
@@ -38,7 +75,7 @@ func (s *UserCardSource) UnmarshalYAML(n *yaml.Node) error {
 		}
 		seen[k] = true
 		switch k {
-		case "catalog", "account_field", "field", "table_part", "column":
+		case "catalog", "account_field", "field", "table_part", "column", "fallback_to_reference", "allow_empty", "match_catalog", "unique_projected_value", "latest_inforeg", "complete_set":
 		default:
 			return fmt.Errorf("unknown user_card key %q", k)
 		}
@@ -46,8 +83,20 @@ func (s *UserCardSource) UnmarshalYAML(n *yaml.Node) error {
 	if seen["field"] && (seen["table_part"] || seen["column"]) {
 		return fmt.Errorf("user_card field and table_part/column are mutually exclusive")
 	}
+	if seen["latest_inforeg"] && (seen["field"] || seen["table_part"] || seen["column"] || seen["fallback_to_reference"] || seen["allow_empty"] || seen["unique_projected_value"] || seen["match_catalog"] || seen["complete_set"]) {
+		return fmt.Errorf("user_card latest_inforeg requires its own selector")
+	}
 	type plain UserCardSource
-	return n.Decode((*plain)(s))
+	if err := n.Decode((*plain)(s)); err != nil {
+		return err
+	}
+	if seen["match_catalog"] && s.MatchCatalog == nil {
+		return fmt.Errorf("user_card match_catalog requires a catalog and field pairs")
+	}
+	if seen["latest_inforeg"] && s.LatestInfoRegister == nil {
+		return fmt.Errorf("user_card latest_inforeg cannot be null")
+	}
+	return nil
 }
 
 func (v *RowValue) UnmarshalYAML(n *yaml.Node) error {

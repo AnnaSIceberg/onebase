@@ -46,7 +46,7 @@ func (s *Server) loadRuntimeObjectRow(ctx context.Context, entity *metadata.Enti
 	}
 	tpRows := make(map[string][]map[string]any, len(entity.TableParts))
 	for _, tp := range entity.TableParts {
-		rows, err := s.store.GetTablePartRows(ctx, entity.Name, tp.Name, id, tp)
+		rows, err := s.getTablePartRowsForRead(ctx, entity, tp, id)
 		if err != nil {
 			return nil, nil, fmt.Errorf("табличная часть %s: %w", tp.Name, err)
 		}

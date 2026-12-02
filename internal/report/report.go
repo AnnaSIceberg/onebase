@@ -52,8 +52,9 @@ type ParamEnhancements struct {
 }
 
 type ParamChoiceFilter struct {
-	Field string `yaml:"field"`
-	Param string `yaml:"param"`
+	Field                 string `yaml:"field,omitempty"`
+	Param                 string `yaml:"param,omitempty"`
+	ExcludeIfReferencedBy string `yaml:"exclude_if_referenced_by,omitempty"`
 }
 
 type Report struct {
@@ -71,9 +72,12 @@ type Report struct {
 	// FixedQuerySourceRead grants access to explicitly named sources of the
 	// built-in report query, including separately named table parts.
 	FixedQuerySourceRead map[string][]string `yaml:"fixed_query_source_read,omitempty"`
-	Composition          *Composition        `yaml:"composition"`          // nil = плоская таблица (старое поведение)
-	Variants             []ReportVariant     `yaml:"variants"`             // именованные компоновки и источники данных
-	Drilldowns           []Drilldown         `yaml:"drilldowns,omitempty"` // trusted root metadata, shared by variants
+	// RenderedQuerySourceRead applies when a fixed query feeds a tabular result
+	// renderer. It gives no access to the query's raw rows or to DSL queries.
+	RenderedQuerySourceRead map[string][]string `yaml:"rendered_query_source_read,omitempty"`
+	Composition             *Composition        `yaml:"composition"`          // nil = плоская таблица (старое поведение)
+	Variants                []ReportVariant     `yaml:"variants"`             // именованные компоновки и источники данных
+	Drilldowns              []Drilldown         `yaml:"drilldowns,omitempty"` // trusted root metadata, shared by variants
 
 	// ComparePhoneField opts a project report's result procedure into request-local comparison.
 	ComparePhoneField string `yaml:"compare_phone_field,omitempty"`

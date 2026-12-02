@@ -288,6 +288,10 @@ func (h *handler) deleteObjectV2(kind metadata.Kind) http.HandlerFunc {
 		// «ПослеУдаления» обязаны срабатывать и по REST — иначе запрет,
 		// написанный в конфигурации, обходится сменой способа удаления.
 		res, err := h.entitySvc.Delete(r.Context(), entity, id)
+		if errors.Is(err, storage.ErrScopedTablePartWriteDenied) {
+			writeError(w, http.StatusForbidden, "forbidden", "", 0)
+			return
+		}
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error(), "", 0)
 			return
@@ -364,6 +368,10 @@ func (h *handler) unpostDocumentV2() http.HandlerFunc {
 			return
 		}
 		result, err := h.entitySvc.Unpost(r.Context(), entity, id)
+		if errors.Is(err, storage.ErrScopedTablePartWriteDenied) {
+			writeError(w, http.StatusForbidden, "forbidden", "", 0)
+			return
+		}
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error(), "", 0)
 			return

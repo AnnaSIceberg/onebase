@@ -15,10 +15,13 @@ type LinkedDocumentPath struct {
 }
 
 type LinkedDocument struct {
-	Document *metadata.Entity
-	Links    []LinkedDocumentPath
-	Scope    *Predicate
-	Match    func(uuid.UUID) (bool, error)
+	Document   *metadata.Entity
+	RequireAll bool
+	TextKey    bool
+	Links      []LinkedDocumentPath
+	Scope      *Predicate
+	Match      func(uuid.UUID) (bool, error)
+	MatchText  func(string) (bool, error)
 }
 
 // List/query policies and individual object checks use the same visible links.
@@ -44,20 +47,41 @@ func (l *LinkedDocument) predicateSQL(d Dialect, reference string, args []any, n
 			return "", nil, nextArg, err
 		}
 		conditions := owner + ".deletion_mark = FALSE AND " + projection + " IS NOT NULL"
-		if scope != "" {
+		if l.TextKey {
+			conditions += " AND " + projection + " <> ''"
+		}
+		if l.RequireAll {
+			visible := "1"
+			if scope != "" {
+				visible = "CASE WHEN (" + scope + ") THEN 1 ELSE 0 END"
+			}
+			projection += " AS linked_id, " + visible + " AS visible"
+		} else if scope != "" {
 			conditions += " AND (" + scope + ")"
 		}
 		sources = append(sources, "SELECT "+projection+" FROM "+from+" WHERE "+conditions)
 		args = append(args, params...)
 		nextArg = next
 	}
-	condition := reference + " IN (" + strings.Join(sources, " UNION ALL ") + ")"
+	links := strings.Join(sources, " UNION ALL ")
+	if l.RequireAll {
+		links = "SELECT linked_id FROM (" + links + ") AS ob_link_scope GROUP BY linked_id HAVING MIN(visible) = 1"
+	}
+	condition := reference + " IN (" + links + ")"
 	return "COALESCE((" + condition + "), " + "FALSE" + ")", args, nextArg, nil
 }
 
 func (db *DB) HasLinkedDocument(ctx context.Context, linked *LinkedDocument, id uuid.UUID) (bool, error) {
+	return db.hasLinkedDocument(ctx, linked, idArg(db.dialect, id))
+}
+
+func (db *DB) HasLinkedDocumentText(ctx context.Context, linked *LinkedDocument, key string) (bool, error) {
+	return db.hasLinkedDocument(ctx, linked, key)
+}
+
+func (db *DB) hasLinkedDocument(ctx context.Context, linked *LinkedDocument, key any) (bool, error) {
 	d := db.dialect
-	condition, args, _, err := linked.predicateSQL(d, d.Placeholder(1), []any{idArg(d, id)}, 2)
+	condition, args, _, err := linked.predicateSQL(d, d.Placeholder(1), []any{key}, 2)
 	if err != nil {
 		return false, err
 	}

@@ -389,7 +389,7 @@ func fieldYAMLSchema(allowRequired bool) *yamlLintSchema {
 }
 
 func tablePartYAMLSchema(allowRequired bool) *yamlLintSchema {
-	return with(obj("name", "title"), map[string]*yamlLintSchema{
+	return with(obj("name", "title", "read_rows_by_reference", "write_visible_rows"), map[string]*yamlLintSchema{
 		"titles": freeMap(),
 		"fields": seq(fieldYAMLSchema(allowRequired)),
 	})
@@ -454,7 +454,7 @@ func registerYAMLSchema() *yamlLintSchema {
 }
 
 func infoRegisterYAMLSchema() *yamlLintSchema {
-	return with(obj("name", "title", "periodic", "recorder"), map[string]*yamlLintSchema{
+	return with(obj("name", "title", "periodic", "recorder", "shared_report_max_date"), map[string]*yamlLintSchema{
 		"titles":     freeMap(),
 		"dimensions": seq(fieldYAMLSchema(false)),
 		"resources":  seq(fieldYAMLSchema(false)),
@@ -2228,6 +2228,30 @@ func (p *projectEntityLookup) GetEntity(name string) *metadata.Entity {
 	for _, ent := range p.Entities {
 		if ent != nil && strings.EqualFold(ent.Name, name) {
 			return ent
+		}
+	}
+	return nil
+}
+
+func (p *projectEntityLookup) GetRegister(name string) *metadata.Register {
+	if p == nil {
+		return nil
+	}
+	for _, reg := range p.Registers {
+		if reg != nil && strings.EqualFold(reg.Name, name) {
+			return reg
+		}
+	}
+	return nil
+}
+
+func (p *projectEntityLookup) GetInfoRegister(name string) *metadata.InfoRegister {
+	if p == nil {
+		return nil
+	}
+	for _, reg := range p.InfoRegisters {
+		if reg != nil && strings.EqualFold(reg.Name, name) {
+			return reg
 		}
 	}
 	return nil

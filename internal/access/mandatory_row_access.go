@@ -1,0 +1,93 @@
+package access
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/ivantit66/onebase/internal/auth"
+	"github.com/ivantit66/onebase/internal/metadata"
+	"github.com/ivantit66/onebase/internal/storage"
+)
+
+func mandatoryRowAccess(lookup EntityLookup) *auth.MandatoryRowAccess {
+	if provider, ok := lookup.(interface {
+		MandatoryRowAccess() *auth.MandatoryRowAccess
+	}); ok {
+		return provider.MandatoryRowAccess()
+	}
+	return nil
+}
+
+func HasMandatoryRowPolicy(u *auth.User, lookup EntityLookup, kind, entity, op string) bool {
+	config := mandatoryRowAccess(lookup)
+	return config.AppliesTo(u) && config.Rules.HasPolicy(kind, entity, op)
+}
+
+// MandatoryRowAccessApplies reports whether the actor is subject to the
+// configured mandatory scope, including the live service-card exception.
+func MandatoryRowAccessApplies(ctx context.Context, u *auth.User, dc DecisionContext) (bool, error) {
+	return mandatoryRowAccessApplies(ctx, u, mandatoryRowAccess(dc.Lookup), dc)
+}
+
+func mandatoryRowAccessApplies(ctx context.Context, u *auth.User, config *auth.MandatoryRowAccess, dc DecisionContext) (bool, error) {
+	if !config.AppliesTo(u) {
+		return false, nil
+	}
+	exempt, err := serviceAccount(ctx, u, config.ServiceFlag, dc)
+	return !exempt && err == nil, err
+}
+
+func serviceAccount(ctx context.Context, u *auth.User, src *auth.UserCardSource, dc DecisionContext) (bool, error) {
+	if src == nil {
+		return false, nil
+	}
+	desc, err := selectUserCardDescriptor(src, dc.Lookup)
+	if err != nil {
+		return false, err
+	}
+	if desc.TablePart != nil || desc.Field.Type != metadata.FieldTypeBool {
+		return false, fmt.Errorf("service_flag must resolve to a boolean user_card field")
+	}
+	if dc.Resolver == nil {
+		return false, fmt.Errorf("service_flag requires a runtime resolver")
+	}
+	result, err := dc.Resolver.ReadUserCardSource(ctx, desc, u.ID)
+	if err != nil {
+		return false, rowSourceError{cause: err}
+	}
+	value, _ := result.Value.(bool)
+	return result.Available && value, nil
+}
+
+func applyMandatoryRowAccess(ctx context.Context, u *auth.User, kind, entity, op string, meta *metadata.Entity, dc DecisionContext, base Decision) (Decision, error) {
+	config := mandatoryRowAccess(dc.Lookup)
+	if config == nil {
+		return base, nil
+	}
+	policy, ok := config.Rules.Policy(kind, entity, op)
+	if !ok {
+		return base, nil
+	}
+	applies, err := mandatoryRowAccessApplies(ctx, u, config, dc)
+	if err != nil {
+		return Decision{}, err
+	}
+	if !applies {
+		return base, nil
+	}
+	prepared, missing, err := prepareCardPolicy(ctx, policy, u, meta, dc, false)
+	if err != nil {
+		return Decision{}, err
+	}
+	predicate := storage.Predicate{Deny: true}
+	if !missing {
+		predicate, err = compilePolicy(prepared, u, meta, dc.Lookup, rowLinkCompiler(ctx, u, dc, meta, op, false))
+		if err != nil {
+			return Decision{}, err
+		}
+	}
+	if base.Predicate != nil {
+		predicate = storage.Predicate{All: []storage.Predicate{*base.Predicate, predicate}}
+	}
+	return Decision{Allowed: true, Predicate: &predicate}, nil
+}

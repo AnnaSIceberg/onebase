@@ -1985,7 +1985,7 @@ func (s *Server) formEdit(w http.ResponseWriter, r *http.Request) {
 
 	tpRows := make(map[string][]map[string]any)
 	for _, tp := range entity.TableParts {
-		rows, err := s.store.GetTablePartRows(r.Context(), entity.Name, tp.Name, id, tp)
+		rows, err := s.getTablePartRowsForRead(r.Context(), entity, tp, id)
 		if err == nil {
 			tpRows[tp.Name] = rows
 		}
@@ -2318,7 +2318,7 @@ func (s *Server) postDocument(w http.ResponseWriter, r *http.Request) {
 	obj.Set("reference", selfRef)
 	tpRows := make(map[string][]map[string]any)
 	for _, tp := range entity.TableParts {
-		rows, loadErr := s.store.GetTablePartRows(r.Context(), entity.Name, tp.Name, id, tp)
+		rows, loadErr := s.getTablePartRowsForRead(r.Context(), entity, tp, id)
 		if loadErr != nil {
 			s.serverError(w, r, fmt.Errorf("post document %s: load table part %s: %w", id, tp.Name, loadErr))
 			return
@@ -2595,7 +2595,7 @@ func (s *Server) setRecordActivity(w http.ResponseWriter, r *http.Request) {
 
 	tablePartRows := make(map[string][]map[string]any, len(entity.TableParts))
 	for _, tablePart := range entity.TableParts {
-		rows, loadErr := s.store.GetTablePartRows(r.Context(), entity.Name, tablePart.Name, id, tablePart)
+		rows, loadErr := s.getTablePartRowsForRead(r.Context(), entity, tablePart, id)
 		if loadErr != nil {
 			s.serverError(w, r, loadErr)
 			return
@@ -2890,7 +2890,7 @@ func (s *Server) saveTablePartsDirect(ctx context.Context, entity *metadata.Enti
 		if rows == nil {
 			rows = []map[string]any{}
 		}
-		if err := s.store.UpsertTablePartRows(ctx, entity.Name, tp.Name, parentID, rows, tp); err != nil {
+		if err := s.entityService().PersistTablePartRows(ctx, entity, parentID, rows, tp); err != nil {
 			return err
 		}
 	}

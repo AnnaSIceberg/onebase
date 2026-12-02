@@ -145,8 +145,8 @@ type SourceRef struct {
 	Kind string
 	Name string
 	// TablePart — табличная часть объекта Name, если источник —
-	// «Справочник.Name.ТЧ». Право чтения и строковая политика — владельца,
-	// полевые политики — полей табличной части.
+	// «Справочник.Name.ТЧ». Право чтения относится к владельцу. Предикаты
+	// владельца и строк табличной части применяются независимо.
 	TablePart string
 }
 
@@ -1631,7 +1631,7 @@ func (tr *translator) tablePartSourceSQL(typeUpper string, tps tablePartSource, 
 	for _, f := range tps.tp.Fields {
 		cols = append(cols, metadata.ColumnName(f))
 	}
-	where := ""
+	var conditions []string
 	kind := sourcePermKind(typeUpper)
 	if pred := tr.sourceRowFilter(kind, tps.owner.Name); pred != nil {
 		cond, args, _, err := storage.PredicateSQLQualified(dialectOrDefault(tr.opts.Dialect), tps.owner, pred, len(tr.args)+1, "")
@@ -1641,8 +1641,25 @@ func (tr *translator) tablePartSourceSQL(typeUpper string, tps tablePartSource, 
 		tr.args = append(tr.args, args...)
 		tr.markRowApplied(kind, tps.owner.Name)
 		if cond != "" {
-			where = " WHERE parent_id IN (SELECT id FROM " + metadata.TableName(tps.owner.Name) + " WHERE " + cond + ")"
+			conditions = append(conditions, "parent_id IN (SELECT id FROM "+metadata.TableName(tps.owner.Name)+" WHERE "+cond+")")
 		}
+	}
+	source := SourceRef{Kind: kind, Name: tps.owner.Name, TablePart: tps.tp.Name}
+	if pred := tr.rowFilterForSource(source); pred != nil {
+		row := &metadata.Entity{Fields: tps.tp.Fields}
+		cond, args, _, err := storage.PredicateSQL(dialectOrDefault(tr.opts.Dialect), row, pred, len(tr.args)+1)
+		if err != nil {
+			return "", fmt.Errorf("row filter %s.%s.%s: %w", kind, tps.owner.Name, tps.tp.Name, err)
+		}
+		tr.args = append(tr.args, args...)
+		if cond != "" {
+			conditions = append(conditions, "("+cond+")")
+			tr.markScopedSourceApplied(source)
+		}
+	}
+	where := ""
+	if len(conditions) != 0 {
+		where = " WHERE " + strings.Join(conditions, " AND ")
 	}
 	return fmt.Sprintf("(SELECT %s FROM %s%s) AS %s", strings.Join(cols, ", "),
 		metadata.TablePartTableName(tps.owner.Name, tps.tp.Name), where, alias), nil
@@ -1667,27 +1684,38 @@ func (tr *translator) addRefSource(rd refDimInfo) {
 }
 
 func (tr *translator) sourceRowFilter(kind, name string) *storage.Predicate {
+	return tr.rowFilterForSource(SourceRef{Kind: kind, Name: name})
+}
+
+func (tr *translator) rowFilterForSource(source SourceRef) *storage.Predicate {
 	for src, pred := range tr.opts.RowFilters {
-		if src.Kind == kind && strings.EqualFold(src.Name, name) {
+		if sameRowFilterSource(src, source) {
 			return pred
 		}
 	}
 	return nil
 }
 
+func sameRowFilterSource(a, b SourceRef) bool {
+	return a.Kind == b.Kind && strings.EqualFold(a.Name, b.Name) && strings.EqualFold(a.TablePart, b.TablePart)
+}
+
 // markRowApplied фиксирует, что RLS-предикат источника реально внедрён в SQL.
 // Матчинг по kind+EqualFold(name) — как в sourceRowFilter, чтобы регистр имени
 // источника (токен запроса vs metadata) не расходился со сверкой.
 func (tr *translator) markRowApplied(kind, name string) {
-	if tr.rowFilterApplied(kind, name) {
-		return
-	}
-	tr.rowApplied = append(tr.rowApplied, SourceRef{Kind: kind, Name: name})
+	tr.markScopedSourceApplied(SourceRef{Kind: kind, Name: name})
 }
 
-func (tr *translator) rowFilterApplied(kind, name string) bool {
-	for _, s := range tr.rowApplied {
-		if s.Kind == kind && strings.EqualFold(s.Name, name) {
+func (tr *translator) markScopedSourceApplied(src SourceRef) {
+	if !tr.rowFilterApplied(src) {
+		tr.rowApplied = append(tr.rowApplied, src)
+	}
+}
+
+func (tr *translator) rowFilterApplied(source SourceRef) bool {
+	for _, current := range tr.rowApplied {
+		if sameRowFilterSource(current, source) {
 			return true
 		}
 	}
@@ -1705,11 +1733,12 @@ func (tr *translator) assertRowFiltersApplied() error {
 		return nil
 	}
 	for _, src := range tr.sources {
-		if tr.sourceRowFilter(src.Kind, src.Name) == nil {
-			continue
-		}
-		if !tr.rowFilterApplied(src.Kind, src.Name) {
+		owner := SourceRef{Kind: src.Kind, Name: src.Name}
+		if tr.rowFilterForSource(owner) != nil && !tr.rowFilterApplied(owner) {
 			return fmt.Errorf("строковая политика источника %s.%s не внедрена в запрос", src.Kind, src.Name)
+		}
+		if src.TablePart != "" && tr.rowFilterForSource(src) != nil && !tr.rowFilterApplied(src) {
+			return fmt.Errorf("строковая политика источника %s.%s.%s не внедрена в запрос", src.Kind, src.Name, src.TablePart)
 		}
 	}
 	return nil
@@ -3515,21 +3544,32 @@ func (tr *translator) genInfoSlice(ir *metadata.InfoRegister, args [][]tok, dire
 			conds = append(conds, s)
 		}
 	}
-	if s, err := tr.rowFilterCondition("inforeg", ir.Name, storage.InfoRegisterPredicateEntity(ir), ""); err != nil {
+	if ir.Periodic && len(dims) > 0 {
+		// The virtual table picks the latest/earliest row by dimension key.
+		// A resource may move out of scope without changing that key. Apply
+		// row access to the selected row so the slice cannot resurrect an
+		// older visible value. Explicit slice arguments still filter inputs.
+		selectCols := append([]string{"period"}, append(append([]string{}, selDims...), resCols...)...)
+		where := strings.Join(conds, " AND ")
+		const sliceAlias = "__ob_info_slice"
+		filter, err := tr.rowFilterCondition("inforeg", ir.Name, storage.InfoRegisterPredicateEntity(ir), sliceAlias)
+		if err != nil {
+			return "", "", fmt.Errorf("row filter %s: %w", ir.Name, err)
+		}
+		order := []string{"period " + direction}
+		if filter == "" {
+			return d.LatestPerKey(selectCols, dims, order, tableName, "", where), alias, nil
+		}
+		latest := d.LatestPerKey([]string{"*"}, dims, order, tableName, "", where)
+		return "SELECT " + strings.Join(selectCols, ", ") + " FROM (" + latest + ") AS " + sliceAlias + " WHERE " + filter, alias, nil
+	}
+
+	if filter, err := tr.rowFilterCondition("inforeg", ir.Name, storage.InfoRegisterPredicateEntity(ir), ""); err != nil {
 		return "", "", fmt.Errorf("row filter %s: %w", ir.Name, err)
-	} else if s != "" {
-		conds = append(conds, s)
+	} else if filter != "" {
+		conds = append(conds, filter)
 	}
 	where := strings.Join(conds, " AND ")
-
-	if ir.Periodic && len(dims) > 0 {
-		// SELECT (per dim) the row with latest/earliest period — uses
-		// d.LatestPerKey, which gives DISTINCT ON for PG and ROW_NUMBER()
-		// OVER (PARTITION BY) for SQLite.
-		// selDims: aliased col names for SELECT; dims: actual col names for PARTITION BY.
-		selectCols := append([]string{"period"}, append(append([]string{}, selDims...), resCols...)...)
-		return d.LatestPerKey(selectCols, dims, []string{"period " + direction}, tableName, "", where), alias, nil
-	}
 
 	// Non-periodic or no dimensions — plain SELECT.
 	var sb strings.Builder

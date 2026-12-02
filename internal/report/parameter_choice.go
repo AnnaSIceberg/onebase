@@ -37,6 +37,15 @@ func ValidateParamChoices(rep *Report, entities []*metadata.Entity) error {
 			return fmt.Errorf("parameter %s: choice target must be a catalog", p.Name)
 		}
 		for _, c := range p.ChoiceFilter {
+			if c.ExcludeIfReferencedBy != "" {
+				_, _, err := ResolveChoiceExclusion(c, e.Name, func(name string) *metadata.Entity {
+					return byEntity[strings.ToLower(name)]
+				})
+				if err != nil {
+					return fmt.Errorf("parameter %s: %w", p.Name, err)
+				}
+				continue
+			}
 			f := field(e, c.Field)
 			src, ok := byParam[c.Param]
 			if f == nil || f.RefEntity == "" || !ok || !strings.EqualFold(src.Type, "reference:"+f.RefEntity) {
@@ -49,6 +58,9 @@ func ValidateParamChoices(rep *Report, entities []*metadata.Entity) error {
 		}
 		for _, c := range p.ChoiceFilter {
 			key := strings.ToLower(c.Field)
+			if c.ExcludeIfReferencedBy != "" {
+				key = "exclude:" + strings.ToLower(c.ExcludeIfReferencedBy)
+			}
 			if seen[key] {
 				return fmt.Errorf("parameter %s: duplicate choice field %s", p.Name, c.Field)
 			}
@@ -72,6 +84,9 @@ func ValidateParamChoices(rep *Report, entities []*metadata.Entity) error {
 		}
 		visiting[name] = true
 		for _, c := range byParam[name].ChoiceFilter {
+			if c.ExcludeIfReferencedBy != "" {
+				continue
+			}
 			if err := visit(c.Param); err != nil {
 				return err
 			}
@@ -86,4 +101,20 @@ func ValidateParamChoices(rep *Report, entities []*metadata.Entity) error {
 		}
 	}
 	return nil
+}
+
+func ResolveChoiceExclusion(filter ParamChoiceFilter, target string, lookup func(string) *metadata.Entity) (*metadata.Entity, metadata.Field, error) {
+	name, field, ok := strings.Cut(filter.ExcludeIfReferencedBy, ".")
+	if !ok || filter.Param != "" || filter.Field != "" {
+		return nil, metadata.Field{}, fmt.Errorf("choice exclusion requires catalog.field as a separate condition")
+	}
+	source := lookup(name)
+	if source != nil && source.Kind == metadata.KindCatalog {
+		for _, candidate := range source.Fields {
+			if strings.EqualFold(candidate.Name, field) && strings.EqualFold(candidate.RefEntity, target) {
+				return source, candidate, nil
+			}
+		}
+	}
+	return nil, metadata.Field{}, fmt.Errorf("invalid catalog reference for choice exclusion")
 }
