@@ -284,7 +284,7 @@ func (g *documentHierarchy) children(frontier []*hierarchyNode) error {
 			g.truncated = true
 			break
 		}
-		groups := make(map[string][]string)
+		groups := make(map[string][]any)
 		for _, node := range frontier {
 			groups[node.ref.entity] = append(groups[node.ref.entity], node.ref.id.String())
 		}
@@ -321,7 +321,7 @@ func (g *documentHierarchy) children(frontier []*hierarchyNode) error {
 	return nil
 }
 
-func (g *documentHierarchy) findChildren(found map[hierarchyRef]map[hierarchyRef]bool, link hierarchyLink, ids []string) error {
+func (g *documentHierarchy) findChildren(found map[hierarchyRef]map[hierarchyRef]bool, link hierarchyLink, ids []any) error {
 	source := "Документ." + link.owner
 	if link.tablePart != "" {
 		source += "." + link.tablePart

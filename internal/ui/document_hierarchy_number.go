@@ -113,7 +113,7 @@ func (g *documentHierarchy) findNumberChildren(found map[hierarchyRef]map[hierar
 		}
 	}
 	for branch, parents := range byBranch {
-		numbers := make([]string, 0, len(parents))
+		numbers := make([]any, 0, len(parents))
 		for number := range parents {
 			numbers = append(numbers, number)
 		}
