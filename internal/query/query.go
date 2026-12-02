@@ -4837,7 +4837,14 @@ func (tr *translator) sqliteRegisterDateBetweenColumn(idx int) bool {
 	if name != "период" && name != "period" {
 		return false
 	}
-	_, source, _ := tr.columnSourceAt(idx, name, tr.columnQualifierAt(idx))
+	qualifier := tr.columnQualifierAt(idx)
+	if qualifier == "" {
+		scope, ok := tr.sourceCtx.scopeIDAt(idx)
+		if !ok || len(tr.columnSources[scope]) != 1 {
+			return false
+		}
+	}
+	_, source, _ := tr.columnSourceAt(idx, name, qualifier)
 	pos := source.tokenPos
 	if source.fields == nil || pos < 0 || pos+2 >= len(tr.tokens) || !isInfoRegType(upperFast(tr.tokens[pos].val)) {
 		return false

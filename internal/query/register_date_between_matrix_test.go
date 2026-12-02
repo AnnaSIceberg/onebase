@@ -205,7 +205,7 @@ func TestPeriodicInfoRegisterImplicitPeriodBoundaries(t *testing.T) {
 				require.NoError(t, err)
 			}
 		}
-		for _, field := range []string{"Р.Период", "Р.period"} {
+		for _, field := range []string{"Р.Период", "Р.period", "Период"} {
 			sql, err := query.Compile("ВЫБРАТЬ Р.Метка ИЗ РегистрСведений.ДневныеПоказатели КАК Р ГДЕ "+
 				field+" МЕЖДУ &Начало И &Конец УПОРЯДОЧИТЬ ПО Р.Период",
 				query.CompileOpts{InfoRegs: []*metadata.InfoRegister{reg}, Dialect: db.Dialect(),
