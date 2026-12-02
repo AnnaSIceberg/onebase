@@ -19,6 +19,62 @@ func (referenceWhereTestCard) ReadUserCardSource(context.Context, storage.UserCa
 	return storage.UserCardValue{Available: true, Values: []any{"mine"}}, nil
 }
 
+func TestInfoRegisterWriteChecksOwnerTablePart(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		ctx := t.Context()
+		externalKey := metadata.Field{Name: "ExternalKey", Type: metadata.FieldTypeString}
+		direction := metadata.Field{Name: "Direction", Type: metadata.FieldTypeString}
+		part := metadata.TablePart{Name: "Directions", Fields: []metadata.Field{direction}}
+		owner := &metadata.Entity{Name: "StateOwner", Kind: metadata.KindCatalog,
+			Fields: []metadata.Field{externalKey}, TableParts: []metadata.TablePart{part}}
+		reg := &metadata.InfoRegister{Name: "OwnerState",
+			Dimensions: []metadata.Field{{Name: "OperatorKey", Type: metadata.FieldTypeString}}}
+		if err := db.Migrate(ctx, []*metadata.Entity{owner}); err != nil {
+			t.Fatal(err)
+		}
+		for _, fixture := range []struct {
+			key, direction string
+		}{
+			{"own", "mine"}, {"foreign", "other"}, {"unassigned", ""},
+		} {
+			id := uuid.New()
+			if err := db.Upsert(ctx, owner.Name, id, map[string]any{"ExternalKey": fixture.key}, owner); err != nil {
+				t.Fatal(err)
+			}
+			if fixture.direction != "" {
+				rows := []map[string]any{{"Direction": fixture.direction}}
+				if err := db.UpsertTablePartRows(ctx, owner.Name, part.Name, id, rows, part); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+
+		var policy auth.RowPolicy
+		if err := yaml.Unmarshal([]byte(`table_part_exists:
+  name: Directions
+  where: {field: Direction, op: eq, value: {literal: mine}}
+  owner_value: {catalog: StateOwner, source_field: OperatorKey, owner_field: ExternalKey}
+`), &policy); err != nil {
+			t.Fatal(err)
+		}
+		user := &auth.User{ID: uuid.NewString(), Roles: []*auth.Role{{Permissions: auth.Permission{
+			InfoRegs:  map[string][]string{reg.Name: {"write"}},
+			RowAccess: auth.RowAccess{InfoRegs: map[string]auth.RowPolicies{reg.Name: {"write": policy}}},
+		}}}}
+		target := storage.InfoRegisterPredicateEntity(reg)
+		dc := access.DecisionContext{Lookup: testEntityLookup{owner.Name: owner}, TableParts: db}
+		decision, err := access.DecideWithContext(ctx, user, "inforeg", reg.Name, "write", target, dc)
+		if err != nil || !decision.Allowed || decision.Predicate == nil {
+			t.Fatalf("write scope: %+v, %v", decision, err)
+		}
+		for _, key := range []string{"own", "foreign", "unassigned", "missing"} {
+			if got := storage.MatchPredicate(map[string]any{"OperatorKey": key}, decision.Predicate); got != (key == "own") {
+				t.Errorf("write allowed for %q: %t", key, got)
+			}
+		}
+	})
+}
+
 func TestReferenceWhereTypedKeyAndTablePartMatrix(t *testing.T) {
 	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
 		ctx := t.Context()
