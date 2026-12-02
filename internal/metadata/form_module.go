@@ -843,6 +843,12 @@ func (o FormOption) Label() string {
 
 // FormAction — переопределение стандартного действия формы объекта (issue #151).
 type FormAction struct {
+	// Hierarchy actions use a nonempty allowlist or an explicit admin grant.
+	Roles            []string                 `yaml:"roles,omitempty"`
+	IncludeAdmin     bool                     `yaml:"include_admin,omitempty"`
+	DescriptionField string                   `yaml:"description_field,omitempty"`
+	NumberLink       *FormHierarchyNumberLink `yaml:"number_link,omitempty"`
+	CheckCreate      bool                     `yaml:"check_create,omitempty"`
 	// Visible — показывать ли кнопку действия. nil = поведение по умолчанию
 	// (для delete — по праву CanDelete). false = скрыть кнопку.
 	Visible *bool `yaml:"visible,omitempty"`
@@ -851,6 +857,14 @@ type FormAction struct {
 	// права «Провести» и у помеченного на удаление документа «ОК» остаётся
 	// записью. У непроводимой сущности ключ игнорируется (check предупреждает).
 	Post *bool `yaml:"post,omitempty"`
+}
+
+// FormHierarchyNumberLink describes a legacy document number stored as text.
+// The source and target both use BranchField. Ambiguous numbers stay unlinked.
+type FormHierarchyNumberLink struct {
+	Field       string `yaml:"field"`
+	Document    string `yaml:"document"`
+	BranchField string `yaml:"branch_field"`
 }
 
 // OKPosts — «ОК» формы проводит документ (actions.ok.post: true).
