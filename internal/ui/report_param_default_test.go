@@ -276,7 +276,7 @@ func TestУмолчаниеПараметраОтчёта_СсылкаВыгру
 // Помощники: умолчания без констант — резолвер nil, ошибки быть не должно.
 func mustReportValues(t *testing.T, r *http.Request, rep *reportpkg.Report) map[string]any {
 	t.Helper()
-	v, err := reportParamValuesFromRequest(r, rep, nil)
+	v, err := reportParamValuesFromRequest(r, rep.Params, nil)
 	if err != nil {
 		t.Fatalf("reportParamValuesFromRequest: %v", err)
 	}

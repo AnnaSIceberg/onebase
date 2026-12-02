@@ -39,12 +39,7 @@ func (s *Server) reportForm(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, s.errText(r, err), 400)
 			return
 		}
-		values, verr := reportParamValuesFromRequest(r, rep, s.constantResolver(r.Context()))
-		if verr != nil {
-			s.serverError(w, r, verr)
-			return
-		}
-		s.runReport(w, r, rep, values)
+		s.runReport(w, r, rep)
 		return
 	}
 	user := currentUserLogin(r)
@@ -64,12 +59,13 @@ func (s *Server) reportForm(w http.ResponseWriter, r *http.Request) {
 	// пресетов — строим сразу. Варианты/пресеты требуют формы с выбором.
 	autoReport := len(rep.InputParams()) == 0 && len(rep.Variants) == 0 && len(presets) == 0
 	if autoReport && ((supportsSettings && rep.FormActions == nil) || s.legacyEntityUI(r) || r.URL.Query().Get("__ob_report_form") != "1") {
-		s.runReport(w, r, rep, map[string]any{})
+		s.runReport(w, r, rep)
 		return
 	}
 	// Умолчания видны сразу при открытии отчёта: поле «На дату» заполнено, и его
 	// можно изменить до первого построения.
-	defaults, derr := reportParamDefaults(rep.Params, s.constantResolver(r.Context()))
+	variant := r.FormValue("__variant")
+	defaults, derr := reportParamDefaults(rep.ParamsForVariant(variant), s.constantResolver(r.Context()))
 	if derr != nil {
 		s.serverError(w, r, derr)
 		return
@@ -82,8 +78,8 @@ func (s *Server) reportForm(w http.ResponseWriter, r *http.Request) {
 		"Report":           rep,
 		"ReportAutoResult": autoReport,
 		"ParamValues":      defaults,
-		"ReportParams":     s.buildReportParams(r.Context(), s.resolveLang(r), rep.Params, defaults, rep),
-		"ActiveVariant":    r.FormValue("__variant"),
+		"ReportParams":     s.buildReportFormParams(r.Context(), r, rep, defaults, false),
+		"ActiveVariant":    variant,
 		"ReportPresets":    presets,
 		"ActivePresetID":   activePresetID,
 		"ActivePreset":     activePreset,
@@ -103,12 +99,7 @@ func (s *Server) reportRun(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, s.errText(r, err), 400)
 		return
 	}
-	values, verr := reportParamValuesFromRequest(r, rep, s.constantResolver(r.Context()))
-	if verr != nil {
-		s.serverError(w, r, verr)
-		return
-	}
-	s.runReport(w, r, rep, values)
+	s.runReport(w, r, rep)
 }
 
 // constantResolver — источник значений констант для подстановки
@@ -183,9 +174,9 @@ func reportParamRequestValue(r *http.Request, p reportpkg.Param) (string, bool) 
 	return "", false
 }
 
-func reportParamValuesFromRequest(r *http.Request, rep *reportpkg.Report, res scheduler.ConstantResolver) (map[string]any, error) {
-	paramValues := make(map[string]any, len(rep.Params))
-	for _, p := range rep.Params {
+func reportParamValuesFromRequest(r *http.Request, params []reportpkg.Param, res scheduler.ConstantResolver) (map[string]any, error) {
+	paramValues := make(map[string]any, len(params))
+	for _, p := range params {
 		if p.Context != nil {
 			continue
 		}
@@ -236,7 +227,7 @@ func reportSettingsForTabularResult(rep *reportpkg.Report) bool {
 	return false
 }
 
-func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpkg.Report, paramValues map[string]any) {
+func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpkg.Report) {
 	opCtx, finish, ok := s.beginOperation(r, opReportRun, rep.Name)
 	if !ok {
 		http.Error(w, "слишком много одновременно выполняемых отчётов, повторите позже", http.StatusTooManyRequests)
@@ -248,27 +239,6 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 	opTruncated := false
 	var opAttrs []slog.Attr
 	defer func() { finish(opStatus, opRows, opTruncated, opAttrs...) }()
-	// Bind before every execution path, including result_proc in runtime.
-	var contextErr error
-	paramValues, contextErr = reportpkg.ResolveContextParams(opCtx, rep, paramValues, s.reg, s.store)
-	if contextErr != nil {
-		opStatus = "error"
-		http.Error(w, reportpkg.ContextErrorText(contextErr), http.StatusForbidden)
-		return
-	}
-
-	if err := reportpkg.ValidateEnumParams(rep.Params, paramValues, s.reg); err != nil {
-		opStatus = "error"
-		http.Error(w, s.errText(r, err), http.StatusBadRequest)
-		return
-	}
-
-	if err := s.validateReportChoiceValues(opCtx, rep, paramValues); err != nil {
-		opStatus = "error"
-		http.Error(w, s.errText(r, err), http.StatusBadRequest)
-		return
-	}
-
 	// Выбранный вариант компоновки (параметр __variant); пусто → основной.
 	variant := r.FormValue("__variant") //nolint:gosec // G120: предел тела ставит вызывающий обработчик; gosec видит только присваивание r.Body в той же функции
 	user := currentUserLogin(r)
@@ -304,6 +274,33 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 	if settings != nil {
 		variant = settings.Variant
 	}
+	paramValues, err := reportParamValuesFromRequest(r, rep.ParamsForVariant(variant), s.constantResolver(opCtx))
+	if err != nil {
+		opStatus = "error"
+		s.serverError(w, r, err)
+		return
+	}
+	// Bind before every execution path, including result_proc in runtime.
+	var contextErr error
+	paramValues, contextErr = reportpkg.ResolveContextParams(opCtx, rep, paramValues, s.reg, s.store)
+	if contextErr != nil {
+		opStatus = "error"
+		http.Error(w, reportpkg.ContextErrorText(contextErr), http.StatusForbidden)
+		return
+	}
+
+	if err := reportpkg.ValidateEnumParams(rep.Params, paramValues, s.reg); err != nil {
+		opStatus = "error"
+		http.Error(w, s.errText(r, err), http.StatusBadRequest)
+		return
+	}
+
+	if err := s.validateReportChoiceValues(opCtx, rep, paramValues); err != nil {
+		opStatus = "error"
+		http.Error(w, s.errText(r, err), http.StatusBadRequest)
+		return
+	}
+
 	rep = rep.WithVariantRenderer(variant)
 	comp := effectiveComposition(rep, settings)
 	settingsJSON := reportSettingsPanelJSON(rep, settings)
@@ -374,7 +371,7 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 		}
 	}
 	compiled, err := s.compileReportVariantQuery(opCtx, rep, variant, queryValues, settings)
-	reportParams := s.buildReportParams(opCtx, s.resolveLang(r), rep.Params, paramValues, rep)
+	reportParams := s.buildReportFormParams(opCtx, r, rep, paramValues, true)
 	if err != nil {
 		opStatus = "error"
 		s.render(w, r, "page-report", map[string]any{
@@ -701,6 +698,54 @@ type reportParamUI struct {
 	// RefEntity — имя сущности (для IsRef), используется на UI для лупы
 	// в picker'е (открытие карточки через /ui/_ref-open/<entity>/<id>).
 	RefEntity string
+	// Nonempty only for untouched dates with an override in a report variant.
+	VariantDefaults map[string]string
+}
+
+// Only track date parameters whose defaults can change with the variant.
+func (s *Server) buildReportFormParams(ctx context.Context, r *http.Request, rep *reportpkg.Report, values map[string]any, submitted bool) []reportParamUI {
+	params := s.buildReportParams(ctx, s.resolveLang(r), rep.Params, values, rep)
+	if len(rep.Variants) == 0 {
+		return params
+	}
+	res := s.constantResolver(ctx)
+	for i, ui := range params {
+		param := ui.Choice
+		enhancedDate := param.Type == "string" && param.Enhanced.DateOnly && !s.legacyEntityUI(r)
+		if !ui.IsDate && !ui.IsDateTime && !enhancedDate {
+			continue
+		}
+		if submitted {
+			if _, present := reportParamRequestValue(r, param); present {
+				continue
+			}
+		}
+		defaults := make(map[string]string)
+		for _, variant := range rep.Variants {
+			raw, overridden := variant.ParamDefaults[param.Name]
+			if !overridden || raw == param.Default {
+				continue
+			}
+			override := param
+			override.Default = raw
+			// An invalid inactive default is reported by the normal run handler if selected.
+			value, _ := reportParamDefault(override, res)
+			if enhancedDate {
+				value = parseDateInputValue(value)
+			}
+			defaults[variant.Name] = value
+		}
+		if len(defaults) == 0 {
+			continue
+		}
+		value, _ := reportParamDefault(param, res)
+		if enhancedDate {
+			value = parseDateInputValue(value)
+		}
+		defaults[""] = value
+		params[i].VariantDefaults = defaults
+	}
+	return params
 }
 
 // buildReportParams builds UI-ready param descriptors with bounded reference options.
@@ -814,7 +859,7 @@ func (s *Server) reportExportRows(ctx context.Context, r *http.Request, rep *rep
 	if stats != nil {
 		stats.composition = comp
 	}
-	paramValues, err := s.reportExportParamValues(ctx, r, rep)
+	paramValues, err := s.reportExportParamValues(ctx, r, rep, variant)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -903,14 +948,15 @@ func (s *Server) reportExportRows(ctx context.Context, r *http.Request, rep *rep
 	return cols, flat, nil
 }
 
-func (s *Server) reportExportParamValues(ctx context.Context, r *http.Request, rep *reportpkg.Report) (map[string]any, error) {
-	paramValues := make(map[string]any, len(rep.Params))
+func (s *Server) reportExportParamValues(ctx context.Context, r *http.Request, rep *reportpkg.Report, variant string) (map[string]any, error) {
+	params := rep.ParamsForVariant(variant)
+	paramValues := make(map[string]any, len(params))
 	// Ссылка выгрузки — снимок формы: reportParamQuery выкладывает в неё ВСЕ
 	// объявленные параметры, включая пустые. Поэтому здесь работает то же
 	// правило, что и на экране: умолчание подставляется, только если параметра в
 	// ссылке нет вовсе (прямой вызов /export/excel без параметров).
 	qs := r.URL.Query()
-	for _, p := range rep.Params {
+	for _, p := range params {
 		if p.Context != nil {
 			continue
 		}

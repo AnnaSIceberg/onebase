@@ -149,7 +149,7 @@ func (s *Server) validateReportResultSettings(r *http.Request, rep *reportpkg.Re
 	if settings == nil || (len(settings.Filters) == 0 && len(settings.Sort) == 0) {
 		return nil
 	}
-	values, err := reportParamValuesFromRequest(r, rep, s.constantResolver(r.Context()))
+	values, err := reportParamValuesFromRequest(r, rep.ParamsForVariant(settings.Variant), s.constantResolver(r.Context()))
 	if err != nil {
 		return err
 	}
