@@ -468,6 +468,7 @@ func (s *Server) Mount(r chi.Router) {
 	// the browser cannot choose an arbitrary lifecycle event name, and the
 	// response carries a one-shot decision tied to an intent UUID.
 	r.Post("/ui/{kind}/{entity}/form-close-intent", withServerTiming(s.handleManagedFormCloseIntent))
+	r.Get("/ui/document/{entity}/{id}/hierarchy", s.documentHierarchy)
 	r.Get("/ui/register/{name}", s.registerMovements)
 	r.Get("/ui/register/{name}/balances", s.registerBalances)
 	r.Get("/ui/inforeg/{name}", s.infoRegList)
