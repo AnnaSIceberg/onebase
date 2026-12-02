@@ -33,19 +33,21 @@ func compileInfoRegisterLink(ctx context.Context, user *auth.User, dc DecisionCo
 	deny := storage.Predicate{Deny: true}
 	lookup, ok := dc.Lookup.(linkedInfoRegisterLookup)
 	keyName := strings.TrimSpace(p.Field)
+	src := p.LinkedInfoRegister
+	atFieldName := strings.TrimSpace(src.AtField)
 	useRowID := source != nil && (source.Kind == metadata.KindCatalog || source.Kind == metadata.KindDocument) &&
 		strings.EqualFold(keyName, "id")
-	if !ok || source == nil || (op != "read" && !(op == "mark" && useRowID)) || p.LinkedDocument != nil || p.LinkedCatalog != nil ||
+	datedWrite := source != nil && source.Kind == "inforeg" && op == "write" && atFieldName != ""
+	if !ok || source == nil || (op != "read" && !(op == "mark" && useRowID) && !datedWrite) || p.LinkedDocument != nil || p.LinkedCatalog != nil ||
 		len(p.All) != 0 || len(p.Any) != 0 || p.Not != nil ||
 		p.Op != "" || p.SameAs != "" || p.Value.User != "" || p.Value.UserAttr != "" ||
 		p.Value.UserCard != nil || p.Value.LiteralSet || p.Value.Literal != nil || p.Value.List != nil {
-		return deny, fmt.Errorf("linked_inforeg requires a read predicate on one field or a mark predicate on a row ID")
+		return deny, fmt.Errorf("linked_inforeg requires a read predicate, a mark predicate on a row ID or a dated information register write predicate")
 	}
 	if ctx.Value(linkedInfoRegisterScopeKey{}) != nil {
 		return deny, fmt.Errorf("nested linked_inforeg is not supported")
 	}
 
-	src := p.LinkedInfoRegister
 	key, keyOK := concreteField(source, keyName)
 	if useRowID {
 		key, keyOK = metadata.Field{Name: "id", RefEntity: source.Name}, true
@@ -54,7 +56,6 @@ func compileInfoRegisterLink(ctx context.Context, user *auth.User, dc DecisionCo
 	if !keyOK || register == nil {
 		return deny, fmt.Errorf("linked_inforeg requires an existing field and information register")
 	}
-	atFieldName := strings.TrimSpace(src.AtField)
 	if atFieldName == "" && key.RefEntity == "" && key.Type != metadata.FieldTypeString {
 		return deny, fmt.Errorf("linked_inforeg without at_field requires a string key, a typed reference or a row id")
 	}

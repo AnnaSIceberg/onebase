@@ -139,3 +139,31 @@ func TestLinkedInfoRegisterValidatesTypedRowID(t *testing.T) {
 		t.Fatal("linked register accepted a dimension that refers to a different catalog")
 	}
 }
+
+func TestDatedLinkedInfoRegisterAllowsInfoRegisterWrite(t *testing.T) {
+	master := &metadata.Entity{Name: "Master", Kind: metadata.KindCatalog}
+	key := metadata.Field{Name: "Master", RefEntity: master.Name}
+	history := &metadata.InfoRegister{Name: "Assignments", Periodic: true, Dimensions: []metadata.Field{key}}
+	shifts := &metadata.InfoRegister{Name: "Shifts", Dimensions: []metadata.Field{
+		key, {Name: "Day", Type: metadata.FieldTypeDate},
+	}}
+	source := storage.InfoRegisterPredicateEntity(shifts)
+	lookup := registerLinksLookup{
+		scopedLookup: scopedLookup{entities: map[string]*metadata.Entity{master.Name: master}},
+		register:     history,
+	}
+	decision := DecisionContext{Lookup: lookup}
+	policy := auth.RowPolicy{Field: key.Name, LinkedInfoRegister: &auth.RowLinkedInfoRegister{
+		Name: history.Name, Field: key.Name, AtField: "Day",
+	}}
+	if _, err := compileInfoRegisterLink(t.Context(), lintUser(), decision, "write", true, policy, source); err != nil {
+		t.Fatalf("dated register write policy: %v", err)
+	}
+	if _, err := compileInfoRegisterLink(t.Context(), lintUser(), decision, "delete", true, policy, source); err == nil {
+		t.Fatal("accepted dated link for delete")
+	}
+	policy.LinkedInfoRegister.AtField = ""
+	if _, err := compileInfoRegisterLink(t.Context(), lintUser(), decision, "write", true, policy, source); err == nil {
+		t.Fatal("accepted undated link for write")
+	}
+}
