@@ -654,6 +654,7 @@ func runtimeQueueConfigFromApp(app *project.AppConfig) jobqueue.Config {
 		return cfg
 	}
 	q := app.Queue
+	cfg.DedicatedJobs = q.DedicatedJobs
 	if q.Workers != nil {
 		cfg.Workers = *q.Workers
 	}

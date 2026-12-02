@@ -255,11 +255,27 @@ func (db *DB) liveJobTaskByKey(ctx context.Context, key string) (*JobTask, error
 // FOR UPDATE SKIP LOCKED — конкуренты пропускают занятые строки вместо ожидания;
 // на SQLite писатель один, и его же файловая блокировка даёт ту же гарантию.
 func (db *DB) ClaimJobTasks(ctx context.Context, worker string, limit int, nowMs, leaseUntilMs int64) ([]JobTask, error) {
+	return db.ClaimJobTasksByName(ctx, worker, limit, nowMs, leaseUntilMs, nil)
+}
+
+// ClaimJobTasksByName захватывает готовые задачи с указанными именами.
+// Пустой список отключает фильтр.
+func (db *DB) ClaimJobTasksByName(ctx context.Context, worker string, limit int, nowMs, leaseUntilMs int64, names []string) ([]JobTask, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
 	d := db.dialect
-	attemptToken := uuid.NewString()
+	args := []any{uuid.NewString(), nowMs, leaseUntilMs, worker, nowMs}
+	nameFilter := ""
+	if len(names) > 0 {
+		placeholders := make([]string, 0, len(names))
+		for _, name := range names {
+			placeholders = append(placeholders, d.Placeholder(len(args)+1))
+			args = append(args, name)
+		}
+		nameFilter = " AND job_name IN (" + strings.Join(placeholders, ", ") + ")"
+	}
+	args = append(args, limit)
 	skipLocked := ""
 	if d.Name() == "postgres" {
 		skipLocked = " FOR UPDATE SKIP LOCKED"
@@ -276,14 +292,14 @@ func (db *DB) ClaimJobTasks(ctx context.Context, worker string, limit int, nowMs
 			cancel_requested = %s
 		WHERE id IN (
 			SELECT id FROM _job_queue
-			WHERE status = 'pending' AND available_at <= %s
+			WHERE status = 'pending' AND available_at <= %s%s
 			ORDER BY available_at, created_at
 			LIMIT %s%s
 		)
 		RETURNING %s`,
 		d.Placeholder(1), d.Placeholder(2), d.Placeholder(3), d.Placeholder(4), boolFalseLit(d),
-		d.Placeholder(5), d.Placeholder(6), skipLocked, jobTaskColumns)
-	rows, err := db.Query(ctx, q, attemptToken, nowMs, leaseUntilMs, worker, nowMs, limit)
+		d.Placeholder(5), nameFilter, d.Placeholder(len(args)), skipLocked, jobTaskColumns)
+	rows, err := db.Query(ctx, q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("job queue: захват задач: %w", err)
 	}
