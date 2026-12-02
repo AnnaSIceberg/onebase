@@ -217,7 +217,7 @@ func allSchemas() map[string]map[string]any {
 				},
 			},
 			"options":    arrayOf(stringSchema("Значение")),
-			"period_end": boolSchema("Использовать конец дня (23:59:59) при передаче календарной даты"),
+			"period_end": boolSchema("Для date и календарного ввода datetime — использовать конец выбранного дня (23:59:59)"),
 			"enhanced": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
 				"date_only": boolSchema("Календарь для string или datetime вне ролей с прежним интерфейсом"),
 			}},
