@@ -35,9 +35,11 @@ func rowLinkCompiler(ctx context.Context, user *auth.User, dc DecisionContext, r
 		}
 		if p.TablePart != nil {
 			// A reference policy reads the existing related object even when
-			// authorizing a write to its dependent record.
+			// authorizing a write to its dependent record. An information
+			// register's owner_value also reads a separate catalog.
 			relationOp := op
-			if op == "write" && !strings.EqualFold(source.Name, root.Name) {
+			if op == "write" && source != nil && root != nil &&
+				(!strings.EqualFold(source.Name, root.Name) || root.Kind == "inforeg" && p.TablePart.OwnerValue != nil) {
 				relationOp = "read"
 			}
 			return compileTablePartExists(ctx, p, source, user, dc, relationOp, lint)
