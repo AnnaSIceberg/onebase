@@ -38,13 +38,10 @@ func reportMeasureOptions(base, effective *reportpkg.Composition, fields []resul
 			return
 		}
 		seen[key] = true
-		if label == "" {
-			label = labels[key]
+		if label == "" || strings.EqualFold(label, field) {
+			label = firstNonEmpty(labels[key], label)
 		}
-		if label == "" {
-			label = capitalize(field)
-		}
-		options = append(options, reportMeasureOption{Field: field, Label: label, Checked: checked})
+		options = append(options, reportMeasureOption{Field: field, Label: reportMeasureCaption(field, label), Checked: checked})
 	}
 	for _, measure := range effective.Measures {
 		add(measure.Field, measure.Title, true)
@@ -56,6 +53,18 @@ func reportMeasureOptions(base, effective *reportpkg.Composition, fields []resul
 		add(field.Name, "", false)
 	}
 	return options
+}
+
+// Only turn bare identifiers into captions. Report authors and saved variants
+// can already supply a distinct title.
+func reportMeasureCaption(field, label string) string {
+	if label == "" {
+		label = field
+	}
+	if strings.EqualFold(field, label) {
+		return capitalize(splitCamel(strings.ReplaceAll(label, "_", " ")))
+	}
+	return label
 }
 
 func reportGroupingOptions(columns []string, labels map[string]string, mask access.QueryMaskPlan) []reportSortField {

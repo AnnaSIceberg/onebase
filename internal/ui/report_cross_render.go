@@ -52,7 +52,7 @@ func renderCrossTablePresented(cr *compose.CrossResult, spec *report.Composition
 	// его убирает).
 	for _, m := range crossTotalMeasures(spec) {
 		b.WriteString(`<th class="num rc-row-total" style="` + html.EscapeString(measureAlign(m)) + `">` +
-			html.EscapeString(crossTotalTitle(presentation.grandTitle(), m, multiMeasure)) + `</th>`)
+			html.EscapeString(crossTotalTitle(presentation, m, multiMeasure)) + `</th>`)
 	}
 	b.WriteString(`</tr></thead><tbody>`)
 
@@ -123,7 +123,7 @@ func crossColTitle(c compose.CrossCol, m report.Measure, multiMeasure bool, spec
 	}
 	title := strings.Join(parts, " / ")
 	if multiMeasure {
-		title += " · " + measureTitle(m)
+		title += " · " + presentation.measureTitle(m)
 	}
 	return title
 }
@@ -137,9 +137,10 @@ func writeCrossTotals(b *strings.Builder, totals map[string]any, spec *report.Co
 
 // crossTotalTitle — подпись колонки итога строки; при нескольких показателях
 // добавляется название показателя, как у обычных колонок.
-func crossTotalTitle(title string, m report.Measure, multiMeasure bool) string {
+func crossTotalTitle(presentation reportCompositionPresentation, m report.Measure, multiMeasure bool) string {
+	title := presentation.grandTitle()
 	if multiMeasure {
-		return title + " · " + measureTitle(m)
+		return title + " · " + presentation.measureTitle(m)
 	}
 	return title
 }
