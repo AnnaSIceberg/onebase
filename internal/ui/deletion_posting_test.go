@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/ivantit66/onebase/internal/dsl/ast"
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
 	"github.com/ivantit66/onebase/internal/entityservice"
@@ -18,6 +19,51 @@ import (
 	"github.com/ivantit66/onebase/internal/runtime"
 	"github.com/ivantit66/onebase/internal/storage"
 )
+
+func TestListDeletionMarkRestoresSearchAndAudits(t *testing.T) {
+	ctx, db, server, proxy, entity := newPostingDoc(t)
+	if err := db.EnsureAuditSchema(ctx); err != nil {
+		t.Fatal(err)
+	}
+	id := postOne(t, proxy).obj.ID
+	server.cfg = Config{AppName: "test"}
+	router := chi.NewRouter()
+	server.Mount(router)
+	query := url.Values{"q": {"Авито_2"}, "f.Номер.eq": {"123"}}
+	list := &url.URL{Scheme: "http", Host: "example.com", Path: listURL(entity), RawQuery: query.Encode()}
+	actionURL := list.Path + "/" + id.String() + "/delete"
+	for _, mark := range []string{"1", "1", "0"} {
+		req := httptest.NewRequest(http.MethodPost, actionURL+"?mark="+mark, nil)
+		req.Header.Set("Referer", list.String())
+		req = req.WithContext(storage.WithAuditUser(req.Context(), "", "list-operator"))
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != list.RequestURI() {
+			t.Fatalf("mark=%s: status=%d Location=%q, want 303 %q", mark, rec.Code, rec.Header().Get("Location"), list.RequestURI())
+		}
+		got, err := db.IsMarkedForDeletion(ctx, entity.Name, id)
+		if err != nil || got != (mark == "1") {
+			t.Fatalf("mark=%s: stored=%v error=%v", mark, got, err)
+		}
+	}
+	entries, err := db.AuditByRecord(ctx, entity.Name, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, _ = redactAuditEntries(nil, entity, entries)
+	transitions := map[[2]any]int{}
+	for _, entry := range entries {
+		if entry.Field == "deletion_mark" {
+			if entry.Action != "update" || entry.UserLogin != "list-operator" {
+				t.Fatalf("unexpected deletion mark audit: %+v", entry)
+			}
+			transitions[[2]any{entry.OldValue, entry.NewValue}]++
+		}
+	}
+	if len(transitions) != 2 || transitions[[2]any{false, true}] != 1 || transitions[[2]any{true, false}] != 1 {
+		t.Fatalf("expected one audit entry per transition, got %v", transitions)
+	}
+}
 
 // newPostingDoc поднимает SQLite-Server с проводимым документом ПоступлениеТоваров
 // (ТЧ Товары), который в ОбработкаПроведения пишет приход в регистр ОстаткиТоваров.

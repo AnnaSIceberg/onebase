@@ -2737,6 +2737,7 @@ function showListMenu(items, x, y) {
   m.style.cssText = 'position:fixed;z-index:999;background:#fff;border:1px solid #c8d0de;border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,.18);padding:4px 0;min-width:190px;font-size:13px';
   m.style.left = x + 'px';
   m.style.top = y + 'px';
+  var submenus = [];
   items.forEach(function (item) {
     var mi = document.createElement('div');
     mi.textContent = item.label;
@@ -2749,6 +2750,7 @@ function showListMenu(items, x, y) {
       mi.textContent = item.label + ' ▸';
       var sub = document.createElement('div');
       sub.style.cssText = 'display:none;position:absolute;left:100%;top:-4px;background:#fff;border:1px solid #c8d0de;border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,.18);padding:4px 0;min-width:190px';
+      submenus.push(sub);
       item.items.forEach(function (child) {
         var childEl = document.createElement('div');
         childEl.textContent = child.label;
@@ -2774,6 +2776,20 @@ function showListMenu(items, x, y) {
     m.appendChild(mi);
   });
   document.body.appendChild(m);
+  if (m.offsetHeight > window.innerHeight) {
+    m.style.boxSizing = 'border-box';
+    m.style.maxHeight = window.innerHeight + 'px';
+    m.style.overflowY = 'auto';
+    // Keep nested commands inside the scrollable area on short viewports.
+    submenus.forEach(function (sub) {
+      sub.style.position = 'static';
+      sub.style.minWidth = '0';
+    });
+  }
+  var height = m.offsetHeight;
+  if (y + height > window.innerHeight) {
+    m.style.top = Math.max(0, y - height) + 'px';
+  }
   setTimeout(function () {
     document.addEventListener('click', function h() {
       m.remove();
