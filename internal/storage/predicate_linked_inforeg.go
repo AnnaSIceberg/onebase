@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/metadata"
@@ -161,6 +162,13 @@ func (db *DB) LinkedInfoRegisterMatchAt(ctx context.Context, linked *LinkedInfoR
 	scope, args, next, err := PredicateSQLQualified(d, InfoRegisterPredicateEntity(linked.Register), linked.Scope, 1, alias)
 	if err != nil {
 		return nil, err
+	}
+	// A register form can preserve an RFC3339 dimension as the exact
+	// SQLite key of a historical row. Resolve the assignment at that instant.
+	if raw, ok := at.(string); ok {
+		if parsed, err := time.Parse(time.RFC3339Nano, raw); err == nil {
+			at = parsed
+		}
 	}
 	point, ok := predicateTimeValue(at)
 	if !ok {

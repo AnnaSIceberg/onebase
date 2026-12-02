@@ -152,6 +152,10 @@ func TestDatedLinkedInfoRegisterSelectsLatestBeforeFiltering(t *testing.T) {
 			if allowed := storage.MatchPredicateWithRefs(row, rule, nil); allowed != c.allowed {
 				t.Errorf("%s on %s: row permission = %t, want %t", c.master, c.date, allowed, c.allowed)
 			}
+			row["period"] = c.date.In(time.FixedZone("MSK", 3*60*60)).Format(time.RFC3339Nano)
+			if allowed := storage.MatchPredicateWithRefs(row, rule, nil); allowed != c.allowed {
+				t.Errorf("%s on %s: permission for RFC3339 argument = %t, want %t", c.master, row["period"], allowed, c.allowed)
+			}
 			allowed, err := db.InfoRegExactMatchesRowFilter(ctx, source, dims, &c.date, rule)
 			if err != nil || allowed != c.allowed {
 				t.Errorf("%s on %s: exact SQL permission = %t, want %t (error: %v)", c.master, c.date, allowed, c.allowed, err)
