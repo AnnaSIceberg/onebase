@@ -78,7 +78,7 @@ func (s *Server) reportForm(w http.ResponseWriter, r *http.Request) {
 		"Report":           rep,
 		"ReportAutoResult": autoReport,
 		"ParamValues":      defaults,
-		"ReportParams":     s.buildReportParams(r.Context(), s.resolveLang(r), rep.Params, defaults, rep),
+		"ReportParams":     s.buildReportFormParams(r.Context(), r, rep, defaults, false),
 		"ActiveVariant":    variant,
 		"ReportPresets":    presets,
 		"ActivePresetID":   activePresetID,
@@ -340,7 +340,7 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 		}
 	}
 	compiled, err := s.compileReportVariantQuery(opCtx, rep, variant, queryValues, settings)
-	reportParams := s.buildReportParams(opCtx, s.resolveLang(r), rep.Params, paramValues, rep)
+	reportParams := s.buildReportFormParams(opCtx, r, rep, paramValues, true)
 	if err != nil {
 		opStatus = "error"
 		s.render(w, r, "page-report", map[string]any{
@@ -654,6 +654,54 @@ type reportParamUI struct {
 	// RefEntity — имя сущности (для IsRef), используется на UI для лупы
 	// в picker'е (открытие карточки через /ui/_ref-open/<entity>/<id>).
 	RefEntity string
+	// Nonempty only for untouched dates with an override in a report variant.
+	VariantDefaults map[string]string
+}
+
+// Only track date parameters whose defaults can change with the variant.
+func (s *Server) buildReportFormParams(ctx context.Context, r *http.Request, rep *reportpkg.Report, values map[string]any, submitted bool) []reportParamUI {
+	params := s.buildReportParams(ctx, s.resolveLang(r), rep.Params, values, rep)
+	if len(rep.Variants) == 0 {
+		return params
+	}
+	res := s.constantResolver(ctx)
+	for i, ui := range params {
+		param := ui.Choice
+		enhancedDate := param.Type == "string" && param.Enhanced.DateOnly && !s.legacyEntityUI(r)
+		if !ui.IsDate && !ui.IsDateTime && !enhancedDate {
+			continue
+		}
+		if submitted {
+			if _, present := reportParamRequestValue(r, param); present {
+				continue
+			}
+		}
+		defaults := make(map[string]string)
+		for _, variant := range rep.Variants {
+			raw, overridden := variant.ParamDefaults[param.Name]
+			if !overridden || raw == param.Default {
+				continue
+			}
+			override := param
+			override.Default = raw
+			// An invalid inactive default is reported by the normal run handler if selected.
+			value, _ := reportParamDefault(override, res)
+			if enhancedDate {
+				value = parseDateInputValue(value)
+			}
+			defaults[variant.Name] = value
+		}
+		if len(defaults) == 0 {
+			continue
+		}
+		value, _ := reportParamDefault(param, res)
+		if enhancedDate {
+			value = parseDateInputValue(value)
+		}
+		defaults[""] = value
+		params[i].VariantDefaults = defaults
+	}
+	return params
 }
 
 // buildReportParams builds UI-ready param descriptors with bounded reference options.

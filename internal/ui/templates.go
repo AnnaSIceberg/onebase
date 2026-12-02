@@ -4037,13 +4037,13 @@ const tplReport = `
     <div class="form-group" style="margin-bottom:0"{{with $p.VisibilityJSON}} data-report-param-visible="{{.}}"{{end}}{{if $p.Hidden}} hidden{{end}}>
       <label>{{$p.Label}}</label>
       {{if $p.IsDate}}
-        <input type="date" name="{{$pname}}" value="{{$pval}}">
+        <input type="date" name="{{$pname}}" value="{{$pval}}"{{with $p.VariantDefaults}} data-ob-report-variant-defaults="{{jsJSON .}}"{{end}}>
       {{else if and (not $.LegacyEntityUI) (reportDateOnly $p.Choice)}}
-        <input type="date" name="{{$pname}}" value="{{dateOnlyValue $pval}}">
+        <input type="date" name="{{$pname}}" value="{{dateOnlyValue $pval}}"{{with $p.VariantDefaults}} data-ob-report-variant-defaults="{{jsJSON .}}"{{end}}>
       {{else if $p.IsDateTime}}
         {{/* step="1" обязателен: шаг поля по умолчанию — 60 секунд, а {{now}}
              отдаёт секунды, и почти всякое умолчание получило бы stepMismatch. */}}
-        <input type="datetime-local" step="1" name="{{$pname}}" value="{{$pval}}">
+        <input type="datetime-local" step="1" name="{{$pname}}" value="{{$pval}}"{{with $p.VariantDefaults}} data-ob-report-variant-defaults="{{jsJSON .}}"{{end}}>
       {{else if $p.IsNum}}
         <input type="number" name="{{$pname}}" value="{{$pval}}">
       {{else if $p.IsSel}}
