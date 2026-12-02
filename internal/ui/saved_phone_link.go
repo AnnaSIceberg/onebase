@@ -18,8 +18,14 @@ import (
 const savedPhoneLinkHeader = "X-OneBase-Saved-Phone-Link"
 
 type savedPhoneLinkPayload struct {
-	Label string `json:"label,omitempty"`
-	Proof string `json:"proof,omitempty"`
+	Label string               `json:"label,omitempty"`
+	Proof string               `json:"proof,omitempty"`
+	Rows  *[]savedPhoneMenuRow `json:"rows,omitempty"`
+}
+
+type savedPhoneMenuRow struct {
+	Cells [5]string `json:"cells"`
+	Proof string    `json:"proof"`
 }
 
 type savedPhoneLinkEvent struct {
@@ -28,6 +34,8 @@ type savedPhoneLinkEvent struct {
 	nonce    string
 	issuedID string
 	publish  bool
+	menu     bool
+	target   string
 }
 
 func (s *Server) bindSavedPhoneLinkEvent(r *http.Request, ctx context.Context, entity *metadata.Entity, form *metadata.FormModule,
@@ -44,7 +52,7 @@ func (s *Server) bindSavedPhoneLinkEvent(r *http.Request, ctx context.Context, e
 	if nonce == "" {
 		return ctx, savedPhoneLinkEvent{}
 	}
-	link := savedPhoneLinkEvent{sourceID: scope, schema: schema, nonce: nonce, publish: afterOpen && spec.LinkCommand != ""}
+	link := savedPhoneLinkEvent{sourceID: scope, schema: schema, nonce: nonce, publish: afterOpen && spec.LinkCommand != "", menu: spec.LinkMenu, target: spec.TargetDocument}
 	if configuredClick {
 		proofs := r.Header.Values(savedPhoneLinkHeader)
 		if len(proofs) != 1 || len(proofs[0]) > 124 {
@@ -72,6 +80,17 @@ func (link savedPhoneLinkEvent) install(s *Server, r *http.Request, ctx context.
 			if len(args) != 2 {
 				return nil, fmt.Errorf("ПоказатьСсылкуНайденнойЗаявки: ожидаются ссылка и текст")
 			}
+			if link.menu {
+				if *payload == nil {
+					rows := []savedPhoneMenuRow{}
+					*payload = &savedPhoneLinkPayload{Rows: &rows}
+				}
+				row, _ := args[1].(*interpreter.Struct)
+				if row != nil {
+					link.appendMenuRow(s, r, ctx, *payload, args[0], row)
+				}
+				return nil, nil
+			}
 			*payload = &savedPhoneLinkPayload{}
 			label, _ := args[1].(string)
 			label = strings.TrimSpace(label)
@@ -86,6 +105,15 @@ func (link savedPhoneLinkEvent) install(s *Server, r *http.Request, ctx context.
 		})
 	}
 	if link.issuedID != "" {
+		if link.menu {
+			vars["ВыбраннаяНайденнаяЗаявка"] = interpreter.BuiltinFunc(func(args []any, _ string, _ int) (any, error) {
+				if len(args) != 0 {
+					return nil, fmt.Errorf("ВыбраннаяНайденнаяЗаявка: аргументы не требуются")
+				}
+				id, _, _ := strings.Cut(link.issuedID, ".")
+				return &interpreter.Ref{UUID: id, Type: link.target, Kind: metadata.KindDocument}, nil
+			})
+		}
 		vars["ОткрытьНайденнуюЗаявку"] = interpreter.BuiltinFunc(func(args []any, _ string, _ int) (any, error) {
 			if len(args) != 1 {
 				return nil, fmt.Errorf("ОткрытьНайденнуюЗаявку: ожидается ссылка")
@@ -107,6 +135,27 @@ func (link savedPhoneLinkEvent) install(s *Server, r *http.Request, ctx context.
 			return nil, nil
 		})
 	}
+}
+
+func (link savedPhoneLinkEvent) appendMenuRow(s *Server, r *http.Request, ctx context.Context, payload *savedPhoneLinkPayload, ref any, data *interpreter.Struct) {
+	target, id, version, ok := s.savedPhoneLinkTarget(ctx, ref)
+	if !ok {
+		return
+	}
+	row := savedPhoneMenuRow{}
+	for i, name := range []string{"Дата", "Номер", "Клиент", "Бренд", "Статус"} {
+		value, _ := data.Get(name).(string)
+		row.Cells[i] = strings.TrimSpace(value)
+	}
+	if field, ok := entityFieldByName(target, "СтатусОсновной"); ok && metadata.IsEnum(field.Type) {
+		enumName := strings.TrimPrefix(string(field.Type), "enum:")
+		if enum := s.reg.GetEnum(enumName); enum != nil {
+			row.Cells[4] = enum.ValueTitle(row.Cells[4], s.resolveLangCtx(ctx))
+		}
+	}
+	identity := savedPhoneLinkIdentity(id, version)
+	row.Proof = identity + "." + link.signature(s, r, identity)
+	*payload.Rows = append(*payload.Rows, row)
 }
 
 func savedPhoneLinkIdentity(id uuid.UUID, version int64) string {
