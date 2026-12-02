@@ -129,3 +129,36 @@ func TestNestedReferencePredicateKeepsEachParentCorrelationMatrix(t *testing.T) 
 		}
 	})
 }
+
+func TestListPredicateEmptyReferenceAndTextMatrix(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		ctx := t.Context()
+		cat := &metadata.Entity{Name: "EmptyReferenceProbe", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+			{Name: "Наименование", Type: metadata.FieldTypeString},
+			{Name: "Owner", Type: "reference:EmptyReferenceProbe", RefEntity: "EmptyReferenceProbe"},
+			{Name: "Note", Type: metadata.FieldTypeString},
+		}}
+		if err := db.Migrate(ctx, []*metadata.Entity{cat}); err != nil {
+			t.Fatal(err)
+		}
+		blank, filled := uuid.New(), uuid.New()
+		if err := db.Upsert(ctx, cat.Name, blank, map[string]any{"Наименование": "blank", "Note": ""}, cat); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Upsert(ctx, cat.Name, filled, map[string]any{"Наименование": "filled", "Owner": blank, "Note": "filled"}, cat); err != nil {
+			t.Fatal(err)
+		}
+		for _, field := range []string{"Owner", "Note"} {
+			for _, cond := range []struct{ op, want string }{{"empty", "blank"}, {"not_empty", "filled"}} {
+				params := storage.ListParams{RowFilter: &storage.Predicate{Field: field, Op: cond.op}, RowFilterEvaluated: true}
+				rows, err := db.List(ctx, cat.Name, cat, params)
+				if err != nil {
+					t.Fatalf("%s %s: %v", field, cond.op, err)
+				}
+				if len(rows) != 1 || rows[0]["Наименование"] != cond.want {
+					t.Fatalf("%s %s: got %v, want %s", field, cond.op, rows, cond.want)
+				}
+			}
+		}
+	})
+}
