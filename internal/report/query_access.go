@@ -12,7 +12,23 @@ import (
 // Result procedures use their own scope. The caller still enforces report run,
 // row predicates and field masking, and never grants object read to the actor.
 func (r *Report) DeniedFixedQuerySource(user *auth.User, sources []query.SourceRef) string {
-	if user == nil || user.IsAdmin || r.External || r.ResultProc != "" || len(r.FixedQuerySourceRead) == 0 {
+	if r.ResultProc != "" {
+		return access.DeniedReadSource(user, sources)
+	}
+	return r.deniedScopedQuerySource(user, sources, r.FixedQuerySourceRead)
+}
+
+// DeniedOutputQuerySource checks compiled, fixed sources for the screen and
+// file exports. A renderer receives the rows after row and field checks.
+func (r *Report) DeniedOutputQuerySource(user *auth.User, sources []query.SourceRef) string {
+	if r.ResultProc == "" {
+		return r.DeniedFixedQuerySource(user, sources)
+	}
+	return r.deniedScopedQuerySource(user, sources, r.RenderedQuerySourceRead)
+}
+
+func (r *Report) deniedScopedQuerySource(user *auth.User, sources []query.SourceRef, grants map[string][]string) string {
+	if user == nil || user.IsAdmin || r.External || len(grants) == 0 {
 		return access.DeniedReadSource(user, sources)
 	}
 	if !user.Has("report", r.Name, "run") {
@@ -20,7 +36,7 @@ func (r *Report) DeniedFixedQuerySource(user *auth.User, sources []query.SourceR
 	}
 
 	allowed := make(map[string]bool)
-	for role, entries := range r.FixedQuerySourceRead {
+	for role, entries := range grants {
 		if user.HasAnyRole([]string{role}) {
 			for _, entry := range entries {
 				allowed[strings.ToLower(strings.TrimSpace(entry))] = true

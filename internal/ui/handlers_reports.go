@@ -360,7 +360,7 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 		})
 		return
 	}
-	if denied := rep.DeniedFixedQuerySource(auth.UserFromContext(opCtx), compiled.Sources); denied != "" {
+	if denied := rep.DeniedOutputQuerySource(auth.UserFromContext(opCtx), compiled.Sources); denied != "" {
 		opStatus = "error"
 		s.renderForbidden(w, r)
 		return
