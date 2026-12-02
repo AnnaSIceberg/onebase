@@ -388,6 +388,7 @@ type FormElement struct {
 	FixedRows     bool   `yaml:"fixed_rows,omitempty"`     // запрет изменения состава строк в интерфейсе ТЧ
 	ResizeColumns bool   `yaml:"resize_columns,omitempty"` // личные ширины колонок HTML ValueTable
 	NoGrid        bool   `yaml:"no_grid,omitempty"`        // отключить SlickGrid у ТЧ (вернуть простую таблицу)
+	HideTotals    bool   `yaml:"hide_totals,omitempty"`    // скрыть строку итогов у этой табличной части
 	AutoSum       bool   `yaml:"auto_sum,omitempty"`       // ТЧ: авто Сумма = Количество × Цена по именам колонок — opt-in (#215.1)
 	Hint          string `yaml:"hint,omitempty"`           // всплывающая подсказка
 	// RowKey is the stable column identifying a native ValueTable row across events.
