@@ -131,7 +131,8 @@ type Result struct {
 // Для Л.* учитывается только Л; голая * включает все вхождения.
 type SourceOccurrence struct {
 	SourceRef
-	Qualifier string
+	Qualifier         string
+	ImplicitReference bool
 	// SelectScope is the compiler scope of an explicit FROM/JOIN source.
 	// Zero is the outer SELECT; implicit sources have no scope (-1).
 	SelectScope int
@@ -1684,6 +1685,7 @@ func (tr *translator) addRefSource(rd refDimInfo) {
 	}
 	tr.addSource(rd.refSrcType, rd.refEntity)
 	tr.sourceRefs[len(tr.sourceRefs)-1].Qualifier = rd.joinAlias
+	tr.sourceRefs[len(tr.sourceRefs)-1].ImplicitReference = true
 }
 
 func (tr *translator) sourceRowFilter(kind, name string) *storage.Predicate {

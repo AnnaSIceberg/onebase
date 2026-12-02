@@ -125,6 +125,22 @@ func (s *Server) addReportResultFilterData(r *http.Request, data map[string]any)
 		data["ReportCols"] = columns
 	}
 	data["ReportHasComposition"] = comp != nil
+	if comp != nil && !s.legacyEntityUI(r) {
+		options := data["ReportSortFields"].([]reportSortField)
+		labels := make(map[string]string, len(options))
+		for _, option := range options {
+			labels[strings.ToLower(option.Name)] = option.Label
+		}
+		mask := s.reportOutputMaskPlan(r.Context(), res)
+		if mask.Denied == "" {
+			columns, _ := data["ReportCols"].([]string)
+			columns = slices.DeleteFunc(slices.Clone(columns), func(name string) bool {
+				return comp.InternalField(name) || comp.IsGroupingKeyColumn(name)
+			})
+			data["ReportGroupingOptions"] = reportGroupingOptions(columns, labels, mask)
+			data["ReportMeasureOptions"] = reportMeasureOptions(rep.ActiveComposition(settings.Variant), comp, fields, labels, mask)
+		}
+	}
 	if data["ReportSettingsJSON"] == nil {
 		data["ReportSettingsJSON"] = reportSettingsPanelJSON(rep, settings)
 	}

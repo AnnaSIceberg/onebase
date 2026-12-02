@@ -371,7 +371,7 @@ func (s *Server) tabularView(w http.ResponseWriter, r *http.Request) {
 		if flow && title != "" && v.scope.Period != "" {
 			title += " — " + v.scope.Period
 		}
-		_, _ = w.Write([]byte(v.doc.HTML(sheet.HTMLOptions{Title: title, CellTextFlow: flow, DoubleClickReferences: flow && (v.scope.Kind == "report" || v.scope.Kind == "processor"), PDFURL: base + "/pdf", PrintURL: printURL, XLSXURL: base + "/xlsx", Embedded: v.scope.Form != "", PlainRows: v.scope.PlainRows, Compact: v.scope.Compact, ParentDrilldown: v.scope.CustomDrilldown, DrilldownURL: func(row, col int) string {
+		_, _ = w.Write([]byte(v.doc.HTML(sheet.HTMLOptions{Title: title, CellTextFlow: flow, DoubleClickReferences: flow && (v.scope.Kind == "report" || v.scope.Kind == "processor"), PDFURL: base + "/pdf", PrintURL: printURL, XLSXURL: base + "/xlsx", Embedded: v.scope.Form != "" || (v.scope.Kind == "report" && r.URL.Query().Get("embedded") == "1"), PlainRows: v.scope.PlainRows, Compact: v.scope.Compact, ParentDrilldown: v.scope.CustomDrilldown, DrilldownURL: func(row, col int) string {
 			return base + "/cell?row=" + strconv.Itoa(row) + "&col=" + strconv.Itoa(col)
 		}})))
 	}
@@ -547,7 +547,7 @@ func (s *Server) buildTabularReportDocument(r *http.Request, rep *reportpkg.Repo
 	return doc.Doc, nil
 }
 
-func (s *Server) runTabularReport(w http.ResponseWriter, r *http.Request, rep *reportpkg.Report, params map[string]any, rows []map[string]any, snapshot [32]byte) error {
+func (s *Server) runTabularReport(w http.ResponseWriter, r *http.Request, rep *reportpkg.Report, params map[string]any, rows []map[string]any, snapshot [32]byte, page map[string]any) error {
 	doc, err := s.buildTabularReportDocument(r, rep, params, rows)
 	if err != nil {
 		return err
@@ -556,6 +556,11 @@ func (s *Server) runTabularReport(w http.ResponseWriter, r *http.Request, rep *r
 	if err != nil {
 		return err
 	}
-	http.Redirect(w, r, path, http.StatusSeeOther)
+	if page != nil {
+		page["TabularReportURL"] = path + "?embedded=1"
+		s.render(w, r, "page-report", page)
+	} else {
+		http.Redirect(w, r, path, http.StatusSeeOther)
+	}
 	return nil
 }

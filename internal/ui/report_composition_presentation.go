@@ -57,6 +57,13 @@ func (p reportCompositionPresentation) groupLabel(field string, v any) string {
 }
 
 func (p reportCompositionPresentation) groupHeader(spec *report.Composition) string {
+	if len(spec.GroupingLevels) > 0 {
+		levels := make([]string, len(spec.GroupingLevels))
+		for i, fields := range spec.GroupingLevels {
+			levels[i] = strings.Join(fields, " · ")
+		}
+		return strings.Join(levels, " / ")
+	}
 	if len(p.groupLabels) == len(spec.Groupings) {
 		return strings.Join(p.groupLabels, " / ")
 	}

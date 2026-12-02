@@ -134,13 +134,15 @@ func (r *Report) WithVariantRenderer(name string) *Report {
 
 // Composition описывает настройки компоновки данных отчёта.
 type Composition struct {
-	Groupings []string `yaml:"groupings"`
+	Groupings      []string   `yaml:"groupings"`
+	GroupingLevels [][]string `yaml:"-" json:",omitempty"`
 	// GroupingKeys contains internal projections used solely as row group identities.
 	GroupingKeys map[string]string `yaml:"grouping_keys,omitempty" json:"-"`
 	// ReferenceGroupings groups these projected references by UUID and displays their authorized labels.
 	ReferenceGroupings []string  `yaml:"reference_groupings,omitempty" json:",omitempty"`
 	Columns            []string  `yaml:"columns"` // непусто = режим кросс-таблицы: измерения в колонки
 	Measures           []Measure `yaml:"measures"`
+	MeasuresEdited     bool      `yaml:"-" json:",omitempty"`
 	// DistinctMeasureKeys maps a measure to a projected identity. Only trusted
 	// metadata sets it, including for measures selected by older presets.
 	DistinctMeasureKeys map[string]string `yaml:"distinct_measure_keys,omitempty" json:"-"`
@@ -172,6 +174,18 @@ type Composition struct {
 	// RowTotals — общий итог строки справа в кросс-таблице; nil = выводится,
 	// false = нет (1С: ГоризонтальноеРасположениеОбщихИтогов = Нет).
 	RowTotals *bool `yaml:"row_totals,omitempty"`
+}
+
+// Levels returns the selected fields at each level, preserving legacy flat nesting.
+func (c Composition) Levels() [][]string {
+	if len(c.GroupingLevels) > 0 {
+		return c.GroupingLevels
+	}
+	levels := make([][]string, len(c.Groupings))
+	for i, field := range c.Groupings {
+		levels[i] = []string{field}
+	}
+	return levels
 }
 
 // InternalField reports whether the runtime settings should offer the field.

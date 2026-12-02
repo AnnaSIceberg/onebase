@@ -4010,6 +4010,7 @@ const tplReport = `
 {{end}}
 {{if or $showReportParams $hasReportSettings}}
 <form method="POST" id="ob-report-params" data-ob-report-params{{if $hasReportSettings}} data-ob-rs-before-submit{{end}}>
+  {{if $inlineResult}}<input type="hidden" name="__ob_inline_tabular" value="1">{{end}}
   {{if $hasReportSettings}}<input type="hidden" name="__settings" id="rs-json" value="{{.ReportSettingsJSON}}" data-base="{{.ReportSettingsJSON}}">
   {{else if .UserSettings}}<input type="hidden" name="__settings" value="{{if .ReportSettingsJSON}}{{.ReportSettingsJSON}}{{else}}{{.UserSettings.JSON}}{{end}}">{{end}}
 {{if $showReportParams}}
@@ -4117,6 +4118,47 @@ const tplReport = `
   </div>
   <script type="application/json" id="report-result-filter-fields">{{jsJSON .ReportFilterFields}}</script>
   <script src="/static/report-result-filter.js" defer></script>
+  {{if .ReportGroupingOptions}}
+  <fieldset class="rs-structure" style="margin:12px 0;padding:12px">
+    <legend>{{t $.Lang "Структура группировок"}}</legend>
+    <p style="margin:0 0 8px">{{t $.Lang "Каждый следующий уровень вложен в предыдущий."}}</p>
+    <ol id="rs-levels" style="margin:0 0 8px;padding-inline-start:24px"></ol>
+    <button type="button" class="btn btn-sm" data-ob-rs-action="add-level">+ {{t $.Lang "Добавить уровень"}}</button>
+    <template id="rs-level-tpl">
+      <li class="rs-level" style="margin-bottom:8px">
+        <div class="rs-level-fields"></div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 0">
+          <button type="button" class="btn btn-sm" data-ob-rs-action="add-field">+ {{t $.Lang "Добавить поле"}}</button>
+          <button type="button" class="btn btn-sm" data-ob-rs-action="up">{{t $.Lang "Выше"}}</button>
+          <button type="button" class="btn btn-sm" data-ob-rs-action="down">{{t $.Lang "Ниже"}}</button>
+          <button type="button" class="btn btn-sm" data-ob-rs-action="remove-level">{{t $.Lang "Удалить уровень"}}</button>
+        </div>
+      </li>
+    </template>
+    <template id="rs-level-field-tpl">
+      <div class="rs-level-field" style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
+        <select style="width:250px;min-width:0;flex:0 1 250px" aria-label="{{t $.Lang "Поле группировки"}}">
+          {{range .ReportGroupingOptions}}<option value="{{.Name}}">{{.Label}}</option>{{end}}
+        </select>
+        <button type="button" class="btn btn-sm" data-ob-rs-action="remove-field" aria-label="{{t $.Lang "Удалить поле"}}">×</button>
+      </div>
+    </template>
+  </fieldset>
+  {{end}}
+  {{if .ReportMeasureOptions}}
+  <fieldset id="rs-measures" style="margin:12px 0;padding:12px">
+    <legend>{{t $.Lang "Показатели"}}</legend>
+    <div style="display:flex;flex-wrap:wrap;gap:6px 16px">
+      {{range .ReportMeasureOptions}}
+      <label style="display:inline-flex;align-items:center;gap:6px">
+        <input type="checkbox" class="rs-measure" value="{{.Field}}"{{if .Checked}} checked{{end}}> {{.Label}}
+      </label>
+      {{end}}
+    </div>
+  </fieldset>
+  {{end}}
+  <script type="application/json" id="report-result-filter-fields">{{jsJSON .ReportFilterFields}}</script>
+  <script src="/static/report-result-filter.js" defer></script>
   <div class="rs-filters" style="margin:12px 0">
     <div style="font-weight:600;margin-bottom:6px">{{t $.Lang "Отбор"}}</div>
     <div id="rs-filter-rows">
@@ -4165,6 +4207,12 @@ const tplReport = `
 {{end}}
 {{if .QueryError}}<div class="error">{{t $.Lang "Ошибка запроса:"}} {{.QueryError}}</div>{{end}}
 {{if .QueryWarning}}<div class="card" style="background:#fffbeb;border-color:#fde68a;margin-bottom:8px;padding:8px 12px">{{.QueryWarning}}</div>{{end}}
+{{if .TabularReportURL}}
+<details class="card report-block" data-block="data" open>
+  <summary>{{t $.Lang "Данные"}}</summary>
+  <iframe src="{{.TabularReportURL}}" title="{{t $.Lang "Табличный документ"}}" data-ob-inline-tabular style="display:block;width:100%;height:62vh;min-height:320px;border:0"></iframe>
+</details>
+{{end}}
 {{if and $inlineResult (or .Cols .ComposedHTML .ChartOption)}}{{template "report-inline-result-actions" .}}{{end}}
 {{if .ChartOption}}
 <details class="card report-block" data-block="chart" open style="margin-bottom:16px">
