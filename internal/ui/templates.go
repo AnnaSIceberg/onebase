@@ -3882,6 +3882,20 @@ const tplReport = `
   {{end}}
 </div>
 {{end}}
+{{define "report-inline-result-actions"}}
+<style>
+@media print {
+  .topbar,#ob-nav,.ob-report-commandbar,.ob-report-menu,.ob-report-result-actions,
+  main > [data-block="params"],main > [data-block="settings"] {display:none!important}
+  main {margin:0!important;padding:0!important;max-width:none!important}
+  main .ob-report-fit {overflow:visible!important;max-width:none!important}
+}
+</style>
+<div class="ob-report-result-actions" data-ob-report-actions style="display:flex;justify-content:flex-end;align-items:flex-start;gap:8px">
+  <button type="button" class="btn btn-sm" onclick="window.print()">{{t $.Lang "Печать"}}</button>
+  {{template "report-export-buttons" .}}
+</div>
+{{end}}
 {{define "page-export-job"}}
 {{template "head" .}}{{template "nav" .}}
 <main>
@@ -3951,6 +3965,8 @@ const tplReport = `
 <main{{if .CompactReport}} class="ob-report-compact{{if eq .ReportDensity "dense"}} ob-report-dense{{end}}"{{end}}>
 {{$headerActions := not .LegacyEntityUI}}
 {{$reportTitlebar := or .CompactReport $headerActions}}
+{{$hasReportParams := or .ReportParams .Report.Variants .ReportPresets .Report.FormActions}}
+{{$inlineResult := and $headerActions (not .ReportResultOnly) (or $hasReportParams (and .ReportCols .ReportSettingsJSON))}}
 {{if .ReportResultOnly}}
 <meta name="ob-tab-title" content="{{.ReportResultTitle}}">
 <div class="ob-report-titlebar">
@@ -3964,21 +3980,21 @@ const tplReport = `
 {{if $reportTitlebar}}<div class="ob-report-titlebar">
 <h2>{{.Report.DisplayName $.Lang}}</h2>
 <div class="ob-report-commandbar">
-  {{if not (or .ReportParams .Report.Variants .ReportPresets .Report.FormActions)}}<form id="ob-report-params" method="POST"{{if $headerActions}} data-ob-report-result-form{{end}}{{if .ReportAutoResult}} data-ob-report-auto-result{{end}} hidden>{{if .UserSettings}}<input type="hidden" name="__settings" value="{{if .ReportSettingsJSON}}{{.ReportSettingsJSON}}{{else}}{{.UserSettings.JSON}}{{end}}">{{end}}</form>{{end}}
+  {{if not $hasReportParams}}<form id="ob-report-params" method="POST"{{if and $headerActions (not $inlineResult)}} data-ob-report-result-form{{end}}{{if .ReportAutoResult}} data-ob-report-auto-result{{end}} hidden>{{if .UserSettings}}<input type="hidden" name="__settings" value="{{if .ReportSettingsJSON}}{{.ReportSettingsJSON}}{{else}}{{.UserSettings.JSON}}{{end}}">{{end}}</form>{{end}}
   {{if or $headerActions (not .Report.FormActions)}}<button class="btn btn-primary" type="submit" form="ob-report-params"{{with reportPrimaryStyle .Report.FormActions}} style="{{.}}"{{end}}>{{t $.Lang "Сформировать"}}</button>{{end}}
-  {{if or .Cols .ComposedHTML}}{{template "report-export-buttons" .}}{{end}}
+  {{if and (not $inlineResult) (or .Cols .ComposedHTML)}}{{template "report-export-buttons" .}}{{end}}
   <a class="btn btn-sm" href="/ui/export-jobs">{{t $.Lang "Мои выгрузки"}}</a>
   {{if $headerActions}}<a href="/ui/" data-ob-close-tab data-ob-close-reason="close" class="btn btn-cancel">{{t $.Lang "Закрыть"}}</a>{{end}}
 </div>
 </div>{{else}}
 <h2>{{.Report.DisplayName $.Lang}}</h2>
-<div style="display:flex;justify-content:flex-end;margin-bottom:8px">
+<div class="ob-report-menu" style="display:flex;justify-content:flex-end;margin-bottom:8px">
   <a class="btn btn-sm" href="/ui/export-jobs">{{t $.Lang "Мои выгрузки"}}</a>
 </div>{{end}}
-{{if or .ReportParams .Report.Variants .ReportPresets .Report.FormActions}}
+{{if $hasReportParams}}
 <details class="card report-block" data-block="params" open style="margin-bottom:16px">
 <summary>{{t $.Lang "Параметры"}}</summary>
-<form method="POST"{{if $reportTitlebar}} id="ob-report-params" data-ob-report-params{{end}}{{if $headerActions}} data-ob-report-result-form{{end}}>
+<form method="POST"{{if $reportTitlebar}} id="ob-report-params" data-ob-report-params{{end}}>
   {{if .UserSettings}}<input type="hidden" name="__settings" value="{{if .ReportSettingsJSON}}{{.ReportSettingsJSON}}{{else}}{{.UserSettings.JSON}}{{end}}">{{end}}
   {{if .ReportPresets}}
   <div class="form-group" style="margin-bottom:16px;max-width:360px">
@@ -4169,6 +4185,7 @@ const tplReport = `
 {{end}}
 {{if .QueryError}}<div class="error">{{t $.Lang "Ошибка запроса:"}} {{.QueryError}}</div>{{end}}
 {{if .QueryWarning}}<div class="card" style="background:#fffbeb;border-color:#fde68a;margin-bottom:8px;padding:8px 12px">{{.QueryWarning}}</div>{{end}}
+{{if and $inlineResult (or .Cols .ComposedHTML .ChartOption)}}{{template "report-inline-result-actions" .}}{{end}}
 {{if .ChartOption}}
 <details class="card report-block" data-block="chart" open style="margin-bottom:16px">
 <summary>{{t $.Lang "Диаграмма"}}</summary>
@@ -4180,7 +4197,7 @@ const tplReport = `
 {{if .ComposedHTML}}
 {{if .Capped}}<div class="card" style="background:#fffbeb;border-color:#fde68a;margin-bottom:8px;padding:8px 12px">{{t $.Lang "Показаны первые строки — данных больше потолка."}}</div>{{end}}
 {{if .ComposeWarnings}}<div class="card" style="background:#fef2f2;border-color:#fecaca;margin-bottom:8px;padding:8px 12px"><strong>{{t $.Lang "Предупреждения компоновки:"}}</strong><ul style="margin:4px 0 0;padding-left:20px">{{range .ComposeWarnings}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
-{{if not (or .CompactReport .ReportResultOnly)}}{{template "report-export-buttons" .}}{{end}}
+{{if not (or $inlineResult .CompactReport .ReportResultOnly)}}{{template "report-export-buttons" .}}{{end}}
 <details class="card report-block{{if not .LegacyEntityUI}} ob-report-fit{{end}}" data-block="data" data-ob-report-columns open>
 <summary>{{t $.Lang "Данные"}}</summary>
 <div class="rc-toolbar" role="group" aria-label="{{t $.Lang "Уровни группировки"}}" style="margin-bottom:8px;display:flex;gap:4px"></div>
@@ -4188,7 +4205,7 @@ const tplReport = `
 </details>
 {{end}}
 {{if .Cols}}
-{{if not (or .CompactReport .ReportResultOnly)}}{{template "report-export-buttons" .}}{{end}}
+{{if not (or $inlineResult .CompactReport .ReportResultOnly)}}{{template "report-export-buttons" .}}{{end}}
 <div class="card{{if not .LegacyEntityUI}} ob-report-fit{{end}}" data-ob-report-columns>
 {{if .Rows}}
 <table><thead><tr>{{range .Cols}}<th>{{.}}</th>{{end}}{{if .Drilldowns}}{{if .Drilldowns.HasRows}}<th>{{.Drilldowns.RowTitle}}</th>{{end}}{{end}}</tr></thead>
