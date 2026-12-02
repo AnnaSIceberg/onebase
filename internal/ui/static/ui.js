@@ -5160,6 +5160,10 @@ function openItemPicker(payload, elementName, eventContext, request) {
       obPickerSearch.filters = Object.create(null);
       obPickerSearch.fields = Object.create(null);
     }
+    if (searchResponse && cfg.resetChecks) {
+      obPickerSearch.picked = {};
+      obPickerSearch.order = [];
+    }
     // Сохраняем ввод только существующих полей. Удалённые имена не должны
     // уходить в следующий Поиск/Выбор или блокировать сверку с appliedFields.
     var currentFields = Object.create(null);
@@ -5337,7 +5341,7 @@ function openItemPicker(payload, elementName, eventContext, request) {
     cb.type = single ? 'radio' : 'checkbox';
     if (single) cb.name = '_ip-choice';
     cb.className = '_ip-cb';
-    if (cfg.checkAll && !single) cb.checked = true;
+    if (!single && (cfg.checkAll || (r.checked && (!searchResponse || cfg.resetChecks)))) cb.checked = true;
     cb.onchange = function () {
       if (serverMode) rememberRow(tr);
       updateCounter();
@@ -5476,11 +5480,11 @@ function openItemPicker(payload, elementName, eventContext, request) {
   foot.style.cssText = 'margin-top:12px;display:flex;justify-content:flex-end;gap:8px';
   var btnCancel = document.createElement('button');
   btnCancel.type = 'button';
-  btnCancel.textContent = 'Отмена';
+  btnCancel.textContent = cfg.valueList ? 'Закрыть' : 'Отмена';
   btnCancel.style.cssText = 'padding:7px 18px;border:1px solid #e2e8f0;border-radius:7px;background:#f8fafc;cursor:pointer;font-size:13px';
   var btnOk = document.createElement('button');
   btnOk.type = 'button';
-  btnOk.textContent = single ? 'Выбрать' : 'Перенести в документ';
+  btnOk.textContent = single || cfg.valueList ? 'Выбрать' : 'Перенести в документ';
   btnOk.style.cssText = 'padding:7px 18px;border:1px solid #2563eb;border-radius:7px;background:#2563eb;color:#fff;cursor:pointer;font-size:13px;font-weight:600';
   foot.appendChild(btnCancel);
   if (noSelect) btnCancel.textContent = 'Закрыть';

@@ -56,6 +56,7 @@ type pickerRow struct {
 	// как ВыделитьСтрокуСАрхивнойНоменклатурой 1С — строку видно и можно
 	// выбрать, но она отличается от остальных.
 	Highlight bool `json:"highlight,omitempty"`
+	Checked   bool `json:"checked,omitempty"`
 }
 
 // pickerConfig — параметры диалога.
@@ -96,6 +97,10 @@ type pickerConfig struct {
 	// кнопка «Закрыть». Нужен отдельной обработке «Список номенклатуры», где
 	// найденное некуда переносить.
 	NoSelect bool `json:"noSelect,omitempty"`
+	// ValueList uses the choices and closing captions of a list field.
+	ValueList bool `json:"valueList,omitempty"`
+	// ResetChecks reapplies the server defaults when picker header fields change.
+	ResetChecks bool `json:"resetChecks,omitempty"`
 }
 
 // pickerHeaderField — поле шапки окна подбора (Конфиг.ПоляШапки).
@@ -155,8 +160,10 @@ func newPickerBuiltin(sink **pickerPayload) interpreter.BuiltinFunc {
 		}
 		// Поле выделения строк — из Конфига, читается до строк Данных.
 		highlightField := ""
+		checkedField := ""
 		if len(args) > 2 && args[2] != nil {
 			highlightField = strings.TrimSpace(pickStr(dslField(args[2], "ПолеВыделения", "HighlightField")))
+			checkedField = strings.TrimSpace(pickStr(dslField(args[2], "ПолеОтметки", "CheckedField")))
 		}
 		// Данные (args[0]).
 		if len(args) > 0 {
@@ -170,6 +177,9 @@ func newPickerBuiltin(sink **pickerPayload) interpreter.BuiltinFunc {
 				}
 				if highlightField != "" {
 					row.Highlight = pickBool(dslField(r, highlightField))
+				}
+				if checkedField != "" {
+					row.Checked = pickBool(dslField(r, checkedField))
 				}
 				p.Rows = append(p.Rows, row)
 			}
@@ -200,6 +210,8 @@ func newPickerBuiltin(sink **pickerPayload) interpreter.BuiltinFunc {
 			}
 			p.Config.HeaderFields = fields
 			p.Config.NoSelect = pickBool(dslField(args[2], "БезВыбора", "NoSelect"))
+			p.Config.ValueList = pickBool(dslField(args[2], "СписокЗначений", "ValueList"))
+			p.Config.ResetChecks = pickBool(dslField(args[2], "СбрасыватьОтметки", "ResetChecks"))
 		}
 		*sink = p
 		return nil, nil
