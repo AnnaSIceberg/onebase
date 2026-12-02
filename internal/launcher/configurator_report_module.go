@@ -51,6 +51,7 @@ func (h *handler) configuratorSaveReport(w http.ResponseWriter, r *http.Request)
 		ChoiceLabelSuffix string                     `yaml:"choice_label_suffix,omitempty"`
 		VisibleWhen       *report.ParamVisibility    `yaml:"visible_when,omitempty"`
 		FormHidden        bool                       `yaml:"form_hidden,omitempty"`
+		DefaultIfUserCard *report.UserCardDefault    `yaml:"default_if_user_card,omitempty"`
 	}
 	type saveReport struct {
 		Name        string              `yaml:"name"`
@@ -153,6 +154,7 @@ func (h *handler) configuratorSaveReport(w http.ResponseWriter, r *http.Request)
 			params[i].ChoiceLabelSuffix = previous.ChoiceLabelSuffix
 			params[i].VisibleWhen = previous.VisibleWhen
 			params[i].FormHidden = previous.FormHidden
+			params[i].DefaultIfUserCard = previous.DefaultIfUserCard
 		}
 		if err := setYAMLMapField(doc, "query", query); err != nil {
 			return nil, err

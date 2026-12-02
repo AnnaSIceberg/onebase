@@ -34,7 +34,8 @@ type Param struct {
 	// момент со временем суток (2006-01-02T15:04:05), `date` и все прочие типы —
 	// дату. Поэтому `{{now | minus_hours:6}}` у `datetime` отличается от
 	// `{{now}}`, а у `date` усечение до даты — правило типа, а не потеря (#1204).
-	Default string `yaml:"default"`
+	Default           string           `yaml:"default"`
+	DefaultIfUserCard *UserCardDefault `yaml:"default_if_user_card,omitempty"`
 	// PeriodEnd — только для `date`: значение берётся концом дня (23:59:59),
 	// как КонецПериода(…, День) в 1С. Нужен параметру «По»: документы и движения
 	// хранят время суток, и «Дата <= &По» с полночью теряло всё, что было в этот
@@ -139,6 +140,7 @@ func (r *Report) ParamsForVariant(name string) []Param {
 		for i := range params {
 			if value, ok := variant.ParamDefaults[params[i].Name]; ok {
 				params[i].Default = value
+				params[i].DefaultIfUserCard = nil
 			}
 		}
 		return params
