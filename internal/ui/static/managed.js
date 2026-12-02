@@ -1938,7 +1938,9 @@ window.obManagedApplyHints = obManagedApplyHints;
                 }
               } catch (_) {}
             }
-            window.location.assign(data.navigation.url);
+            if (!obReloadCurrentManagedForm(document.getElementById('main-form'), data.navigation.url)) {
+              window.location.assign(data.navigation.url);
+            }
             return;
           }
         }
@@ -6339,6 +6341,23 @@ function obStartDeferredLoads() {
     Promise.resolve(window.obFire(name, 'ПослеОткрытия', {_deferred: '1'})).then(done, done);
   });
 }
+// A handler may reopen the card after saving it. Reload the current history
+// entry so the opt-in form continues to use its signed instance.
+function obReloadCurrentManagedForm(form, target) {
+  if (!form || !form.hasAttribute('data-ob-retain-instance')) return false;
+  var current, next;
+  try {
+    current = new URL(window.location.href);
+    next = new URL(target, current);
+    current.searchParams.delete('_ob_conceal');
+  } catch (_) {
+    return false;
+  }
+  if (current.href !== next.href) return false;
+  window.location.reload();
+  return true;
+}
+
 // The token stays in this history entry. A separately opened card gets the
 // token from its own server render. The server validates every submitted token.
 function obKeepFormInstance(form, reload) {
