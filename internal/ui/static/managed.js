@@ -1740,7 +1740,7 @@ window.obManagedApplyHints = obManagedApplyHints;
     // имени ТЧ из extraParams._tp.
     if (triggerSelection !== undefined) body.append(serviceField('_tp_selected'), triggerSelection);
     if (extraParams) {
-      Object.keys(extraParams).forEach(k => body.append(serviceField(k), extraParams[k]));
+      Object.keys(extraParams).filter(k => k !== '_saved_phone_proof').forEach(k => body.append(serviceField(k), extraParams[k]));
     }
     return {
 	  body: body, files: binaryFields.files, form: form, controlState: captureFormControlState(form), elementName: elementName,
@@ -1766,6 +1766,49 @@ window.obManagedApplyHints = obManagedApplyHints;
     }
   }
 
+  function applySavedPhoneMenu(toggle, rows) {
+    var menu = document.getElementById('ob-saved-phone-menu');
+    var empty = document.getElementById('ob-saved-phone-empty');
+    if (!menu || !empty) return;
+    if (menu.matches(':popover-open')) menu.hidePopover();
+    var body = menu.querySelector('tbody');
+    body.replaceChildren();
+    rows.forEach(function (entry) {
+      var row = document.createElement('tr');
+      entry.cells.forEach(function (value, column) {
+        var cell = document.createElement('td');
+        cell.title = value;
+        if (column === 1) {
+          var link = document.createElement('button');
+          link.type = 'button';
+          link.textContent = value || '—';
+          cell.appendChild(link);
+        } else {
+          cell.textContent = value;
+        }
+        row.appendChild(cell);
+      });
+      row.addEventListener('click', function () {
+        menu.hidePopover();
+        fireFormEvent(toggle.getAttribute('data-ob-saved-phone-menu'), 'Нажатие', {_saved_phone_proof: entry.proof});
+      });
+      body.appendChild(row);
+    });
+    toggle.hidden = !rows.length;
+    empty.hidden = !!rows.length;
+    menu.onbeforetoggle = function (event) {
+      if (event.newState !== 'open') return;
+      var anchor = toggle.getBoundingClientRect();
+      var maxWidth = Math.min(820, window.innerWidth - 24);
+      var left = Math.min(Math.max(12, anchor.left), window.innerWidth - maxWidth - 12);
+      var maxHeight = Math.min(320, window.innerHeight / 2);
+      var top = Math.min(anchor.bottom + 5, window.innerHeight - maxHeight - 12);
+      menu.style.maxWidth = maxWidth + 'px';
+      menu.style.maxHeight = maxHeight + 'px';
+      menu.style.inset = top + 'px auto auto ' + left + 'px';
+    };
+  }
+
   async function dispatchFormEvent(snapshot){
     if (!snapshot || reloadRequired || formEventWriteUnknown || manualReconcileRequired) return;
     refreshQueuedFormEventIdentity(snapshot);
@@ -1788,8 +1831,12 @@ window.obManagedApplyHints = obManagedApplyHints;
       var instance = form && form.getAttribute && form.getAttribute('data-ob-form-instance');
       if (instance) headers['X-OneBase-Form-Instance'] = instance;
       var phoneLink = document.getElementById('ob-saved-phone-link');
-      if (phoneLink && snapshot.eventName === 'Нажатие' && elementName === phoneLink.getAttribute('data-ob-fire-click')) {
-        headers['X-OneBase-Saved-Phone-Link'] = phoneLink.getAttribute('data-ob-saved-phone-proof') || '';
+      if (phoneLink && snapshot.eventName === 'Нажатие') {
+        if (elementName === phoneLink.getAttribute('data-ob-fire-click')) {
+          headers['X-OneBase-Saved-Phone-Link'] = phoneLink.getAttribute('data-ob-saved-phone-proof') || '';
+        } else if (elementName === phoneLink.getAttribute('data-ob-saved-phone-menu') && extraParams && extraParams._saved_phone_proof) {
+          headers['X-OneBase-Saved-Phone-Link'] = extraParams._saved_phone_proof;
+        }
       }
       if (snapshot.tabularProgress) headers.Accept = 'application/x-ndjson';
       var request = obFormEventRequest(body, snapshot.files, headers);
@@ -1974,11 +2021,15 @@ window.obManagedApplyHints = obManagedApplyHints;
         window.obPickerSearchEmpty(snapshot.pickerRequest);
       }
       if (phoneLink && res.ok && data.ok && !data.error && !data.cancel && data.savedPhoneLink) {
-        var label = data.savedPhoneLink.label || '';
-        phoneLink.textContent = label;
-        phoneLink.title = label;
-        phoneLink.setAttribute('data-ob-saved-phone-proof', data.savedPhoneLink.proof || '');
-        phoneLink.hidden = !label || !data.savedPhoneLink.proof;
+        if (Array.isArray(data.savedPhoneLink.rows)) {
+          applySavedPhoneMenu(phoneLink, data.savedPhoneLink.rows);
+        } else {
+          var label = data.savedPhoneLink.label || '';
+          phoneLink.textContent = label;
+          phoneLink.title = label;
+          phoneLink.setAttribute('data-ob-saved-phone-proof', data.savedPhoneLink.proof || '');
+          phoneLink.hidden = !label || !data.savedPhoneLink.proof;
+        }
       }
       // dirty=true is an authoritative safety signal and must survive a
       // partially failing renderer. Programmatic response application does

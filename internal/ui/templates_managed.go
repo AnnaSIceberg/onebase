@@ -489,7 +489,24 @@ const tplManagedForm = `
   {{if and (formHeaderPlaced $el) (not $.HeaderPass)}}{{else}}
   {{if savedPhoneLinkElement $ctx.Form $el}}
   {{if and (not $ro) (not $ctx.IsNew) (not $ctx.IsPopup) (not (elHidden $ctx $el))}}
+  {{if $ctx.Form.SavedPhoneMatch.LinkMenu}}
+  <button type="button" id="ob-saved-phone-link" class="btn ob-saved-phone-menu-button" data-ob-saved-phone-menu="{{$el.Name}}" popovertarget="ob-saved-phone-menu" hidden>{{fieldTitleRU $el.TitleMap $el.Name}}</button>
+  <span id="ob-saved-phone-empty" class="ob-saved-phone-empty" hidden>{{t $ctx.Lang "Заявок у клиента нет"}}</span>
+  <div id="ob-saved-phone-menu" class="ob-saved-phone-menu" popover="auto" aria-label="{{fieldTitleRU $el.TitleMap $el.Name}}">
+    <table aria-label="{{fieldTitleRU $el.TitleMap $el.Name}}">
+      <thead><tr>
+        <th scope="col">{{t $ctx.Lang "Дата приёма"}}</th>
+        <th scope="col">{{t $ctx.Lang "Номер"}}</th>
+        <th scope="col">{{t $ctx.Lang "ФИО клиента"}}</th>
+        <th scope="col">{{t $ctx.Lang "Бренд компании"}}</th>
+        <th scope="col">{{t $ctx.Lang "Статус заявки"}}</th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  {{else}}
   <button type="button" form="main-form" id="ob-saved-phone-link" class="ob-saved-phone-link" data-ob-saved-phone-link data-ob-fire-click="{{$el.Name}}" hidden></button>
+  {{end}}
   {{end}}
   {{else}}
   {{$clickAction := or (hasHandler $el "Нажатие") (and $ctx.IsProcessor (processorExecuteFallbackButton $ctx.Form $el))}}
@@ -997,7 +1014,18 @@ input.ob-deadline-soon,.form-group input.ob-deadline-soon[readonly]{background:#
 input.ob-deadline-over,.form-group input.ob-deadline-over[readonly]{background:#fee2e2 !important;border-color:#ef4444 !important;color:#991b1b !important;font-weight:600}
 .ob-header-commands{display:contents}
 .ob-saved-phone-link{flex:1 1 0;min-width:0;max-width:48rem;padding:0;border:0;background:none;color:inherit;cursor:pointer;text-align:left;text-decoration:underline;font:inherit;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ob-saved-phone-link[hidden]{display:none}
+.ob-saved-phone-link[hidden],.ob-saved-phone-menu-button[hidden],.ob-saved-phone-empty[hidden]{display:none}
+.ob-header-commands .ob-saved-phone-menu-button{flex:0 0 auto;margin:0;padding:5px 12px;border:1px solid #d990ad;background:#f0bcd0;color:#28212a;font-size:13px;font-weight:600;white-space:nowrap;cursor:pointer}
+.ob-header-commands .ob-saved-phone-menu-button:hover{background:#e8a9c2}
+.ob-saved-phone-empty{color:#14532d;font-size:13px;font-weight:700;white-space:nowrap}
+.ob-saved-phone-menu{position:fixed;inset:auto;margin:0;box-sizing:border-box;width:max-content;max-width:calc(100vw - 24px);max-height:min(50vh,320px);overflow:auto;padding:0;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#1f2937;font-size:13px;box-shadow:0 8px 26px #0f172a30}
+.ob-saved-phone-menu table{border-collapse:collapse;min-width:100%}
+.ob-saved-phone-menu th,.ob-saved-phone-menu td{padding:7px 10px;text-align:left;border-bottom:1px solid #e2e8f0;white-space:nowrap}
+.ob-saved-phone-menu th{position:sticky;top:0;background:#f8fafc;font-weight:600}
+.ob-saved-phone-menu tbody tr{cursor:pointer}
+.ob-saved-phone-menu tbody tr:hover,.ob-saved-phone-menu tbody tr:focus-within{background:#fce7f0}
+.ob-saved-phone-menu td button{border:0;padding:0;background:none;color:#164274;font:inherit;text-decoration:underline;cursor:pointer}
+.ob-saved-phone-menu td:nth-child(3),.ob-saved-phone-menu td:nth-child(4){max-width:24ch;overflow:hidden;text-overflow:ellipsis}
 .ob-header-field{display:inline-flex;align-items:baseline;gap:4px;min-width:0;max-width:420px;font-size:13px;color:#64748b;white-space:nowrap}
 .ob-header-field-value{color:#1f2937;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .ob-header-commands .managed-btn,.ob-header-commands .managed-btn-layout{margin:0}

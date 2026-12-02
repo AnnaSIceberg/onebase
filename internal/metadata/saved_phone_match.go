@@ -6,6 +6,7 @@ import "strings"
 // opened in a managed form and another document.
 type SavedPhoneMatchSpec struct {
 	LinkCommand    string   `yaml:"link_command,omitempty"`
+	LinkMenu       bool     `yaml:"link_menu,omitempty"`
 	SourceFields   []string `yaml:"source_fields"`
 	TargetDocument string   `yaml:"target_document"`
 	TargetFields   []string `yaml:"target_fields"`
