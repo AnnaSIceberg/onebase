@@ -63,7 +63,7 @@ func (s *Server) reportForm(w http.ResponseWriter, r *http.Request) {
 	// Если у отчёта нет ни параметров, ни вариантов компоновки, ни пользовательских
 	// пресетов — строим сразу. Варианты/пресеты требуют формы с выбором.
 	autoReport := len(rep.InputParams()) == 0 && len(rep.Variants) == 0 && len(presets) == 0
-	if autoReport && (s.legacyEntityUI(r) || r.URL.Query().Get("__ob_report_form") != "1") {
+	if autoReport && ((supportsSettings && rep.FormActions == nil) || s.legacyEntityUI(r) || r.URL.Query().Get("__ob_report_form") != "1") {
 		s.runReport(w, r, rep, map[string]any{})
 		return
 	}
