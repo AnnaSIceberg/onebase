@@ -1799,7 +1799,13 @@ window.obManagedApplyHints = obManagedApplyHints;
     menu.onbeforetoggle = function (event) {
       if (event.newState !== 'open') return;
       var anchor = toggle.getBoundingClientRect();
-      menu.style.inset = (anchor.bottom + 5) + 'px ' + Math.max(12, window.innerWidth - anchor.right) + 'px auto auto';
+      var maxWidth = Math.min(820, window.innerWidth - 24);
+      var left = Math.min(Math.max(12, anchor.left), window.innerWidth - maxWidth - 12);
+      var maxHeight = Math.min(320, window.innerHeight / 2);
+      var top = Math.min(anchor.bottom + 5, window.innerHeight - maxHeight - 12);
+      menu.style.maxWidth = maxWidth + 'px';
+      menu.style.maxHeight = maxHeight + 'px';
+      menu.style.inset = top + 'px auto auto ' + left + 'px';
     };
   }
 
