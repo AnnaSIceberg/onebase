@@ -892,7 +892,7 @@ type InfoRegister struct {
 	// таблицу. Поля — измерения, ресурсы или служебное period.
 	Indexes []IndexSpec
 	List    *InfoRegisterList
-	// Internal leaves register data available to server code and blocks the direct UI and REST routes.
+	// Internal reserves register data for trusted configuration code.
 	Internal bool
 	// SharedReportMaxDate names a date dimension whose global MAX may be
 	// bound as a server-owned report parameter without exposing register rows.

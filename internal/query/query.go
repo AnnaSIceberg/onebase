@@ -24,6 +24,8 @@ type CompileOpts struct {
 	InfoRegs          []*metadata.InfoRegister
 	AccountRegs       []*metadata.AccountRegister
 	Entities          []*metadata.Entity
+	// AllowInternalInfoRegisters is reserved for trusted configuration code.
+	AllowInternalInfoRegisters bool
 	// RowFilters are SQL-side read predicates keyed by source object. The
 	// compiler qualifies each predicate against the actual table alias.
 	RowFilters           map[SourceRef]*storage.Predicate
@@ -179,6 +181,9 @@ func sourcePermKind(typeUpper string) string {
 func Compile(src string, opts CompileOpts) (Result, error) {
 	tokens, limit, hasLimit, err := extractFirstN(tokenize(src))
 	if err != nil {
+		return Result{}, err
+	}
+	if err := denyInternalInfoRegisterSources(tokens, opts); err != nil {
 		return Result{}, err
 	}
 	if err := validateStartOfHourCalls(tokens); err != nil {

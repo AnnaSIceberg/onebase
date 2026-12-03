@@ -111,7 +111,7 @@ func (s *Server) buildQuerySources(lang string) []qbSource {
 	}
 
 	// Info registers
-	for _, ir := range s.reg.InfoRegisters() {
+	for _, ir := range s.reg.PublicInfoRegisters() {
 		raw := qbSource{
 			ID:    "inforeg:" + ir.Name,
 			Label: "РегистрСведений." + ir.Name,
