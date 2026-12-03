@@ -2022,6 +2022,23 @@ const tplHead = `
 .ob-report-compact .report-block>.ob-report-block-body>div[style*="margin-bottom"]{margin-bottom:4px!important;gap:4px 8px!important}
 @media(max-width:640px){.ob-report-titlebar{align-items:flex-start}.ob-report-commandbar{width:100%}}
 </style>{{end}}
+{{if and .ReportResultFill (or .TabularReportURL .Cols .ComposedHTML)}}<style>
+@media screen {
+  body:has(.ob-report-fill){height:100vh;min-height:0;overflow:hidden}
+  .app-body:has(>.ob-report-fill){display:flex;flex:1;min-height:0;overflow:hidden}
+  .ob-report-fill{display:flex;flex-direction:column;overflow:auto}
+  .ob-report-fill>*{flex-shrink:0}
+  .ob-report-fill>.ob-report-data:not(details),.ob-report-fill>.ob-report-data[open]{flex:1 0 auto}
+  .ob-report-fill>.ob-report-tabular{position:relative;padding:4px 8px}
+  .ob-report-fill>.ob-report-tabular[open]{flex:1 0 auto;min-height:240px}
+  .ob-report-fill>.ob-report-tabular>summary{padding-block:3px;line-height:18px}
+  /* Anchor the viewport to the details box across Chromium versions. */
+  .ob-report-fill>.ob-report-tabular>iframe{position:absolute;top:28px;left:8px;width:calc(100% - 16px);height:calc(100% - 32px)}
+  .ob-report-fill .ob-report-result-actions,.ob-report-fill .ob-report-result-actions>div{flex-wrap:wrap;gap:4px!important}
+  .ob-report-fill .ob-report-result-actions>div{margin-bottom:4px!important}
+  .ob-report-fill .ob-report-result-actions .btn{padding:2px 7px;font-size:12px;line-height:18px}
+}
+</style>{{end}}
 {{with .FormColorContrastFactor}}<style id="ob-form-color-contrast" data-factor="{{.}}">
 #main-form{--ob-form-standard-border:var(--ob-contrast-standard-border,#e2e8f0)}
 [style*="--ob-form-panel-background:"]{background:var(--ob-contrast-panel-background,var(--ob-form-panel-background))!important}
@@ -4076,7 +4093,8 @@ const tplReport = `
 {{end}}
 {{define "page-report"}}
 {{template "head" .}}{{template "nav" .}}
-<main{{if .CompactReport}} class="ob-report-compact{{if eq .ReportDensity "dense"}} ob-report-dense{{end}}"{{end}}>
+{{$fillResult := and .ReportResultFill (or .TabularReportURL .Cols .ComposedHTML)}}
+<main{{if or .CompactReport $fillResult}} class="{{if .CompactReport}}ob-report-compact{{if eq .ReportDensity "dense"}} ob-report-dense{{end}}{{end}}{{if $fillResult}} ob-report-fill{{end}}"{{end}}>
 {{$headerActions := not .LegacyEntityUI}}
 {{$reportTitlebar := or .CompactReport $headerActions}}
 {{$hasReportParams := or .ReportParams .Report.Variants .ReportPresets .Report.FormActions}}
@@ -4266,9 +4284,9 @@ const tplReport = `
 {{if .QueryError}}<div class="error">{{t $.Lang "Ошибка запроса:"}} {{.QueryError}}</div>{{end}}
 {{if .QueryWarning}}<div class="card" style="background:#fffbeb;border-color:#fde68a;margin-bottom:8px;padding:8px 12px">{{.QueryWarning}}</div>{{end}}
 {{if .TabularReportURL}}
-<details class="card report-block" data-block="data" open>
+<details class="card report-block{{if $fillResult}} ob-report-tabular{{end}}" data-block="data" open>
   <summary>{{t $.Lang "Данные"}}</summary>
-  <iframe src="{{.TabularReportURL}}" title="{{t $.Lang "Табличный документ"}}" data-ob-inline-tabular style="display:block;width:100%;height:62vh;min-height:320px;border:0"></iframe>
+  <iframe src="{{.TabularReportURL}}" title="{{t $.Lang "Табличный документ"}}" data-ob-inline-tabular style="display:block;{{if not $fillResult}}width:100%;height:62vh;min-height:320px;{{end}}border:0"></iframe>
 </details>
 {{end}}
 {{if and $inlineResult (or .Cols .ComposedHTML .ChartOption)}}{{template "report-inline-result-actions" .}}{{end}}
@@ -4285,7 +4303,7 @@ const tplReport = `
 {{if .Capped}}<div class="card" style="background:#fffbeb;border-color:#fde68a;margin-bottom:8px;padding:8px 12px">{{t $.Lang "Показаны первые строки — данных больше потолка."}}</div>{{end}}
 {{if .ComposeWarnings}}<div class="card" style="background:#fef2f2;border-color:#fecaca;margin-bottom:8px;padding:8px 12px"><strong>{{t $.Lang "Предупреждения компоновки:"}}</strong><ul style="margin:4px 0 0;padding-left:20px">{{range .ComposeWarnings}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
 {{if not (or $inlineResult .CompactReport .ReportResultOnly)}}{{template "report-export-buttons" .}}{{end}}
-<details class="card report-block{{if not .LegacyEntityUI}} ob-report-fit{{end}}" data-block="data" data-ob-report-columns open>
+<details class="card report-block{{if not .LegacyEntityUI}} ob-report-fit{{end}}{{if $fillResult}} ob-report-data{{end}}" data-block="data" data-ob-report-columns open>
 <summary>{{t $.Lang "Данные"}}</summary>
 <div class="rc-toolbar" role="group" aria-label="{{t $.Lang "Уровни группировки"}}" style="margin-bottom:8px;display:flex;gap:4px"></div>
 {{.ComposedHTML}}
@@ -4293,7 +4311,7 @@ const tplReport = `
 {{end}}
 {{if .Cols}}
 {{if not (or $inlineResult .CompactReport .ReportResultOnly)}}{{template "report-export-buttons" .}}{{end}}
-<div class="card{{if not .LegacyEntityUI}} ob-report-fit{{end}}" data-ob-report-columns>
+<div class="card{{if not .LegacyEntityUI}} ob-report-fit{{end}}{{if $fillResult}} ob-report-data{{end}}" data-ob-report-columns>
 {{if .Rows}}
 <table><thead><tr>{{range .Cols}}<th>{{.}}</th>{{end}}{{if .Drilldowns}}{{if .Drilldowns.HasRows}}<th>{{.Drilldowns.RowTitle}}</th>{{end}}{{end}}</tr></thead>
 <tbody>
