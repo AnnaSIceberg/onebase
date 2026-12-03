@@ -1766,11 +1766,64 @@ window.obManagedApplyHints = obManagedApplyHints;
     }
   }
 
+  function bindSavedPhoneMenu(toggle, menu) {
+    var nativePopover = typeof menu.showPopover === 'function' &&
+      typeof menu.hidePopover === 'function' && window.CSS &&
+      window.CSS.supports('selector(:popover-open)');
+
+    function positionMenu() {
+      var anchor = toggle.getBoundingClientRect();
+      var maxWidth = Math.min(820, window.innerWidth - 24);
+      var left = Math.min(Math.max(12, anchor.left), window.innerWidth - maxWidth - 12);
+      var maxHeight = Math.min(320, window.innerHeight / 2);
+      var top = Math.min(anchor.bottom + 5, window.innerHeight - maxHeight - 12);
+      menu.style.maxWidth = maxWidth + 'px';
+      menu.style.maxHeight = maxHeight + 'px';
+      menu.style.inset = top + 'px auto auto ' + left + 'px';
+    }
+
+    function close(restoreFocus) {
+      if (nativePopover) {
+        if (!menu.matches(':popover-open')) return false;
+        menu.hidePopover();
+      } else {
+        if (menu.hidden) return false;
+        menu.hidden = true;
+        toggle.setAttribute('aria-expanded', 'false');
+      }
+      if (restoreFocus) toggle.focus();
+      return true;
+    }
+
+    if (nativePopover) {
+      menu.hidden = false;
+      menu.onbeforetoggle = function (event) {
+        if (event.newState === 'open') positionMenu();
+      };
+    } else {
+      // Chromium 109 has neither the API nor the :popover-open selector.
+      toggle.removeAttribute('popovertarget');
+      menu.removeAttribute('popover');
+      toggle.setAttribute('aria-expanded', 'false');
+      toggle.addEventListener('click', function () {
+        if (close(false)) return;
+        positionMenu();
+        menu.hidden = false;
+        toggle.setAttribute('aria-expanded', 'true');
+      });
+      document.addEventListener('pointerdown', function (event) {
+        if (!menu.contains(event.target) && !toggle.contains(event.target)) close(false);
+      });
+    }
+    return close;
+  }
+
   function applySavedPhoneMenu(toggle, rows) {
     var menu = document.getElementById('ob-saved-phone-menu');
     var empty = document.getElementById('ob-saved-phone-empty');
     if (!menu || !empty) return;
-    if (menu.matches(':popover-open')) menu.hidePopover();
+    if (!menu._obClose) menu._obClose = bindSavedPhoneMenu(toggle, menu);
+    menu._obClose(false);
     var body = menu.querySelector('tbody');
     body.replaceChildren();
     rows.forEach(function (entry) {
@@ -1789,24 +1842,13 @@ window.obManagedApplyHints = obManagedApplyHints;
         row.appendChild(cell);
       });
       row.addEventListener('click', function () {
-        menu.hidePopover();
+        menu._obClose(true);
         fireFormEvent(toggle.getAttribute('data-ob-saved-phone-menu'), 'Нажатие', {_saved_phone_proof: entry.proof});
       });
       body.appendChild(row);
     });
     toggle.hidden = !rows.length;
     empty.hidden = !!rows.length;
-    menu.onbeforetoggle = function (event) {
-      if (event.newState !== 'open') return;
-      var anchor = toggle.getBoundingClientRect();
-      var maxWidth = Math.min(820, window.innerWidth - 24);
-      var left = Math.min(Math.max(12, anchor.left), window.innerWidth - maxWidth - 12);
-      var maxHeight = Math.min(320, window.innerHeight / 2);
-      var top = Math.min(anchor.bottom + 5, window.innerHeight - maxHeight - 12);
-      menu.style.maxWidth = maxWidth + 'px';
-      menu.style.maxHeight = maxHeight + 'px';
-      menu.style.inset = top + 'px auto auto ' + left + 'px';
-    };
   }
 
   async function dispatchFormEvent(snapshot){
@@ -3374,6 +3416,10 @@ window.obManagedApplyHints = obManagedApplyHints;
     if (modal) {
       if (typeof modal._obClose === 'function') modal._obClose();
       else modal.remove();
+      consumeManagedEscape(e); return;
+    }
+    var savedPhoneMenu = document.getElementById('ob-saved-phone-menu');
+    if (savedPhoneMenu && savedPhoneMenu._obClose && savedPhoneMenu._obClose(true)) {
       consumeManagedEscape(e); return;
     }
     // Выпадающий список ячейки-ссылки закрываем ДО проверки editor-lock: этот
