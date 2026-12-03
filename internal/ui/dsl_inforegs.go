@@ -42,6 +42,9 @@ func (r *infoRegsRoot) Get(name string) any {
 	if ir == nil {
 		return nil
 	}
+	if ir.Internal && (r.ctxSrc == nil || !canUseInternalInfoRegistersDSL(r.ctxSrc.Ctx())) {
+		return nil
+	}
 	return &infoRegProxy{s: r.s, ctxSrc: r.ctxSrc, ir: ir}
 }
 

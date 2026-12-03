@@ -590,3 +590,14 @@ func mustResolveParams(t *testing.T, params map[string]any, now time.Time) map[s
 	}
 	return v
 }
+
+func TestPreviousMonthTemplateBoundaries(t *testing.T) {
+	moscow := time.FixedZone("MSK", 3*60*60)
+	january := time.Date(2026, time.January, 15, 10, 0, 0, 0, moscow)
+	march := time.Date(2024, time.March, 31, 10, 0, 0, 0, moscow)
+	assert.Equal(t, "2025-12-01", mustResolveTextType(t, "{{today | start_of_previous_month}}", "date", january))
+	assert.Equal(t, "2025-12-31T23:59:59", mustResolveTextType(t, "{{today | end_of_previous_month}}", "datetime", january))
+	assert.Equal(t, "2025-01-01", mustResolveTextType(t, "{{today | start_of_year_of_previous_month}}", "date", january))
+	assert.Equal(t, "2024-01-01", mustResolveTextType(t, "{{today | start_of_year_of_previous_month}}", "date", march))
+	assert.Equal(t, "2024-02-29", mustResolveTextType(t, "{{today | end_of_previous_month}}", "date", march))
+}

@@ -14,6 +14,7 @@ type dslRowAccessChecker struct {
 }
 
 type trustedDSLContextKey struct{}
+type jobInternalInfoRegisterContextKey struct{}
 
 func trustedDSLContext(ctx context.Context) context.Context {
 	return context.WithValue(ctx, trustedDSLContextKey{}, true)
@@ -22,6 +23,14 @@ func trustedDSLContext(ctx context.Context) context.Context {
 func isTrustedDSLContext(ctx context.Context) bool {
 	v, _ := ctx.Value(trustedDSLContextKey{}).(bool)
 	return v
+}
+
+func canUseInternalInfoRegistersDSL(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	job, _ := ctx.Value(jobInternalInfoRegisterContextKey{}).(bool)
+	return job || isTrustedDSLContext(ctx)
 }
 
 func (c dslRowAccessChecker) CheckRowAccess(ctx context.Context, entity *metadata.Entity, op string, id uuid.UUID, fields map[string]any) error {

@@ -15,8 +15,9 @@ import (
 // Presentation belongs to one request, never to persisted report metadata or
 // a user's saved grouping names. SQL and grouping identity keep their names.
 type reportCompositionPresentation struct {
-	groupLabels []string
-	grandLabel  string
+	groupLabels   []string
+	measureLabels map[string]string
+	grandLabel    string
 	// dateTimeGroups — группировки, чья колонка запроса — вызов функции периода
 	// (НачалоЧаса, НачалоДня…): в 1С это значение типа дата-время, и подпись
 	// группы несёт время и в полночь — «01.09.2026 0:00:00».
@@ -35,6 +36,9 @@ var periodCalls = map[string]bool{
 // («01.09.2026 0:00:00», час без ведущего нуля), остальные — как дата
 // детальной записи.
 func (p reportCompositionPresentation) groupLabel(field string, v any) string {
+	if _, ok := v.(bool); ok {
+		return groupLabel(v)
+	}
 	if format := p.formats[strings.ToLower(field)]; format != "" && v != nil {
 		value := v
 		if t, ok := detailMoment(v); ok {
@@ -54,10 +58,25 @@ func (p reportCompositionPresentation) groupLabel(field string, v any) string {
 }
 
 func (p reportCompositionPresentation) groupHeader(spec *report.Composition) string {
+	if len(spec.GroupingLevels) > 0 {
+		levels := make([]string, len(spec.GroupingLevels))
+		for i, fields := range spec.GroupingLevels {
+			levels[i] = strings.Join(fields, " · ")
+		}
+		return strings.Join(levels, " / ")
+	}
 	if len(p.groupLabels) == len(spec.Groupings) {
 		return strings.Join(p.groupLabels, " / ")
 	}
 	return strings.Join(spec.Groupings, " / ")
+}
+
+func (p reportCompositionPresentation) measureTitle(m report.Measure) string {
+	label := m.Title
+	if label == "" || strings.EqualFold(label, m.Field) {
+		label = firstNonEmpty(p.measureLabels[strings.ToLower(m.Field)], label)
+	}
+	return reportMeasureCaption(m.Field, label)
 }
 
 func (p reportCompositionPresentation) grandTitle() string {
@@ -83,6 +102,18 @@ func (s *Server) compositionPresentation(rep *report.Report, spec *report.Compos
 				}
 				p.dateTimeGroups[strings.ToLower(line.Output)] = true
 			}
+		}
+	}
+	for _, measure := range spec.Measures {
+		if measure.Title != "" && !strings.EqualFold(measure.Title, measure.Field) {
+			continue
+		}
+		field := s.reportProjectionMetadata(compiled, measure.Field)
+		if field != nil && strings.EqualFold(field.Name, measure.Field) {
+			if p.measureLabels == nil {
+				p.measureLabels = make(map[string]string)
+			}
+			p.measureLabels[strings.ToLower(measure.Field)] = field.DisplayName(lang)
 		}
 	}
 	for _, name := range spec.Groupings {

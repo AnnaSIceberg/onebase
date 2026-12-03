@@ -38,10 +38,14 @@ type rawField struct {
 }
 
 type rawTablePart struct {
-	Name   string            `yaml:"name"`
-	Title  string            `yaml:"title"`
-	Titles map[string]string `yaml:"titles"`
-	Fields []rawField        `yaml:"fields"`
+	Name                 string                    `yaml:"name"`
+	Title                string                    `yaml:"title"`
+	Titles               map[string]string         `yaml:"titles"`
+	Fields               []rawField                `yaml:"fields"`
+	ReadRowsByReference  string                    `yaml:"read_rows_by_reference"`
+	ReadRowsByReferences []TablePartReferenceScope `yaml:"read_rows_by_references"`
+	RowReferenceTarget   string                    `yaml:"row_reference_target"`
+	WriteVisibleRows     bool                      `yaml:"write_visible_rows"`
 }
 
 type rawNumerator struct {
@@ -470,9 +474,39 @@ func LoadFile(path string, kind Kind) (*Entity, error) {
 		}
 	}
 	for _, rtp := range raw.TableParts {
-		tp := TablePart{Name: rtp.Name, Title: rtp.Title, Titles: rtp.Titles}
+		tp := TablePart{Name: rtp.Name, Title: rtp.Title, Titles: rtp.Titles,
+			ReadRowsByReference:  strings.TrimSpace(rtp.ReadRowsByReference),
+			ReadRowsByReferences: rtp.ReadRowsByReferences,
+			RowReferenceTarget:   strings.TrimSpace(rtp.RowReferenceTarget), WriteVisibleRows: rtp.WriteVisibleRows}
 		for _, rf := range rtp.Fields {
 			tp.Fields = append(tp.Fields, parseField(rf))
+		}
+		if tp.RowReferenceTarget != "" && tp.ReadRowsByReference == "" {
+			return nil, fmt.Errorf("tablepart %s row_reference_target requires read_rows_by_reference", tp.Name)
+		}
+		if tp.WriteVisibleRows && !tp.HasRowReadScope() {
+			return nil, fmt.Errorf("tablepart %s write_visible_rows requires read_rows_by_reference", tp.Name)
+		}
+		if tp.ReadRowsByReference != "" {
+			field, ok := tp.RowReadReference()
+			if !ok || (e.Kind != KindCatalog && e.Kind != KindDocument) {
+				return nil, fmt.Errorf("tablepart %s read_rows_by_reference requires a reference column of a catalog or document part", tp.Name)
+			}
+			tp.ReadRowsByReference = field.Name
+		}
+		if len(tp.ReadRowsByReferences) != 0 {
+			if tp.ReadRowsByReference != "" || e.Kind != KindCatalog {
+				return nil, fmt.Errorf("tablepart %s read_rows_by_references requires a catalog part without read_rows_by_reference", tp.Name)
+			}
+			seen := map[string]bool{}
+			for i, scope := range tp.ReadRowsByReferences {
+				field, ok := tp.RowReadColumn(strings.TrimSpace(scope.Field))
+				if !ok || seen[field.Name] {
+					return nil, fmt.Errorf("tablepart %s invalid or repeated scoped reference %q", tp.Name, scope.Field)
+				}
+				seen[field.Name] = true
+				tp.ReadRowsByReferences[i].Field = field.Name
+			}
 		}
 		e.TableParts = append(e.TableParts, tp)
 	}
@@ -579,15 +613,17 @@ func rejectRegisterPIIOpenWhen(groups ...[]rawField) error {
 }
 
 type rawInfoRegister struct {
-	Name       string            `yaml:"name"`
-	Title      string            `yaml:"title"`
-	Titles     map[string]string `yaml:"titles"`
-	Periodic   bool              `yaml:"periodic"`
-	Recorder   bool              `yaml:"recorder"`
-	Dimensions []rawField        `yaml:"dimensions"`
-	Resources  []rawField        `yaml:"resources"`
-	Indexes    []rawIndex        `yaml:"indexes"`
-	List       *InfoRegisterList `yaml:"list"`
+	Name                string            `yaml:"name"`
+	Title               string            `yaml:"title"`
+	Titles              map[string]string `yaml:"titles"`
+	Periodic            bool              `yaml:"periodic"`
+	Recorder            bool              `yaml:"recorder"`
+	Dimensions          []rawField        `yaml:"dimensions"`
+	Resources           []rawField        `yaml:"resources"`
+	Indexes             []rawIndex        `yaml:"indexes"`
+	List                *InfoRegisterList `yaml:"list"`
+	SharedReportMaxDate string            `yaml:"shared_report_max_date"`
+	Internal            bool              `yaml:"internal"`
 }
 
 func LoadInfoRegisterFile(path string) (*InfoRegister, error) {
@@ -603,7 +639,8 @@ func LoadInfoRegisterFile(path string) (*InfoRegister, error) {
 		return nil, fmt.Errorf("%s: missing name", path)
 	}
 	ir := &InfoRegister{Name: raw.Name, Title: raw.Title, Titles: raw.Titles,
-		Periodic: raw.Periodic, Recorder: raw.Recorder, List: raw.List}
+		Periodic: raw.Periodic, Recorder: raw.Recorder, List: raw.List,
+		SharedReportMaxDate: strings.TrimSpace(raw.SharedReportMaxDate), Internal: raw.Internal}
 	for _, rf := range raw.Dimensions {
 		ir.Dimensions = append(ir.Dimensions, parseField(rf))
 	}
@@ -618,6 +655,11 @@ func LoadInfoRegisterFile(path string) (*InfoRegister, error) {
 	}
 	if err := rejectRegisterPIIOpenWhen(raw.Dimensions, raw.Resources); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if ir.SharedReportMaxDate != "" {
+		if _, ok := ir.SharedReportDateDimension(); !ok {
+			return nil, fmt.Errorf("%s: shared_report_max_date must name an unmasked date dimension", path)
+		}
 	}
 	if err := validateInfoRegisterList(ir); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)

@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/metadata"
@@ -15,18 +16,35 @@ import (
 // It is intentionally not SQL text: callers provide field/op/value and storage
 // renders placeholders for the active dialect.
 type Predicate struct {
-	Deny           bool
-	Any            []Predicate
-	All            []Predicate
-	Not            *Predicate
-	Field          string
-	Op             string
-	Value          any
-	Values         []any
-	NumberField    *metadata.Field `json:"-" yaml:"-"`
-	RefEntity      *metadata.Entity
-	RefPredicate   *Predicate
-	LinkedDocument *LinkedDocument `json:"-" yaml:"-"`
+	Deny               bool
+	Any                []Predicate
+	All                []Predicate
+	Not                *Predicate
+	Field              string
+	Op                 string
+	Value              any
+	Values             []any
+	NumberField        *metadata.Field `json:"-" yaml:"-"`
+	RefEntity          *metadata.Entity
+	RefPredicate       *Predicate
+	TextReference      bool
+	TextReferenceKind  metadata.Kind
+	RefAncestors       bool
+	TablePartExists    *TablePartExists    `json:"-" yaml:"-"`
+	LinkedDocument     *LinkedDocument     `json:"-" yaml:"-"`
+	LinkedInfoRegister *LinkedInfoRegister `json:"-" yaml:"-"`
+	ReferenceEquality  *ReferenceEquality  `json:"-" yaml:"-"`
+	UniqueCatalogKey   *UniqueCatalogKey   `json:"-" yaml:"-"`
+}
+
+func (p Predicate) textReferencePrefix() string {
+	switch p.TextReferenceKind {
+	case metadata.KindDocument:
+		return "Документ." + p.RefEntity.Name + ":"
+	case metadata.KindCatalog:
+		return "Справочник." + p.RefEntity.Name + ":"
+	}
+	return ""
 }
 
 // PredicateSQL compiles p to a SQL WHERE fragment and arguments. nextArg is
@@ -64,12 +82,72 @@ func predicateSQL(d Dialect, entity *metadata.Entity, p Predicate, nextArg int, 
 		}
 		return "NOT (" + inner + ")", args, next, nil
 	}
+	if key := p.UniqueCatalogKey; key != nil {
+		col, field, ok := predicateColumn(entity, p.Field)
+		if !ok || field == nil || field.Type != metadata.FieldTypeString || field.RefEntity != "" {
+			return "", nil, nextArg, fmt.Errorf("unique_catalog_key requires a string field %q", p.Field)
+		}
+		return key.predicateSQL(d, qualifyPredicateColumn(qualifier, col), nil, nextArg)
+	}
+	if p.TablePartExists != nil {
+		if p.TablePartExists.OwnerValueField != nil {
+			col, _, ok := predicateColumn(entity, p.Field)
+			if !ok {
+				return "", nil, nextArg, fmt.Errorf("unknown table-part owner value field %q", p.Field)
+			}
+			return p.TablePartExists.ownerValueSQL(d, qualifyPredicateColumn(qualifier, col), nil, nextArg)
+		}
+		if entity == nil || p.TablePartExists.Owner == nil || entity.Name != p.TablePartExists.Owner.Name {
+			return "", nil, nextArg, fmt.Errorf("table-part predicate applied to a different entity")
+		}
+		return p.TablePartExists.predicateSQL(d, qualifyPredicateColumn(qualifier, "id"), qualifier, qualifier != "", nil, nextArg)
+	}
+	if p.ReferenceEquality != nil {
+		if qualifier == "" {
+			qualifier = predicateSourceTable(entity)
+			if qualifier == "" {
+				return "", nil, nextArg, fmt.Errorf("same_reference requires a source table or alias")
+			}
+		}
+		return p.ReferenceEquality.sql(qualifier), nil, nextArg, nil
+	}
 	if p.LinkedDocument != nil {
 		col, field, ok := predicateColumn(entity, p.Field)
-		if !ok || field == nil || field.RefEntity == "" {
+		if p.LinkedDocument.TextKey {
+			if !ok || field == nil || field.Type != metadata.FieldTypeString || field.RefEntity != "" {
+				return "", nil, nextArg, fmt.Errorf("linked_document text_key requires a string field %q", p.Field)
+			}
+		} else if !ok || (col != "id" && (field == nil || field.RefEntity == "")) {
 			return "", nil, nextArg, fmt.Errorf("linked_document requires a reference field %q", p.Field)
 		}
 		return p.LinkedDocument.predicateSQL(d, qualifyPredicateColumn(qualifier, col), nil, nextArg)
+	}
+	if p.LinkedInfoRegister != nil {
+		col, field, ok := predicateColumn(entity, p.Field)
+		if ok && field != nil && p.LinkedInfoRegister.AtField != "" && field.RefEntity != "" &&
+			strings.EqualFold(field.RefEntity, p.LinkedInfoRegister.Link.RefEntity) {
+			return p.LinkedInfoRegister.datedPredicateSQL(d, entity, col, qualifier, nextArg)
+		}
+		valid := ok && p.LinkedInfoRegister.AtField == ""
+		if p.LinkedInfoRegister.TypedKey {
+			refEntity := ""
+			if col == "id" && (entity.Kind == metadata.KindCatalog || entity.Kind == metadata.KindDocument) {
+				refEntity = entity.Name
+			} else if field != nil {
+				refEntity = field.RefEntity
+			}
+			valid = valid && refEntity != "" && strings.EqualFold(refEntity, p.LinkedInfoRegister.Link.RefEntity)
+		} else {
+			valid = valid && field != nil && field.Type == metadata.FieldTypeString && field.RefEntity == ""
+		}
+		if !valid {
+			return "", nil, nextArg, fmt.Errorf("linked_inforeg has an incompatible key field %q", p.Field)
+		}
+		key := qualifyPredicateColumn(qualifier, col)
+		if p.LinkedInfoRegister.WhenMissing != nil {
+			return p.LinkedInfoRegister.predicateWithMissingSQL(d, entity, key, qualifier, nextArg)
+		}
+		return p.LinkedInfoRegister.predicateSQL(d, key, nil, nextArg)
 	}
 	if p.RefPredicate != nil {
 		return referencePredicateSQL(d, entity, p, nextArg, qualifier)
@@ -117,12 +195,12 @@ func predicateSQL(d Dialect, entity *metadata.Entity, p Predicate, nextArg int, 
 		}
 		return fmt.Sprintf("%s %s (%s)", col, sqlOp, strings.Join(ph, ", ")), args, nextArg, nil
 	case "empty":
-		if predicateStringLikeField(field) {
+		if predicateHasEmptyString(d, field) {
 			return fmt.Sprintf("(%s IS NULL OR %s = '')", col, col), nil, nextArg, nil
 		}
 		return fmt.Sprintf("%s IS NULL", col), nil, nextArg, nil
 	case "not_empty":
-		if predicateStringLikeField(field) {
+		if predicateHasEmptyString(d, field) {
 			return fmt.Sprintf("(%s IS NOT NULL AND %s <> '')", col, col), nil, nextArg, nil
 		}
 		return fmt.Sprintf("%s IS NOT NULL", col), nil, nextArg, nil
@@ -139,17 +217,52 @@ func referencePredicateSQL(d Dialect, entity *metadata.Entity, p Predicate, next
 	if !ok {
 		return "", nil, nextArg, fmt.Errorf("unknown row predicate field %q", p.Field)
 	}
-	if field == nil || field.RefEntity == "" {
+	if p.TextReference {
+		if field == nil || field.Type != metadata.FieldTypeString || field.RefEntity != "" {
+			return "", nil, nextArg, fmt.Errorf("text_reference requires a string field, got %q", p.Field)
+		}
+	} else if field == nil || field.RefEntity == "" {
 		return "", nil, nextArg, fmt.Errorf("row predicate field %q is not a reference", p.Field)
 	}
 	col = qualifyPredicateColumn(qualifier, col)
+	if p.RefAncestors {
+		return referenceAncestorsSQL(d, p, col, nextArg)
+	}
 	alias := "rls_ref"
-	inner, args, next, err := predicateSQL(d, p.RefEntity, *p.RefPredicate, nextArg, alias)
+	// A nested EXISTS may only correlate with its immediate parent. Its alias
+	// must differ from the parent alias even when both tables have the same columns.
+	if strings.EqualFold(qualifier, alias) {
+		alias = "rls_ref_nested"
+	}
+	prefix := p.textReferencePrefix()
+	innerArg := nextArg
+	if prefix != "" {
+		innerArg++
+	}
+	inner, args, next, err := predicateSQL(d, p.RefEntity, *p.RefPredicate, innerArg, alias)
 	if err != nil {
 		return "", nil, nextArg, err
 	}
 	if inner == "" {
-		return "", args, next, nil
+		return "", nil, nextArg, nil
+	}
+	if p.TextReference {
+		// Compare canonical text so malformed historical keys never reach a UUID cast.
+		key := "TRIM(" + col + ")"
+		prefixCondition := ""
+		if prefix != "" {
+			prefixLen := utf8.RuneCountInString(prefix)
+			prefixExpr := fmt.Sprintf("SUBSTR(%s, 1, %d)", key, prefixLen)
+			if p.TextReferenceKind == metadata.KindCatalog {
+				prefixExpr = d.LowerLike(prefixExpr)
+				prefix = strings.ToLower(prefix)
+			}
+			prefixCondition = prefixExpr + " = " + d.Placeholder(nextArg) + " AND "
+			key = fmt.Sprintf("SUBSTR(%s, %d)", key, prefixLen+1)
+			args = append([]any{prefix}, args...)
+		}
+		return fmt.Sprintf("(%s IS NOT NULL AND %sLOWER(%s) IN (SELECT CAST(%s.id AS TEXT) FROM %s %s WHERE (%s)))",
+			col, prefixCondition, key, alias, metadata.TableName(p.RefEntity.Name), alias, inner), args, next, nil
 	}
 	if qualifier == "" {
 		// Без квалификатора (List, журналы, регистры) внешняя колонка обязана
@@ -373,14 +486,19 @@ func predicateEntityUsesBoundTime(entity *metadata.Entity) bool {
 		return false
 	}
 	switch strings.ToLower(string(entity.Kind)) {
-	case "register", "inforeg":
+	case "register", "inforeg", "accountreg":
 		return true
 	default:
 		return false
 	}
 }
 
-func predicateStringLikeField(field *metadata.Field) bool {
+func predicateHasEmptyString(d Dialect, field *metadata.Field) bool {
+	// PostgreSQL stores references as UUID columns. An unset UUID is NULL
+	// and comparing these columns to an empty string produces SQLSTATE 22P02.
+	if field != nil && field.RefEntity != "" && d.Name() == "postgres" {
+		return false
+	}
 	return field == nil || field.Type == metadata.FieldTypeString || field.RefEntity != "" ||
 		strings.EqualFold(field.Name, "id") || strings.EqualFold(field.Name, "parent_id")
 }
@@ -564,8 +682,70 @@ func matchPredicateTruth(row map[string]any, p Predicate, resolver PredicateRefR
 	if p.Not != nil {
 		return negatePredicateTruth(matchPredicateTruth(row, *p.Not, resolver))
 	}
+	if key := p.UniqueCatalogKey; key != nil {
+		raw, _ := rowValue(row, p.Field)
+		value, ok := raw.(string)
+		if !ok || strings.TrimSpace(value) == "" {
+			return predicateFalse
+		}
+		if key.Match == nil {
+			return predicateUnknown
+		}
+		found, err := key.Match(value)
+		if err != nil {
+			return predicateUnknown
+		}
+		return predicateTruthFromBool(found)
+	}
+	if p.TablePartExists != nil {
+		if p.TablePartExists.OwnerValueField != nil {
+			raw, _ := rowValue(row, p.Field)
+			value, ok := raw.(string)
+			if !ok || value == "" {
+				return predicateFalse
+			}
+			if p.TablePartExists.MatchOwnerValue == nil {
+				return predicateUnknown
+			}
+			match, err := p.TablePartExists.MatchOwnerValue(value)
+			if err != nil {
+				return predicateUnknown
+			}
+			return predicateTruthFromBool(match)
+		}
+		value, _ := rowValue(row, "id")
+		id, ok := parseAnyUUID(value)
+		if !ok || id == uuid.Nil {
+			return predicateFalse
+		}
+		if p.TablePartExists.Match == nil {
+			return predicateUnknown
+		}
+		matches, err := p.TablePartExists.Match(id)
+		if err != nil {
+			return predicateUnknown
+		}
+		return predicateTruthFromBool(matches)
+	}
+	if p.ReferenceEquality != nil {
+		return predicateTruthFromBool(p.ReferenceEquality.match(row, resolver))
+	}
 	if p.LinkedDocument != nil {
 		value, _ := rowValue(row, p.Field)
+		if p.LinkedDocument.TextKey {
+			key, ok := value.(string)
+			if !ok || key == "" {
+				return predicateFalse
+			}
+			if p.LinkedDocument.MatchText == nil {
+				return predicateUnknown
+			}
+			matches, err := p.LinkedDocument.MatchText(key)
+			if err != nil {
+				return predicateUnknown
+			}
+			return predicateTruthFromBool(matches)
+		}
 		id, ok := parseAnyUUID(value)
 		if !ok || id == uuid.Nil {
 			return predicateFalse
@@ -579,7 +759,73 @@ func matchPredicateTruth(row map[string]any, p Predicate, resolver PredicateRefR
 		}
 		return predicateTruthFromBool(matches)
 	}
+	if p.LinkedInfoRegister != nil {
+		value, _ := rowValue(row, p.Field)
+		if linked := p.LinkedInfoRegister; linked.AtField != "" {
+			id, ok := parseAnyUUID(value)
+			at, _ := rowValue(row, linked.AtField)
+			if !ok || id == uuid.Nil || isPredicateNull(at) {
+				return predicateFalse
+			}
+			if linked.MatchAt == nil {
+				return predicateUnknown
+			}
+			matches, err := linked.MatchAt(id, at)
+			if err != nil {
+				return predicateUnknown
+			}
+			if matches != nil {
+				return predicateTruthFromBool(*matches)
+			}
+			if linked.WhenMissing == nil {
+				return predicateFalse
+			}
+			return matchPredicateTruth(row, *linked.WhenMissing, resolver)
+		}
+		var id uuid.UUID
+		if p.LinkedInfoRegister.TypedKey {
+			id, _ = parseAnyUUID(value)
+			if id == uuid.Nil {
+				return predicateFalse
+			}
+		} else {
+			key, ok := value.(string)
+			if !ok {
+				return predicateFalse
+			}
+			key = strings.ToLower(strings.Trim(key, " "))
+			parsed, err := uuid.Parse(key)
+			if err != nil || key != parsed.String() {
+				return predicateFalse
+			}
+			id = parsed
+		}
+		if linked := p.LinkedInfoRegister; linked.WhenMissing != nil {
+			if linked.MatchIfPresent == nil {
+				return predicateUnknown
+			}
+			matches, err := linked.MatchIfPresent(id)
+			if err != nil {
+				return predicateUnknown
+			}
+			if matches == nil {
+				return matchPredicateTruth(row, *linked.WhenMissing, resolver)
+			}
+			return predicateTruthFromBool(*matches)
+		}
+		if p.LinkedInfoRegister.Match == nil {
+			return predicateUnknown
+		}
+		matches, err := p.LinkedInfoRegister.Match(id)
+		if err != nil {
+			return predicateUnknown
+		}
+		return predicateTruthFromBool(matches)
+	}
 	if p.RefPredicate != nil {
+		if p.RefAncestors {
+			return predicateTruthFromBool(matchReferenceAncestors(row, p, resolver))
+		}
 		if resolver == nil || p.RefEntity == nil {
 			return predicateFalse
 		}
@@ -587,8 +833,25 @@ func matchPredicateTruth(row map[string]any, p Predicate, resolver PredicateRefR
 		if !ok || isPredicateNull(actual) {
 			return predicateFalse
 		}
+		if p.TextReference {
+			key, ok := actual.(string)
+			if !ok {
+				return predicateFalse
+			}
+			key = strings.Trim(key, " ")
+			if prefix := p.textReferencePrefix(); prefix != "" {
+				if p.TextReferenceKind == metadata.KindCatalog {
+					key, prefix = strings.ToLower(key), strings.ToLower(prefix)
+				}
+				key, ok = strings.CutPrefix(key, prefix)
+				if !ok {
+					return predicateFalse
+				}
+			}
+			actual = strings.ToLower(key)
+		}
 		id, ok := parseAnyUUID(actual)
-		if !ok {
+		if !ok || (p.TextReference && actual != id.String()) {
 			return predicateFalse
 		}
 		refRow, ok := resolver(p.RefEntity, id)

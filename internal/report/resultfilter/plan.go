@@ -14,18 +14,25 @@ import (
 
 const MaxConditions = 64
 const MaxValueBytes = 4096
+const MaxListValues = 100
 
 type EnumLookup func(name string) []string
+
+// ReferenceSelection resolves an authorised reference presentation or group selection
+// to the actual catalog identifiers before a source result is scanned.
+type ReferenceSelection func(field Field, op string, values []string) ([]uuid.UUID, error)
+
 type condition struct {
-	field Field
-	op    string
-	value any
+	field   Field
+	op      string
+	value   any
+	members map[uuid.UUID]struct{}
 }
 type Plan struct{ conditions []condition }
 
 // New validates every condition before SQL or any row is read. It does not
 // silently discard an invalid/withdrawn field from a saved preset.
-func New(fields []Field, filters []reportpkg.Filter, enums EnumLookup) (*Plan, error) {
+func New(fields []Field, filters []reportpkg.Filter, enums EnumLookup, resolve ...ReferenceSelection) (*Plan, error) {
 	if len(filters) > MaxConditions {
 		return nil, fmt.Errorf("слишком много условий отбора")
 	}
@@ -51,17 +58,70 @@ func New(fields []Field, filters []reportpkg.Filter, enums EnumLookup) (*Plan, e
 		if len(raw.Value) > MaxValueBytes {
 			return nil, fmt.Errorf("значение отбора слишком велико")
 		}
+		if (raw.Op == "eq" || raw.Op == "ne" || raw.Op == "in" || raw.Op == "not_in") && len(f.KeyPath) != 0 && len(resolve) != 0 {
+			values := raw.Values
+			if raw.Op == "eq" || raw.Op == "ne" {
+				values = []string{raw.Value}
+			}
+			if len(values) <= MaxListValues {
+				if _, err := resolve[0](f, raw.Op, values); err != nil {
+					return nil, err
+				}
+			}
+		}
 		c := condition{field: f, op: raw.Op}
-		if raw.Op == "is_null" || raw.Op == "not_null" {
-			if raw.Value != "" {
-				return nil, fmt.Errorf("условие NULL не принимает значение")
+		switch raw.Op {
+		case "is_null", "not_null", "filled", "unfilled":
+			if raw.Value != "" || len(raw.Values) != 0 {
+				return nil, fmt.Errorf("условие заполнения не принимает значение")
 			}
-		} else {
-			v, err := parseValue(f, raw.Value, enums)
-			if err != nil {
-				return nil, fmt.Errorf("некорректное значение отбора для %s", f.Name)
+		case "in", "not_in", "in_group", "not_in_group":
+			if raw.Value != "" || len(raw.Values) == 0 || len(raw.Values) > MaxListValues {
+				return nil, fmt.Errorf("отбор требует список значений")
 			}
-			c.value = v
+			if raw.Op == "in_group" || raw.Op == "not_in_group" {
+				if f.RefEntity == "" || len(resolve) == 0 {
+					return nil, fmt.Errorf("отбор по группе для этого поля недоступен")
+				}
+				ids, err := resolve[0](f, raw.Op, raw.Values)
+				if err != nil {
+					return nil, err
+				}
+				c.members = idSet(ids)
+			} else {
+				values := make([]any, 0, len(raw.Values))
+				for _, item := range raw.Values {
+					if len(item) > MaxValueBytes {
+						return nil, fmt.Errorf("значение отбора слишком велико")
+					}
+					v, err := parseValue(f, item, enums)
+					if err != nil {
+						return nil, fmt.Errorf("некорректное значение списка для %s", f.Name)
+					}
+					values = append(values, v)
+				}
+				c.value = values
+			}
+		default:
+			if len(raw.Values) != 0 {
+				return nil, fmt.Errorf("условие принимает одно значение")
+			}
+			if raw.Op == "contains" && f.RefEntity != "" {
+				if len(resolve) == 0 {
+					return nil, fmt.Errorf("поиск по представлению ссылки недоступен")
+				}
+				ids, err := resolve[0](f, raw.Op, []string{raw.Value})
+				if err != nil {
+					return nil, err
+				}
+				c.members = idSet(ids)
+			} else {
+				v, err := parseValue(f, raw.Value, enums)
+				if err != nil {
+					return nil, fmt.Errorf("некорректное значение отбора для %s", f.Name)
+				}
+				c.value = v
+			}
 		}
 		p.conditions = append(p.conditions, c)
 	}
@@ -120,7 +180,14 @@ func (p *Plan) Match(row map[string]any) (bool, error) {
 		return true, nil
 	}
 	for _, c := range p.conditions {
-		value, ok := row[c.field.Name]
+		column := c.field.Name
+		if len(c.field.KeyPath) != 0 {
+			if c.field.KeyColumn == "" {
+				return false, fmt.Errorf("идентификатор ссылочного поля недоступен")
+			}
+			column = c.field.KeyColumn
+		}
+		value, ok := row[column]
 		if !ok {
 			return false, fmt.Errorf("схема результата отчёта изменилась")
 		}
@@ -136,103 +203,178 @@ func (p *Plan) Match(row map[string]any) (bool, error) {
 			}
 			continue
 		}
+		if c.op == "filled" || c.op == "unfilled" {
+			if filterFilled(c.field, value) != (c.op == "filled") {
+				return false, nil
+			}
+			continue
+		}
 		// SQL-style NULL comparisons never match, including !=. Empty strings,
 		// false, zero and zero UUID remain actual typed values.
 		if value == nil {
 			return false, nil
 		}
-		cmp := 0
-		switch target := c.value.(type) {
-		case decimal.Decimal:
-			var d decimal.Decimal
-			switch v := value.(type) {
-			case decimal.Decimal:
-				d = v
-			case string:
-				var err error
-				d, err = decimal.NewFromString(v)
-				if err != nil {
-					return false, fmt.Errorf("неверный тип числового результата")
-				}
-			case int64:
-				d = decimal.NewFromInt(v)
-			case int:
-				d = decimal.NewFromInt(int64(v))
-			default:
-				return false, fmt.Errorf("неверный тип числового результата")
-			}
-			if d.Exponent() < -1000 || d.Exponent() > 1000 {
-				return false, fmt.Errorf("число вне диапазона отбора")
-			}
-			cmp = d.Cmp(target)
-		case time.Time:
-			d, ok := query.ToDateValue(value)
-			if !ok {
-				return false, fmt.Errorf("неверный тип даты результата")
-			}
-			if d.Before(target) {
-				cmp = -1
-			} else if d.After(target) {
-				cmp = 1
-			}
-		case bool:
-			v, ok := query.ToBoolValue(value)
-			if !ok {
-				return false, fmt.Errorf("неверный булев тип результата")
-			}
-			if v != target {
-				cmp = 1
-			}
-		case uuid.UUID:
-			var id uuid.UUID
-			var err error
-			switch v := value.(type) {
-			case uuid.UUID:
-				id = v
-			case string:
-				id, err = uuid.Parse(v)
-			default:
-				err = fmt.Errorf("uuid")
-			}
-			if err != nil {
-				return false, fmt.Errorf("неверный тип ссылки результата")
-			}
-			if id != target {
-				cmp = 1
-			}
-		case string:
-			s, ok := value.(string)
-			if !ok {
-				return false, fmt.Errorf("неверный строковый тип результата")
-			}
-			if c.op == "contains" {
-				if !strings.Contains(strings.ToLower(s), strings.ToLower(target)) {
-					return false, nil
-				}
-				continue
-			}
-			cmp = strings.Compare(s, target)
-		default:
-			return false, fmt.Errorf("неподдержанный тип отбора %s", strconv.Quote(c.field.Type))
-		}
-		matched := false
-		switch c.op {
-		case "eq":
-			matched = cmp == 0
-		case "ne":
-			matched = cmp != 0
-		case "gt":
-			matched = cmp > 0
-		case "ge":
-			matched = cmp >= 0
-		case "lt":
-			matched = cmp < 0
-		case "le":
-			matched = cmp <= 0
-		}
-		if !matched {
-			return false, nil
+		matched, err := c.matches(value)
+		if err != nil || !matched {
+			return false, err
 		}
 	}
 	return true, nil
+}
+
+func idSet(ids []uuid.UUID) map[uuid.UUID]struct{} {
+	out := make(map[uuid.UUID]struct{}, len(ids))
+	for _, id := range ids {
+		out[id] = struct{}{}
+	}
+	return out
+}
+
+func (c condition) matches(value any) (bool, error) {
+	if c.members != nil {
+		id, err := uuid.Parse(fmt.Sprint(value))
+		if err != nil {
+			return false, fmt.Errorf("неверный тип ссылки результата")
+		}
+		_, found := c.members[id]
+		return found != (c.op == "not_in_group"), nil
+	}
+	if list, ok := c.value.([]any); ok {
+		for _, v := range list {
+			cmp, err := compareValue(c.field, value, v)
+			if err != nil {
+				return false, err
+			}
+			if cmp == 0 {
+				return c.op == "in", nil
+			}
+		}
+		return c.op == "not_in", nil
+	}
+	switch c.op {
+	case "contains", "not_contains", "starts_with", "not_starts_with":
+		text, ok := value.(string)
+		if !ok {
+			return false, fmt.Errorf("неверный строковый тип результата")
+		}
+		text, search := strings.ToLower(text), strings.ToLower(c.value.(string))
+		if c.op == "contains" || c.op == "not_contains" {
+			return strings.Contains(text, search) == (c.op == "contains"), nil
+		}
+		return strings.HasPrefix(text, search) == (c.op == "starts_with"), nil
+	}
+	cmp, err := compareValue(c.field, value, c.value)
+	if err != nil {
+		return false, err
+	}
+	switch c.op {
+	case "eq":
+		return cmp == 0, nil
+	case "ne":
+		return cmp != 0, nil
+	case "gt":
+		return cmp > 0, nil
+	case "ge":
+		return cmp >= 0, nil
+	case "lt":
+		return cmp < 0, nil
+	case "le":
+		return cmp <= 0, nil
+	default:
+		return false, fmt.Errorf("недопустимый оператор отбора")
+	}
+}
+
+func compareValue(field Field, value, target any) (int, error) {
+	cmp := 0
+	switch target := target.(type) {
+	case decimal.Decimal:
+		var d decimal.Decimal
+		switch v := value.(type) {
+		case decimal.Decimal:
+			d = v
+		case string:
+			var err error
+			d, err = decimal.NewFromString(v)
+			if err != nil {
+				return 0, fmt.Errorf("неверный тип числового результата")
+			}
+		case int64:
+			d = decimal.NewFromInt(v)
+		case int:
+			d = decimal.NewFromInt(int64(v))
+		default:
+			return 0, fmt.Errorf("неверный тип числового результата")
+		}
+		if d.Exponent() < -1000 || d.Exponent() > 1000 {
+			return 0, fmt.Errorf("число вне диапазона отбора")
+		}
+		cmp = d.Cmp(target)
+	case time.Time:
+		d, ok := query.ToDateValue(value)
+		if !ok {
+			return 0, fmt.Errorf("неверный тип даты результата")
+		}
+		if d.Before(target) {
+			cmp = -1
+		} else if d.After(target) {
+			cmp = 1
+		}
+	case bool:
+		v, ok := query.ToBoolValue(value)
+		if !ok {
+			return 0, fmt.Errorf("неверный булев тип результата")
+		}
+		if v != target {
+			cmp = 1
+		}
+	case uuid.UUID:
+		var id uuid.UUID
+		var err error
+		switch v := value.(type) {
+		case uuid.UUID:
+			id = v
+		case string:
+			id, err = uuid.Parse(v)
+		default:
+			err = fmt.Errorf("uuid")
+		}
+		if err != nil {
+			return 0, fmt.Errorf("неверный тип ссылки результата")
+		}
+		if id != target {
+			cmp = 1
+		}
+	case string:
+		s, ok := value.(string)
+		if !ok {
+			return 0, fmt.Errorf("неверный строковый тип результата")
+		}
+		cmp = strings.Compare(s, target)
+	default:
+		return 0, fmt.Errorf("неподдержанный тип отбора %s", strconv.Quote(field.Type))
+	}
+	return cmp, nil
+}
+
+func filterFilled(field Field, value any) bool {
+	if value == nil {
+		return false
+	}
+	switch {
+	case field.RefEntity != "":
+		id, err := uuid.Parse(fmt.Sprint(value))
+		return err == nil && id != uuid.Nil
+	case field.Type == "date" || field.Type == "datetime":
+		date, ok := query.ToDateValue(value)
+		return ok && !date.IsZero()
+	case field.Type == "number":
+		cmp, err := compareValue(field, value, decimal.Zero)
+		return err == nil && cmp != 0
+	case field.Type == "string" || field.EnumName != "":
+		text, ok := value.(string)
+		return ok && strings.TrimSpace(text) != ""
+	default:
+		return true
+	}
 }

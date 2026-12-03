@@ -382,6 +382,7 @@
   "Источник данных": "Data source",
   "Исходный код": "Source code",
   "Итого": "Total",
+  "Строк:": "Rows:",
   "К": "I",
   "К отчёту": "Back to report",
   "Как в 1С, у элемента появляется реквизит «Владелец».": "As in 1C, each item has an Owner attribute.",
@@ -1676,5 +1677,16 @@
   "Пауза": "Pause",
   "Позиция воспроизведения": "Playback position",
   "Громкость": "Volume",
-  "Уровни группировки": "Grouping levels"
+  "Уровни группировки": "Grouping levels",
+  "Добавить уровень": "Add level",
+  "Каждый следующий уровень вложен в предыдущий.": "Each level is nested inside the level above it.",
+  "Направление сортировки": "Sort direction",
+  "По возрастанию": "Ascending",
+  "По убыванию": "Descending",
+  "Поле группировки": "Grouping field",
+  "Поле сортировки": "Sort field",
+  "Структура группировок": "Grouping structure",
+  "Удалить поле сортировки": "Remove sort field",
+  "Удалить уровень": "Remove level",
+  "Табличный документ": "Spreadsheet document"
 }

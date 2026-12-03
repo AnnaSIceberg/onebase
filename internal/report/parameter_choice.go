@@ -25,7 +25,31 @@ func ValidateParamChoices(rep *Report, entities []*metadata.Entity) error {
 		}
 		return nil
 	}
+	groups := make(map[string]map[string]bool)
 	for _, p := range rep.Params {
+		if p.SaveInPreset {
+			target, ref := strings.CutPrefix(p.Type, "reference:")
+			e := byEntity[strings.ToLower(target)]
+			if rep.External || !ref || e == nil || e.Kind != metadata.KindCatalog || p.FormHidden || p.Context != nil || p.FormReferenceChoice != "" {
+				return fmt.Errorf("parameter %s: save_in_preset requires an editable configuration catalog reference", p.Name)
+			}
+		}
+		if p.FormReferenceChoice != "" {
+			target, isReference := strings.CutPrefix(p.Type, "reference:")
+			e := byEntity[strings.ToLower(target)]
+			if !isReference || e == nil || (e.Kind != metadata.KindCatalog && e.Kind != metadata.KindDocument) || p.FormHidden || p.FormFilter || p.VisibleWhen != nil || p.Context != nil || p.Default != "" || p.DefaultIfUserCard != nil {
+				return fmt.Errorf("parameter %s: form_reference_choice requires an editable catalog or document reference without a default", p.Name)
+			}
+			group := groups[p.FormReferenceChoice]
+			if group == nil {
+				group = make(map[string]bool)
+				groups[p.FormReferenceChoice] = group
+			}
+			if group[e.Name] {
+				return fmt.Errorf("reference choice %s: duplicate entity %s", p.FormReferenceChoice, e.Name)
+			}
+			group[e.Name] = true
+		}
 		if len(p.ChoiceFilter) == 0 && p.ChoiceLabelSuffix == "" {
 			continue
 		}
@@ -37,6 +61,15 @@ func ValidateParamChoices(rep *Report, entities []*metadata.Entity) error {
 			return fmt.Errorf("parameter %s: choice target must be a catalog", p.Name)
 		}
 		for _, c := range p.ChoiceFilter {
+			if c.ExcludeIfReferencedBy != "" {
+				_, _, err := ResolveChoiceExclusion(c, e.Name, func(name string) *metadata.Entity {
+					return byEntity[strings.ToLower(name)]
+				})
+				if err != nil {
+					return fmt.Errorf("parameter %s: %w", p.Name, err)
+				}
+				continue
+			}
 			f := field(e, c.Field)
 			src, ok := byParam[c.Param]
 			if f == nil || f.RefEntity == "" || !ok || !strings.EqualFold(src.Type, "reference:"+f.RefEntity) {
@@ -49,6 +82,9 @@ func ValidateParamChoices(rep *Report, entities []*metadata.Entity) error {
 		}
 		for _, c := range p.ChoiceFilter {
 			key := strings.ToLower(c.Field)
+			if c.ExcludeIfReferencedBy != "" {
+				key = "exclude:" + strings.ToLower(c.ExcludeIfReferencedBy)
+			}
 			if seen[key] {
 				return fmt.Errorf("parameter %s: duplicate choice field %s", p.Name, c.Field)
 			}
@@ -59,6 +95,11 @@ func ValidateParamChoices(rep *Report, entities []*metadata.Entity) error {
 			if f == nil || f.RefEntity == "" {
 				return fmt.Errorf("parameter %s: choice_label_suffix must name a reference field", p.Name)
 			}
+		}
+	}
+	for label, group := range groups {
+		if len(group) < 2 {
+			return fmt.Errorf("reference choice %s requires at least two reference parameters", label)
 		}
 	}
 	visiting, done := map[string]bool{}, map[string]bool{}
@@ -72,6 +113,9 @@ func ValidateParamChoices(rep *Report, entities []*metadata.Entity) error {
 		}
 		visiting[name] = true
 		for _, c := range byParam[name].ChoiceFilter {
+			if c.ExcludeIfReferencedBy != "" {
+				continue
+			}
 			if err := visit(c.Param); err != nil {
 				return err
 			}
@@ -86,4 +130,37 @@ func ValidateParamChoices(rep *Report, entities []*metadata.Entity) error {
 		}
 	}
 	return nil
+}
+
+// ValidateReferenceChoices requires a single value across the alternative reference inputs.
+func ValidateReferenceChoices(params []Param, values map[string]any) error {
+	seen := make(map[string]bool)
+	for _, p := range params {
+		group := p.FormReferenceChoice
+		value := values[p.Name]
+		if group == "" || value == nil || fmt.Sprint(value) == "" {
+			continue
+		}
+		if seen[group] {
+			return fmt.Errorf("%s: выберите значение только одного типа", group)
+		}
+		seen[group] = true
+	}
+	return nil
+}
+
+func ResolveChoiceExclusion(filter ParamChoiceFilter, target string, lookup func(string) *metadata.Entity) (*metadata.Entity, metadata.Field, error) {
+	name, field, ok := strings.Cut(filter.ExcludeIfReferencedBy, ".")
+	if !ok || filter.Param != "" || filter.Field != "" {
+		return nil, metadata.Field{}, fmt.Errorf("choice exclusion requires catalog.field as a separate condition")
+	}
+	source := lookup(name)
+	if source != nil && source.Kind == metadata.KindCatalog {
+		for _, candidate := range source.Fields {
+			if strings.EqualFold(candidate.Name, field) && strings.EqualFold(candidate.RefEntity, target) {
+				return source, candidate, nil
+			}
+		}
+	}
+	return nil, metadata.Field{}, fmt.Errorf("invalid catalog reference for choice exclusion")
 }

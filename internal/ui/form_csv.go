@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
+	"github.com/ivantit66/onebase/internal/format1c"
 	"github.com/ivantit66/onebase/internal/metadata"
 )
 
@@ -108,10 +109,7 @@ func formCSVCell(value any) string {
 	case time.Time:
 		return v.Format("02.01.2006 15:04:05")
 	case bool:
-		if v {
-			return "Да"
-		}
-		return "Нет"
+		return format1c.Bool(v)
 	case string:
 		trimmed := strings.TrimLeftFunc(v, unicode.IsSpace)
 		if trimmed != "" && strings.ContainsRune("=+-@", rune(trimmed[0])) {

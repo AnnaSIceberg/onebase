@@ -288,6 +288,10 @@ func (h *handler) deleteObjectV2(kind metadata.Kind) http.HandlerFunc {
 		// «ПослеУдаления» обязаны срабатывать и по REST — иначе запрет,
 		// написанный в конфигурации, обходится сменой способа удаления.
 		res, err := h.entitySvc.Delete(r.Context(), entity, id)
+		if errors.Is(err, storage.ErrScopedTablePartWriteDenied) {
+			writeError(w, http.StatusForbidden, "forbidden", "", 0)
+			return
+		}
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error(), "", 0)
 			return
@@ -364,6 +368,10 @@ func (h *handler) unpostDocumentV2() http.HandlerFunc {
 			return
 		}
 		result, err := h.entitySvc.Unpost(r.Context(), entity, id)
+		if errors.Is(err, storage.ErrScopedTablePartWriteDenied) {
+			writeError(w, http.StatusForbidden, "forbidden", "", 0)
+			return
+		}
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error(), "", 0)
 			return
@@ -404,7 +412,13 @@ func (h *handler) runReportV2() http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "invalid page", "", 0)
 			return
 		}
-		params, err := reportParamsFromQuery(r.URL.Query(), rep, scheduler.NewConstantResolver(r.Context(), h.store, h.reg))
+		sourceSettings, err := h.loadReportResultSettingsV2(r, rep)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error(), "", 0)
+			return
+		}
+		variant := reportResultVariantV2(r, sourceSettings)
+		params, err := reportParamsFromQuery(r.URL.Query(), reportpkg.ResolveReportParamDefaults(r.Context(), rep, variant, h.store, h.reg), scheduler.NewConstantResolver(r.Context(), h.store, h.reg))
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error(), "", 0)
 			return
@@ -422,12 +436,6 @@ func (h *handler) runReportV2() http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, err.Error(), "", 0)
 			return
 		}
-		sourceSettings, err := h.loadReportResultSettingsV2(r, rep)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error(), "", 0)
-			return
-		}
-		variant := reportResultVariantV2(r, sourceSettings)
 		text, values, err := rep.QueryForVariant(variant, params)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "query compile error: "+err.Error(), "", 0)
@@ -446,7 +454,7 @@ func (h *handler) runReportV2() http.HandlerFunc {
 			writeError(w, http.StatusForbidden, "forbidden source: "+denied, "", 0)
 			return
 		}
-		maskPlan := h.queryMaskPlan(r.Context(), compiled)
+		maskPlan := h.queryMaskPlan(r.Context(), compiled, rep.InternalQueryFields())
 		if maskPlan.Denied != "" {
 			writeError(w, http.StatusForbidden, "masked field: "+maskPlan.Denied, "", 0)
 			return
@@ -716,9 +724,9 @@ func totalPages(total, limit int) int {
 	return 1 + (total-1)/limit
 }
 
-func reportParamsFromQuery(q url.Values, rep *reportpkg.Report, res scheduler.ConstantResolver) (map[string]any, error) {
-	params := make(map[string]any, len(rep.Params))
-	for _, p := range rep.Params {
+func reportParamsFromQuery(q url.Values, definitions []reportpkg.Param, res scheduler.ConstantResolver) (map[string]any, error) {
+	params := make(map[string]any, len(definitions))
+	for _, p := range definitions {
 		if p.Context != nil {
 			continue
 		}

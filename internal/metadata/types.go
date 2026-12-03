@@ -195,6 +195,43 @@ type TablePart struct {
 	Title  string
 	Titles map[string]string
 	Fields []Field
+	// ReadRowsByReference applies the referenced entity's row access to this part.
+	ReadRowsByReference  string
+	ReadRowsByReferences []TablePartReferenceScope
+	RowReferenceTarget   string
+	WriteVisibleRows     bool
+}
+
+type TablePartReferenceScope struct {
+	Field      string `yaml:"field"`
+	AllowEmpty bool   `yaml:"allow_empty,omitempty"`
+}
+
+func (tp TablePart) HasRowReadScope() bool {
+	return tp.ReadRowsByReference != "" || len(tp.ReadRowsByReferences) != 0
+}
+
+func (tp TablePart) RowReadReference() (Field, bool) {
+	return tp.RowReadColumn(tp.ReadRowsByReference)
+}
+
+func (tp TablePart) RowReadColumn(name string) (Field, bool) {
+	for _, f := range tp.Fields {
+		if !strings.EqualFold(f.Name, name) {
+			continue
+		}
+		if tp.RowReferenceTarget != "" {
+			if f.RefEntity == "" && f.Type == FieldTypeString {
+				f.RefEntity = tp.RowReferenceTarget
+				return f, true
+			}
+			break
+		}
+		if f.RefEntity != "" && !strings.HasPrefix(f.RefEntity, "_") {
+			return f, true
+		}
+	}
+	return Field{}, false
 }
 
 // DisplayName возвращает представление табличной части для интерфейса.
@@ -855,6 +892,24 @@ type InfoRegister struct {
 	// таблицу. Поля — измерения, ресурсы или служебное period.
 	Indexes []IndexSpec
 	List    *InfoRegisterList
+	// Internal reserves register data for trusted configuration code.
+	Internal bool
+	// SharedReportMaxDate names a date dimension whose global MAX may be
+	// bound as a server-owned report parameter without exposing register rows.
+	SharedReportMaxDate string
+}
+
+// SharedReportDateDimension resolves a non-PII, explicitly published date dimension.
+func (ir *InfoRegister) SharedReportDateDimension() (Field, bool) {
+	if ir != nil && ir.SharedReportMaxDate != "" {
+		for _, field := range ir.Dimensions {
+			if strings.EqualFold(field.Name, ir.SharedReportMaxDate) && field.Type == FieldTypeDate &&
+				field.RefEntity == "" && !field.PII && !field.ReportPII {
+				return field, true
+			}
+		}
+	}
+	return Field{}, false
 }
 
 // DisplayName возвращает заголовок регистра сведений с учётом языка.

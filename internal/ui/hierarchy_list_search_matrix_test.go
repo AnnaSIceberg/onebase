@@ -185,3 +185,59 @@ func TestHierarchyListSearchHidesUnreadableGroups(t *testing.T) {
 		}
 	})
 }
+
+func TestHierarchyBreadcrumbsUseReadAccess(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		ctx := context.Background()
+		entity := &metadata.Entity{
+			Name: "ПапкиНавигации", Kind: metadata.KindCatalog, Hierarchical: true,
+			Fields: []metadata.Field{
+				{Name: "Наименование", Type: metadata.FieldTypeString},
+				{Name: "Доступен", Type: metadata.FieldTypeBool},
+			},
+		}
+		if err := db.Migrate(ctx, []*metadata.Entity{entity}); err != nil {
+			t.Fatal(err)
+		}
+		visible, hidden, child := uuid.New(), uuid.New(), uuid.New()
+		for _, folder := range []struct {
+			id, parent uuid.UUID
+			label      string
+			allowed    bool
+		}{
+			{visible, uuid.Nil, "Свой корень", true},
+			{hidden, visible, "Чужая папка", false},
+			{child, hidden, "Своя подпапка", true},
+		} {
+			values := map[string]any{"Наименование": folder.label, "Доступен": folder.allowed, "is_folder": true}
+			if folder.parent != uuid.Nil {
+				values["parent_id"] = folder.parent.String()
+			}
+			if err := db.Upsert(ctx, entity.Name, folder.id, values, entity); err != nil {
+				t.Fatal(err)
+			}
+		}
+		registry := runtime.NewRegistry()
+		registry.Load(runtime.LoadOptions{Entities: []*metadata.Entity{entity}})
+		server := &Server{store: db, reg: registry}
+		user := &auth.User{Roles: []*auth.Role{{Permissions: auth.Permission{
+			Catalogs: map[string][]string{entity.Name: {"read"}},
+			RowAccess: auth.RowAccess{Catalogs: map[string]auth.RowPolicies{
+				entity.Name: {"read": {Field: "Доступен", Op: "eq", Value: auth.RowValue{Literal: true}}},
+			}},
+		}}}}
+		reader := auth.ContextWithUser(ctx, user)
+		if crumbs := server.buildHierarchyBreadcrumbs(reader, entity, hidden.String()); len(crumbs) != 0 {
+			t.Fatalf("для закрытой папки nav не должен показывать цепочку: %v", crumbs)
+		}
+		if crumbs := server.buildHierarchyBreadcrumbs(reader, entity, child.String()); len(crumbs) != 2 ||
+			crumbs[0]["ID"] != visible.String() || crumbs[1]["ID"] != child.String() {
+			t.Fatalf("ожидались только доступные папки в исходном порядке: %v", crumbs)
+		}
+		admin := auth.ContextWithUser(ctx, &auth.User{IsAdmin: true})
+		if crumbs := server.buildHierarchyBreadcrumbs(admin, entity, child.String()); len(crumbs) != 3 ||
+			crumbs[1]["Label"] != "Чужая папка" {
+			t.Fatalf("у администратора должна сохраниться вся цепочка: %v", crumbs)
+		}
+	})
+}

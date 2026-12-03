@@ -39,6 +39,14 @@ func (p QueryMaskPlan) Empty() bool {
 	return p.Denied == "" && len(p.byColumn) == 0 && len(p.byField) == 0
 }
 
+// MasksColumn reports whether the output column is protected by this plan.
+func (p QueryMaskPlan) MasksColumn(name string) bool {
+	key := strings.ToLower(name)
+	_, byColumn := p.byColumn[key]
+	_, byField := p.byField[key]
+	return byColumn || byField
+}
+
 // sourceMeta — метаданные источника для полевых политик. У табличной части
 // («Справочник.X.ТЧ») — её поля (номер строки и реквизиты ТЧ), а не поля
 // владельца: иначе ПДн строк ТЧ ушли бы из запроса без маски.
@@ -61,14 +69,14 @@ func sourceMeta(kind, name, tablePart string, lookup func(kind, name string) *me
 // QueryMaskPlanFor строит план маскирования результата скомпилированного
 // запроса для пользователя u. lookup разрешает метаданные объекта-источника.
 func QueryMaskPlanFor(u *auth.User, res query.Result, lookup func(kind, name string) *metadata.Entity) QueryMaskPlan {
-	return queryMaskPlanFor(u, res, lookup, false, requiredQueryFields{})
+	return queryMaskPlanFor(u, res, lookup, false, requiredQueryFields{}, nil)
 }
 
 // QueryMaskPlanWithRequiredFields preserves mandatory masking within a protected
 // form instance even for a principal with ordinary disclosure permission.
 func QueryMaskPlanWithRequiredFields(u *auth.User, res query.Result, lookup func(kind, name string) *metadata.Entity,
 	source query.SourceRef, fields []string) QueryMaskPlan {
-	return queryMaskPlanFor(u, res, lookup, false, requiredQueryFields{source: source, names: fields})
+	return queryMaskPlanFor(u, res, lookup, false, requiredQueryFields{source: source, names: fields}, nil)
 }
 
 type requiredQueryFields struct {
@@ -81,7 +89,7 @@ func (r requiredQueryFields) matches(src query.SourceRef) bool {
 		strings.EqualFold(src.Name, r.source.Name) && strings.EqualFold(src.TablePart, r.source.TablePart)
 }
 
-func queryMaskPlanFor(u *auth.User, res query.Result, lookup func(kind, name string) *metadata.Entity, reportOutput bool, required requiredQueryFields) QueryMaskPlan {
+func queryMaskPlanFor(u *auth.User, res query.Result, lookup func(kind, name string) *metadata.Entity, reportOutput bool, required requiredQueryFields, internalFields []string) QueryMaskPlan {
 	// Unknown/ambiguous metadata must not erase default PII, including outside
 	// reports. Known ordinary sources keep their existing policy below.
 	for _, src := range res.Sources {
@@ -115,6 +123,7 @@ func queryMaskPlanFor(u *auth.User, res query.Result, lookup func(kind, name str
 		if denied := deniedReportOutput(res, blocking); denied != "" {
 			return QueryMaskPlan{Denied: denied}
 		}
+		removeInternalReportFields(roleMasked, u, res.Sources, lookup, internalFields)
 		if !res.Projection.Simple {
 			for _, field := range res.Projection.UnmaskableFields {
 				if _, ok := roleMasked[fieldKey(field)]; ok {
@@ -123,7 +132,14 @@ func queryMaskPlanFor(u *auth.User, res query.Result, lookup func(kind, name str
 			}
 			// ПДн до результата не доходят: маскировать нечего. Ролевая маска
 			// на выборке несопоставимого запроса — прежний отказ.
-			return QueryMaskPlan{Denied: DeniedMaskedColumn(u, res.Sources, res.ProjectionFields, lookup)}
+			if len(roleMasked) > 0 {
+				for _, field := range res.ProjectionFields {
+					if _, ok := roleMasked[fieldKey(field)]; ok || strings.TrimSpace(field) == "*" {
+						return QueryMaskPlan{Denied: field}
+					}
+				}
+			}
+			return QueryMaskPlan{}
 		}
 	}
 	if !res.Projection.Simple {
@@ -577,14 +593,6 @@ func deniedReportOutput(res query.Result, blocking map[string]FieldDecision) str
 	if len(blocking) == 0 {
 		return ""
 	}
-	// Условие по защищённому полю с параметром — оракул перебора: значение
-	// задаёт пользователь, ответ виден по составу строк. Право disclose и
-	// маска на выходе его не закрывают.
-	for _, name := range res.Projection.ParamPredicateFields {
-		if _, ok := blocking[fieldKey(name)]; ok {
-			return name
-		}
-	}
 	tainted := make(map[string]bool, len(blocking))
 	for key := range blocking {
 		tainted[key] = true
@@ -607,6 +615,12 @@ func deniedReportOutput(res query.Result, blocking map[string]FieldDecision) str
 			changed = true
 		}
 	}
+	// An alias of a protected field is equally unsafe in a user predicate.
+	for _, name := range res.Projection.ParamPredicateFields {
+		if tainted[fieldKey(name)] {
+			return name
+		}
+	}
 	for _, line := range res.Projection.Lineage {
 		if !line.Result {
 			continue
@@ -624,6 +638,36 @@ func deniedReportOutput(res query.Result, blocking map[string]FieldDecision) str
 		return name
 	}
 	return ""
+}
+
+// Each masked source with this field name must be explicitly permitted. The
+// projection planner uses unqualified names for its conservative masking.
+func removeInternalReportFields(masked map[string]FieldDecision, u *auth.User, sources []query.SourceRef, lookup func(kind, name string) *metadata.Entity, internalFields []string) {
+	if len(masked) == 0 || len(internalFields) == 0 {
+		return
+	}
+	allowed := make(map[string]bool, len(internalFields))
+	for _, path := range internalFields {
+		allowed[fieldKey(path)] = true
+	}
+	blocked := make(map[string]bool)
+	for _, src := range sources {
+		prefix := src.Kind + ":" + src.Name
+		if src.TablePart != "" {
+			prefix += "." + src.TablePart
+		}
+		meta := sourceMeta(src.Kind, src.Name, src.TablePart, lookup)
+		for field := range FieldDecisions(u, src.Kind, src.Name, meta) {
+			if !allowed[fieldKey(prefix+"."+field)] {
+				blocked[fieldKey(field)] = true
+			}
+		}
+	}
+	for name := range masked {
+		if !blocked[name] {
+			delete(masked, name)
+		}
+	}
 }
 
 // reportBlockingFields сужает маску отчёта до полей, чьё чтение запрещено:

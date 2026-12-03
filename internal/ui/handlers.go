@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -12,11 +13,13 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/ivantit66/onebase/internal/access"
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
 	"github.com/ivantit66/onebase/internal/i18n/i18nerr"
 	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/processor"
+	"github.com/ivantit66/onebase/internal/query"
 	"github.com/ivantit66/onebase/internal/report"
 	"github.com/ivantit66/onebase/internal/richtext"
 	"github.com/ivantit66/onebase/internal/runtime"
@@ -335,6 +338,8 @@ func (s *Server) referenceOptionsWithParams(ctx context.Context, refEntity *meta
 	params.Dir = extra.Dir
 	params.Limit = extra.Limit
 	params.Offset = extra.Offset
+	params.ParentStr = extra.ParentStr
+	params.OnlyFolders = extra.OnlyFolders
 	params.ChoicePredicates = extra.ChoicePredicates
 	params.ChoiceSearchIDs = extra.ChoiceSearchIDs
 	params.AccountPriority = extra.AccountPriority
@@ -394,6 +399,8 @@ func (s *Server) referenceOptionsPageWithParams(ctx context.Context, refEntity *
 	countParams := s.refListParamsForMode(refEntity, mode)
 	countParams.ExcludeMarked = !mode.markedVisible(refEntity)
 	countParams.Filters = extra.Filters
+	countParams.ParentStr = extra.ParentStr
+	countParams.OnlyFolders = extra.OnlyFolders
 	countParams.Search = strings.TrimSpace(search)
 	countParams.ChoicePredicates = extra.ChoicePredicates
 	countParams.ChoiceSearchIDs = extra.ChoiceSearchIDs
@@ -451,6 +458,9 @@ func (s *Server) loadRefOptionsWithMode(ctx context.Context, entity *metadata.En
 			continue
 		}
 		rows, err := s.initialReferenceOptions(ctx, refEntity, mode, nil)
+		if errors.Is(err, errRowAccessForbidden) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -496,6 +506,9 @@ func (s *Server) loadInitialRefOptions(ctx context.Context, entity *metadata.Ent
 			}
 		}
 		rows, err := s.initialReferenceOptionsOwned(ctx, refEntity, refOptionsChoice.withMarked(f.ChoiceShowDeleted), []string{values[f.Name]}, owner, asked)
+		if errors.Is(err, errRowAccessForbidden) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -573,6 +586,9 @@ func (s *Server) loadInitialRefFilterOptions(ctx context.Context, entity *metada
 		rows, err := s.referenceOptionsWithParams(ctx, refEntity, mode, storage.ListParams{
 			Limit: refPickerDefaultLimit, AccountPriority: priority,
 		})
+		if errors.Is(err, errRowAccessForbidden) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -928,6 +944,10 @@ func (s *Server) legacyEntityUI(r *http.Request) bool {
 	return !auth.RoleScopeMatches(auth.UserFromContext(r.Context()), nil, s.cfg.UIExceptRoles, false)
 }
 
+func (s *Server) resultRowCountLabel(r *http.Request, rows int) string {
+	return fmt.Sprintf("%s %d", s.tr(s.resolveLang(r), "Строк:"), rows)
+}
+
 func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, data map[string]any) {
 	defer serverTimingSpan(r.Context(), "render")()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -944,6 +964,15 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, dat
 		data["Cfg"] = s.uiConfigForRequest(r)
 	}
 	effectiveCfg, _ := data["Cfg"].(Config)
+	if effectiveCfg.CompactHeader {
+		if user := auth.UserFromContext(r.Context()); user != nil {
+			label := strings.TrimSpace(user.FullName)
+			if label == "" {
+				label = user.Login
+			}
+			data["HeaderUserName"] = label
+		}
+	}
 	if len(effectiveCfg.UIExceptRoles) != 0 {
 		data["PlainMenuSections"] = !auth.RoleScopeMatches(auth.UserFromContext(r.Context()), nil, effectiveCfg.UIExceptRoles, false)
 	}
@@ -955,6 +984,11 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, dat
 		data["FormColorContrastFactor"] = factor
 	}
 	prepareReportControls(name, data)
+	if isListControlsPage(name) && !s.legacyEntityUI(r) {
+		if total, ok := data["Total"].(int); ok {
+			data["ListRowCount"] = s.resultRowCountLabel(r, total)
+		}
+	}
 	if isListControlsPage(name) && s.uiEnhancementsAllowed(r) {
 		scope := "open-access"
 		if user := auth.UserFromContext(r.Context()); user != nil {
@@ -989,6 +1023,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, dat
 	}
 	s.addHelpContext(r, data)
 	if name == "page-report" {
+		data["ReportResultFill"] = !legacyEntityUI && effectiveCfg.reportUIAllowed(r)
 		s.addReportResultFilterData(r, data)
 	}
 	// Параметры текущего запроса — из них шаблоны строят ссылки «то же самое,
@@ -1145,7 +1180,7 @@ func (s *Server) allFunctions(w http.ResponseWriter, r *http.Request) {
 		"Catalogs":      catalogs,
 		"Documents":     documents,
 		"Registers":     s.reg.Registers(),
-		"InfoRegisters": s.reg.InfoRegisters(),
+		"InfoRegisters": s.reg.PublicInfoRegisters(),
 		"Enums":         s.reg.Enums(),
 		"Reports":       s.reg.Reports(),
 		"Processors":    s.reg.Processors(),
@@ -1354,12 +1389,16 @@ func (s *Server) resolveRefs(ctx context.Context, entity *metadata.Entity, rows 
 			continue
 		}
 		labels := make(map[string]string, len(idset))
-		s.batchLabels(ctx, refEntity, idset, labels)
+		restricted := s.batchLabels(ctx, refEntity, idset, labels)
 		// replace UUIDs with labels in all rows
 		for _, row := range rows {
 			if idStr, _, ok := uuidFromValue(row[f.Name]); ok {
 				if label, ok := labels[idStr]; ok {
 					row[f.Name] = label
+				} else if restricted {
+					row[f.Name] = ""
+					cellValues, _ := row["_ob_cell_values"].(map[string]string)
+					delete(cellValues, f.Name)
 				}
 			}
 		}
@@ -1371,14 +1410,19 @@ func (s *Server) resolveRefs(ctx context.Context, entity *metadata.Entity, rows 
 // still collapsing an N+1 into O(ids/batch) queries. План 111 (P1-1).
 const refLabelBatchSize = 500
 
-// batchLabels resolves a set of unique ids (canonical string → id) against one
-// entity, writing display labels into out keyed by canonical id string. Ids not
-// present in the entity are simply absent from out. Runs one query per batch of
-// refLabelBatchSize ids. General entity lists use this historical target-RBAC/
-// RLS-unrestricted helper; register-family UI resolvers use batchReadableLabels.
-func (s *Server) batchLabels(ctx context.Context, e *metadata.Entity, idset map[string]uuid.UUID, out map[string]string) {
-	if e == nil || len(idset) == 0 {
-		return
+// batchLabels resolves display names in batches. For targets protected by
+// the mandatory scope, the user's query predicate also applies to the label.
+// A true result suppresses raw UUID fallbacks for unavailable scoped records.
+func (s *Server) batchLabels(ctx context.Context, e *metadata.Entity, idset map[string]uuid.UUID, out map[string]string) bool {
+	user := auth.UserFromContext(ctx)
+	source := query.SourceRef{Kind: string(e.Kind), Name: e.Name}
+	var predicate *storage.Predicate
+	if access.HasMandatoryRowPolicy(user, s.reg, source.Kind, source.Name, "read") {
+		filters, err := access.QueryRowFiltersWithContext(ctx, user, []*metadata.Entity{e}, nil, nil, nil, access.RuntimeContext(s.reg, s.store))
+		if err != nil {
+			return true
+		}
+		predicate = filters[source]
 	}
 	ids := make([]uuid.UUID, 0, len(idset))
 	for _, id := range idset {
@@ -1386,18 +1430,16 @@ func (s *Server) batchLabels(ctx context.Context, e *metadata.Entity, idset map[
 	}
 	fields := displayField(e)
 	for start := 0; start < len(ids); start += refLabelBatchSize {
-		end := start + refLabelBatchSize
-		if end > len(ids) {
-			end = len(ids)
-		}
-		refRows, err := s.store.GetFieldsByIDs(ctx, e, ids[start:end], fields)
+		end := min(start+refLabelBatchSize, len(ids))
+		refRows, err := s.store.GetFieldsByIDsFiltered(ctx, e, ids[start:end], fields, predicate)
 		if err != nil {
-			return
+			return predicate != nil
 		}
 		for idStr, refRow := range refRows {
 			out[idStr] = s.maskedRecordLabel(ctx, e, refRow)
 		}
 	}
+	return predicate != nil
 }
 
 // readableFieldsByIDs applies target-object RBAC and RLS before a UI resolver
@@ -1599,7 +1641,10 @@ func (s *Server) buildHierarchyBreadcrumbs(ctx context.Context, entity *metadata
 	var crumbs []map[string]string
 	for _, ancestorID := range chain {
 		row, err := s.store.GetByID(ctx, entity.Name, ancestorID, entity)
-		if err != nil {
+		if err != nil || !s.rowAllowsSelected(ctx, entity, row) {
+			if ancestorID == id {
+				return nil
+			}
 			continue
 		}
 		crumbs = append(crumbs, map[string]string{

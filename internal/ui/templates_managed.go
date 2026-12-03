@@ -179,7 +179,7 @@ const tplManagedForm = `
   </div>
   {{end}}
 {{else if eq (str $el.Kind) "ГруппаФормы"}}
-  <fieldset class="form-group-box{{if eq $el.Orientation "horizontal"}} managed-group-horizontal{{end}}{{if $el.ScrollX}} managed-group-scrollx{{end}}{{if elEqualColumns $ctx $el}} ob-equal-columns{{end}}{{if $el.EqualColumnsWhen}} ob-equal-columns-conditional{{end}}{{if $el.Frameless}} ob-group-plain{{end}}"{{if $el.FitWindow}} data-ob-fit-group="1"{{end}}{{if hasHandler $el "ПослеОткрытия"}} data-ob-after-open="{{$el.Name}}"{{end}} data-ob-el="{{$el.Name}}"{{with elPath $ctx $el}} data-ob-el-path="{{.}}"{{end}}{{if $el.HiddenWhen}} data-ob-hidden-group="1"{{if elHiddenStyle $ctx $el}} disabled{{end}}{{end}} style="{{elHiddenStyle $ctx $el}}{{if $el.Frameless}}border:0;padding:0;margin:0;min-width:0;{{else}}border:1px solid var(--ob-form-standard-border,#e2e8f0);border-radius:8px;padding:12px 14px;margin-bottom:14px;{{end}}{{elPanelBackground $el}}{{elLayout $el}}">
+  <fieldset class="form-group-box{{if eq $el.Orientation "horizontal"}} managed-group-horizontal{{end}}{{if $el.ScrollX}} managed-group-scrollx{{end}}{{if $el.CompactRow}} managed-group-compact-row{{end}}{{if elEqualColumns $ctx $el}} ob-equal-columns{{end}}{{if $el.EqualColumnsWhen}} ob-equal-columns-conditional{{end}}{{if $el.Frameless}} ob-group-plain{{end}}"{{if $el.FitWindow}} data-ob-fit-group="1"{{end}}{{if hasHandler $el "ПослеОткрытия"}} data-ob-after-open="{{$el.Name}}"{{end}} data-ob-el="{{$el.Name}}"{{with elPath $ctx $el}} data-ob-el-path="{{.}}"{{end}}{{if $el.HiddenWhen}} data-ob-hidden-group="1"{{if elHiddenStyle $ctx $el}} disabled{{end}}{{end}} style="{{elHiddenStyle $ctx $el}}{{if $el.Frameless}}border:0;padding:0;margin:0;min-width:0;{{else}}border:1px solid var(--ob-form-standard-border,#e2e8f0);border-radius:8px;padding:12px 14px;margin-bottom:14px;{{elGroupBorderColor $el}}{{end}}{{elPanelBackground $el}}{{elLayout $el}}">
     {{/* frame: false — только раскладка: без рамки, отступов и заголовка. */}}
     {{if and $el.TitleMap (not $el.Frameless)}}<legend class="ob-group-title" style="{{groupTitleStyle $ctx.Form}}padding:0 6px;font-size:13px">{{fieldTitleRU $el.TitleMap $el.Name}}</legend>{{end}}
     <div class="managed-group-body">
@@ -265,7 +265,7 @@ const tplManagedForm = `
   {{$fcVars := elFieldColorVars $el}}{{if $el.HiddenWhen}}<fieldset class="form-group ob-managed-control{{if elFill $el}} ob-el-fill{{end}}{{if $el.TextBold}} ob-text-bold{{end}}{{elFieldColorClass $el}}{{if elTextColor $el}} ob-text-colored{{end}}" data-ob-el="{{$el.Name}}" data-ob-control-fieldset="1"{{with elPath $ctx $el}} data-ob-el-path="{{.}}"{{end}}{{if elHiddenStyle $ctx $el}} disabled{{end}}{{$lay := elLayoutEx $ctx $el}}{{$tc := elTextColor $el}}{{if or $lay $fcVars $tc}} style="{{$lay}}{{$fcVars}}{{$tc}}"{{end}}>{{else}}<div class="form-group{{if elFill $el}} ob-el-fill{{end}}{{if $el.TextBold}} ob-text-bold{{end}}{{elFieldColorClass $el}}{{if elTextColor $el}} ob-text-colored{{end}}" data-ob-el="{{$el.Name}}"{{with elPath $ctx $el}} data-ob-el-path="{{.}}"{{end}}{{$lay := elLayout $el}}{{$tc := elTextColor $el}}{{if or $lay $fcVars $tc}} style="{{$lay}}{{$fcVars}}{{$tc}}"{{end}}>{{end}}
     {{$numberWithoutTitle := and $el.TitleHidden $f (eq (str $f.Type) "number")}}
     {{$refWithoutTitle := and $el.TitleHidden $f (isRef (str $f.Type))}}
-    <label{{if $numberWithoutTitle}} class="ob-field-label-hidden" for="managed-number-{{$el.Name}}"{{else if $refWithoutTitle}} class="ob-field-label-hidden" for="ref-{{$fn}}"{{end}}{{with fieldLabelStyle $el}} style="{{.}}"{{end}}>{{fieldTitleRU $el.TitleMap $fn}}{{if $effectiveReq}} <span style="color:#dc2626">*</span>{{end}}{{if and $el.Hint (not $el.HintInline)}} <span class="ob-hint" title="{{$el.Hint}}" aria-label="{{$el.Hint}}">ⓘ</span>{{end}}</label>
+    <label{{if $numberWithoutTitle}} class="ob-field-label-hidden" for="managed-number-{{$el.Name}}"{{else if $refWithoutTitle}} class="ob-field-label-hidden" for="ref-{{$fn}}"{{else if $el.TitleHidden}} class="ob-field-label-hidden"{{end}}{{with fieldLabelStyle $el}} style="{{.}}"{{end}}>{{fieldTitleRU $el.TitleMap $fn}}{{if $effectiveReq}} <span style="color:#dc2626">*</span>{{end}}{{if and $el.Hint (not $el.HintInline)}} <span class="ob-hint" title="{{$el.Hint}}" aria-label="{{$el.Hint}}">ⓘ</span>{{end}}</label>
     {{if $f}}
       {{if isRef (str $f.Type)}}
         <div class="managed-control-row" style="display:flex;gap:6px;align-items:center">
@@ -563,6 +563,11 @@ const tplManagedForm = `
   {{$tpName := canonicalFormTableName $ctx.Form $ctx.Entity (dpField $el.DataPath)}}
   {{$tpMeta := tablePartByName $ctx.Entity $tpName}}
   {{$tpRows := index $ctx.TablePartRows $tpName}}
+  {{if $el.TablePayloadOnly}}
+    {{if and (not $ro) $ctx.CanWrite}}
+    <input type="hidden" name="tp_json.{{$tpName}}" id="tp-json-{{$tpName}}" value="{{if $tpRows}}{{jsJSON $tpRows}}{{else}}[]{{end}}">
+    {{end}}
+  {{else}}
   {{$tpRef := tpChoiceRefOptions $ctx $el (index (tpNewRefOptions $ctx) $tpName)}}
   {{$tpEnum := index $ctx.TPEnumLabels $tpName}}
   {{$tpCmds := tpCommandButtons $el}}
@@ -603,7 +608,7 @@ const tplManagedForm = `
        её перебивает — «покажи 15 строк» иначе задать нечем. */}}
   <div id="sg-{{$tpName}}" class="ob-grid{{tableHeaderClass $el}}" style="{{tpGridCSS $tableLayout (len $tpRows)}}{{tableHeaderVars $el}}"
        data-sg-tp="{{$tpName}}"
-       data-sg-el="{{$el.Name}}"{{if $el.HideTotals}} data-sg-hide-totals="1"{{end}}{{if $el.RowNumbers}} data-sg-row-numbers="1"{{end}}{{if $el.WrapHeaders}} data-sg-wrap-headers="1"{{end}}{{with $el.TotalsCaption}} data-sg-totals-caption="{{.}}"{{end}}{{if $tableLayout.FitWindow}}
+       data-sg-el="{{$el.Name}}"{{if $el.HideTotals}} data-sg-hide-totals="1"{{end}}{{if and (not $ctx.LegacyEntityUI) $el.GridRowHeight}} data-sg-row-height="{{$el.GridRowHeight}}"{{end}}{{if $el.RowNumbers}} data-sg-row-numbers="1"{{end}}{{if $el.WrapHeaders}} data-sg-wrap-headers="1"{{end}}{{with $el.TotalsCaption}} data-sg-totals-caption="{{.}}"{{end}}{{if $tableLayout.FitWindow}}
        data-ob-fit-grid="1"{{end}}
        data-sg-path="{{elPath $ctx $el}}"
        {{with gridLayoutAttr $ctx $el.Name}}data-sg-layout="{{.}}"{{end}}
@@ -705,7 +710,7 @@ const tplManagedForm = `
                  шапке, шаг в секунду — правка строки не отрежет секунды. */}}
             {{if $tpReadOnly}}<input type="text" name="tp.{{$tpName}}.{{$i}}.{{$f.Name}}" value="{{fmtDate $v}}" disabled data-ob-date-text>{{else}}<input type="datetime-local" step="1" name="tp.{{$tpName}}.{{$i}}.{{$f.Name}}" value="{{tpDateInput $v}}" data-ob-recalc-tp-row>{{end}}
           {{else if eq (str $f.Type) "bool"}}
-            <input type="checkbox" name="tp.{{$tpName}}.{{$i}}.{{$f.Name}}" value="true"{{if checked $v}} checked{{end}}{{if $tpReadOnly}} disabled{{end}}>
+            <input type="checkbox" class="ob-tp-bool" name="tp.{{$tpName}}.{{$i}}.{{$f.Name}}" value="true"{{if checked $v}} checked{{end}}{{if $tpReadOnly}} disabled{{end}}>{{template "tp-bool-text"}}
           {{else}}
             <input type="text" name="tp.{{$tpName}}.{{$i}}.{{$f.Name}}" value="{{$v}}"{{if $tpReadOnly}} disabled{{else}} data-ob-recalc-tp-row{{end}}>
           {{end}}
@@ -713,7 +718,7 @@ const tplManagedForm = `
         {{end}}
         {{/* Виртуальная колонка — только текст: значение не хранится, и поля
              ввода у неё быть не должно, иначе правка выглядела бы сохраняемой. */}}
-        {{range $vc := $tpVirtualCols}}<td data-ob-virtual-col="{{$vc.Name}}">{{index $row $vc.Name}}</td>{{end}}
+        {{range $vc := $tpVirtualCols}}<td data-ob-virtual-col="{{$vc.Name}}">{{displayValue (index $row $vc.Name)}}</td>{{end}}
         {{if $rowActions}}<td><button type="button" class="del-btn"{{if $tpReadOnly}} disabled{{else}} data-ob-remove-row title="Delete" aria-keyshortcuts="Delete"{{end}}>×</button></td>{{end}}
       </tr>
     {{end}}
@@ -787,7 +792,7 @@ const tplManagedForm = `
           {{if eq (lower $c.TypeRef) "number"}}
             <input type="number" step="any" name="vt.{{$tpName}}.{{$i}}.{{$c.Name}}" value="{{$v}}" data-vt-num="{{$c.Name}}"{{if $tpReadOnly}} disabled{{else if $col.ReadOnly}} readonly{{end}}>
           {{else if eq (lower $c.TypeRef) "bool"}}
-            <input type="checkbox" name="vt.{{$tpName}}.{{$i}}.{{$c.Name}}" value="true" {{if eq (str $v) "true"}}checked{{end}}{{if $cellRO}} disabled{{end}}>
+            <input type="checkbox" class="ob-tp-bool" name="vt.{{$tpName}}.{{$i}}.{{$c.Name}}" value="true" {{if eq (str $v) "true"}}checked{{end}}{{if $cellRO}} disabled{{end}}>{{template "tp-bool-text"}}
             {{if and $col.ReadOnly (not $tpReadOnly)}}<input type="hidden" name="vt.{{$tpName}}.{{$i}}.{{$c.Name}}" value="{{if eq (str $v) "true"}}true{{else}}false{{end}}">{{end}}
           {{else}}
             <input type="text" name="vt.{{$tpName}}.{{$i}}.{{$c.Name}}" value="{{$v}}"{{if $tpReadOnly}} disabled{{else if $col.ReadOnly}} readonly title="{{$v}}"{{end}}>
@@ -815,6 +820,7 @@ const tplManagedForm = `
   {{end}}
   {{end}}
   </div>
+  {{end}}
 {{else if eq (str $el.Kind) "ПолеДаты"}}
   {{/* Нативный выбор ДАТЫ без времени (issue #150). Браузер показывает дату
        по локали (в ru — дд.ММ.гггг). Значение круглим до YYYY-MM-DD, что
@@ -968,6 +974,8 @@ main.ob-object-form:has(#main-form[data-ob-compact-labels]){
   flex:none;align-self:flex-start;max-height:100%
 }
 main.ob-object-form:has(#main-form[data-ob-compact-labels])>.ob-object-form-card{flex:0 0 auto}
+.ob-density-dense main.ob-object-form:has(#main-form[data-ob-compact-labels]){padding-bottom:2px}
+.ob-object-form-card:has(>#main-form[data-ob-compact-labels]) .ob-object-form-footer{padding-top:2px}
 .form-group>label.ob-field-label-hidden~input[inputmode=decimal]{text-align:right}
 #main-form[data-ob-compact-labels] .ob-view-text{display:flex;align-items:baseline;gap:5px;margin:0;min-width:0}
 #main-form[data-ob-compact-labels] .ob-view-text-label{margin:0}
@@ -1136,6 +1144,13 @@ main>.card{max-width:none}
    (260+12+260 против 482 доступных) и флажок переносился под поле — ровно там,
    где в 1С он стоит справа от поля. */
 .managed-group-horizontal>.managed-group-body>.form-group.managed-checkbox{align-self:flex-start;margin-top:27px;flex:0 0 auto;min-width:0}
+/* Compact rows use inline labels. The density offsets for top labels
+   would push buttons and checkboxes below their neighboring fields. */
+#main-form .managed-group-compact-row>.managed-group-body{align-items:center;flex-wrap:nowrap;gap:4px;padding-block:0;overflow-x:auto}
+#main-form .managed-group-compact-row:not(.managed-group-scrollx)>.managed-group-body>.form-group:not(.managed-checkbox){flex-shrink:1!important;min-width:48px!important}
+#main-form .managed-group-compact-row>.managed-group-body>:is(.managed-checkbox,.managed-btn,.managed-btn-layout){align-self:center;margin:0}
+#main-form .managed-group-compact-row>.managed-group-body>.form-decoration{white-space:nowrap;min-width:max-content!important;margin:0;padding-block:0!important}
+#main-form fieldset.managed-group-compact-row:not(.ob-group-plain){padding-block:2px!important;margin-block:0 3px!important}
 /* Нередактируемое поле — это ЗНАЧЕНИЕ, а не ввод: убираем стрелку списка и
    гасим рамку, чтобы результат команды не читался как незаполненное поле.
    Флажок и переключатель исключены: appearance:none стирает сам квадратик,
@@ -1240,7 +1255,7 @@ main:has(#main-form .ob-equal-columns.ob-equal-columns-conditional)>.card,
   {{if .IsPopup}}
   <a href="#" data-ob-ref-cancel title="Закрыть" style="font-size:22px;line-height:1;color:#94a3b8;text-decoration:none;padding:2px 8px;border-radius:5px;background:#f1f5f9;font-weight:300">×</a>
   {{else}}
-  <a href="{{if .IsProcessor}}/ui/{{else}}/ui/{{lower (str .Entity.Kind)}}/{{lower .Entity.Name}}{{end}}" data-ob-close-tab title="Закрыть" style="font-size:22px;line-height:1;color:#94a3b8;text-decoration:none;padding:2px 8px;border-radius:5px;background:#f1f5f9;font-weight:300">×</a>
+  <a href="{{if .IsProcessor}}/ui/{{else}}{{.ListReturnURL}}{{end}}" data-ob-close-tab title="Закрыть" style="font-size:22px;line-height:1;color:#94a3b8;text-decoration:none;padding:2px 8px;border-radius:5px;background:#f1f5f9;font-weight:300">×</a>
   {{end}}
 </div>{{end}}
 {{if not $dockedHeader}}{{template "managed-form-notices" .}}{{end}}
@@ -1271,7 +1286,7 @@ main:has(#main-form .ob-equal-columns.ob-equal-columns-conditional)>.card,
   {{if and .LegacyEntityUI .Entity.Posting}}
     {{if ne (index .Values "deletion_mark") "true"}}
       {{if .CanPost}}<button class="btn btn-primary" type="submit" name="_action" value="post" form="main-form"{{template "managed-write-action" .WriteActionsReadOnly}}>{{if .Entity.PostCaption}}{{.Entity.PostCaption}}{{else}}{{t $.Lang "Провести"}}{{end}}</button>{{end}}
-      {{if and .CanPost (not .Entity.PostAndCloseHidden)}}<button class="btn btn-post" type="button" data-ob-form-close="post" data-ob-close-reason="post_and_close"{{template "managed-write-action" .WriteActionsReadOnly}} title="Ctrl+Enter" aria-keyshortcuts="Control+Enter">{{if .Entity.PostCaption}}{{.Entity.PostCaption}} и закрыть{{else}}{{t $.Lang "Провести и закрыть"}}{{end}}</button>{{end}}
+      {{if and .CanPost (not .Entity.PostAndCloseHidden)}}<button class="btn btn-post" type="button" data-ob-form-close="post" data-ob-close-reason="post_and_close" data-ob-close-href="{{.ListReturnURL}}"{{template "managed-write-action" .WriteActionsReadOnly}} title="Ctrl+Enter" aria-keyshortcuts="Control+Enter">{{if .Entity.PostCaption}}{{.Entity.PostCaption}} и закрыть{{else}}{{t $.Lang "Провести и закрыть"}}{{end}}</button>{{end}}
     {{end}}
     {{if not .IsNew}}
       {{if eq (index .Values "posted") "true"}}
@@ -1381,7 +1396,7 @@ main:has(#main-form .ob-equal-columns.ob-equal-columns-conditional)>.card,
 {{end}}
 
 <div class="card{{if .ObjectFormLayout}} ob-object-form-card{{end}}">
-<form id="main-form"{{if and .Form .Form.CompactLabels}} data-ob-compact-labels{{end}}{{with .WriteActionsReadOnly}} data-ob-managed-write-readonly="{{.}}"{{end}}{{if not .LegacyEntityUI}} class="ob-form-action-spacing"{{end}} method="POST" autocomplete="off"{{with .FormInstance}} data-ob-form-instance="{{.}}"{{end}}{{with .FormInstanceReloadScope}} data-ob-retain-instance="{{.}}"{{end}}{{if .ConcealContext}} data-ob-conceal-context="{{.ConcealContext}}" action="{{.ConcealAction}}"{{end}} data-ob-grid-sync{{if enterSubmitsForm (index . "Form")}} data-ob-enter-submits="1"{{end}}{{formKeyboardAttrs (index . "Form")}} {{if .IsProcessor}}action="/ui/processor/{{lower .Processor.Name}}" enctype="multipart/form-data"{{end}}>
+<form id="main-form"{{if and .Form .Form.CompactLabels}} data-ob-compact-labels{{end}}{{with .WriteActionsReadOnly}} data-ob-managed-write-readonly="{{.}}"{{end}}{{if not .LegacyEntityUI}} class="ob-form-action-spacing"{{end}} method="POST" autocomplete="off"{{with .FormInstance}} data-ob-form-instance="{{.}}"{{end}}{{with .FormInstanceReloadScope}} data-ob-retain-instance="{{.}}"{{end}}{{if .ConcealContext}} data-ob-conceal-context="{{.ConcealContext}}" action="{{.ConcealAction}}"{{else if .ListFormAction}} action="{{.ListFormAction}}"{{end}} data-ob-grid-sync{{if enterSubmitsForm (index . "Form")}} data-ob-enter-submits="1"{{end}}{{formKeyboardAttrs (index . "Form")}} {{if .IsProcessor}}action="/ui/processor/{{lower .Processor.Name}}" enctype="multipart/form-data"{{end}}>
 {{with .FormOpeningInstanceField}}<input type="hidden" name="{{.}}" value="{{$.FormInstance}}">{{end}}
 {{if and (not .IsNew) (index .Values "_version")}}<input type="hidden" name="_version" value="{{index .Values "_version"}}">{{end}}
 {{with .CallFormBusinessProof}}<input type="hidden" name="_ob_call_business" value="{{.}}">{{end}}
@@ -1424,8 +1439,8 @@ main:has(#main-form .ob-equal-columns.ob-equal-columns-conditional)>.card,
   {{end}}
   {{else}}
   {{if and .CanWrite (formActionVisible .Form "save")}}<button class="btn {{if .LegacyEntityUI}}btn-secondary{{else}}btn-primary{{end}}" type="submit" name="_action" value="" form="main-form"{{template "managed-write-action" .WriteActionsReadOnly}} title="Ctrl+S" aria-keyshortcuts="Control+S">{{t $.Lang "Записать"}}</button>{{end}}
-  {{if and .CanWrite (formActionVisible .Form "ok")}}<button class="btn btn-primary" type="button" data-ob-form-close="{{if and .Entity.Posting .CanPost .Form.OKPosts (ne (index .Values "deletion_mark") "true")}}post{{else}}save{{end}}" data-ob-close-reason="ok"{{template "managed-write-action" .WriteActionsReadOnly}} data-ob-close-href="/ui/{{lower (str .Entity.Kind)}}/{{lower .Entity.Name}}">{{t $.Lang "ОК"}}</button>{{end}}
-  {{if formActionVisible .Form "close"}}<button class="btn btn-cancel" type="button" data-ob-form-close="" data-ob-close-reason="close" data-ob-close-href="/ui/{{lower (str .Entity.Kind)}}/{{lower .Entity.Name}}">{{t $.Lang "Закрыть"}}</button>{{end}}
+  {{if and .CanWrite (formActionVisible .Form "ok")}}<button class="btn btn-primary" type="button" data-ob-form-close="{{if and .Entity.Posting .CanPost .Form.OKPosts (ne (index .Values "deletion_mark") "true")}}post{{else}}save{{end}}" data-ob-close-reason="ok"{{template "managed-write-action" .WriteActionsReadOnly}} data-ob-close-href="{{.ListReturnURL}}">{{t $.Lang "ОК"}}</button>{{end}}
+  {{if formActionVisible .Form "close"}}<button class="btn btn-cancel" type="button" data-ob-form-close="" data-ob-close-reason="close" data-ob-close-href="{{.ListReturnURL}}">{{t $.Lang "Закрыть"}}</button>{{end}}
   {{end}}
 </div>
 </form>

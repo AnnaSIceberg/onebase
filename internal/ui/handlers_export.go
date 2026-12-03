@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/ivantit66/onebase/internal/excel"
+	"github.com/ivantit66/onebase/internal/metadata"
 )
 
 // listExcel exports an entity list (with current filters) as XLSX.
@@ -51,8 +52,11 @@ func (s *Server) listExcel(w http.ResponseWriter, r *http.Request) {
 	xlsRows := make([][]any, len(rows))
 	for i, row := range rows {
 		cells := make([]any, len(cols))
-		for j, col := range cols {
-			cells[j] = row[col]
+		for j, f := range entity.Fields {
+			cells[j] = row[f.Name]
+			if f.Type == metadata.FieldTypeBool {
+				cells[j] = boolDisplayText(cells[j])
+			}
 		}
 		xlsRows[i] = cells
 	}

@@ -187,7 +187,7 @@ func (s *Server) queryConsoleAnalyze(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	for _, ir := range s.reg.InfoRegisters() {
+	for _, ir := range s.reg.PublicInfoRegisters() {
 		for _, d := range ir.Dimensions {
 			n := strings.ToLower(d.Name)
 			if metadata.IsReference(d.Type) {

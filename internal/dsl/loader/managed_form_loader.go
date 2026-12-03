@@ -189,6 +189,7 @@ type formYAMLDoc struct {
 		CloseConfirmation      string                        `yaml:"close_confirmation"`
 		InstanceContext        bool                          `yaml:"instance_context"`
 		RetainInstanceOnReload bool                          `yaml:"retain_instance_on_reload"`
+		EditPresenceRegister   string                        `yaml:"edit_presence_register"`
 		SavedPhoneMatch        *metadata.SavedPhoneMatchSpec `yaml:"saved_phone_match"`
 		Title                  map[string]string             `yaml:"title"`
 		OriginalID             string                        `yaml:"original_id"`
@@ -270,6 +271,7 @@ func (mfl *ManagedFormLoader) parseYAML(data []byte, entityNameFallback string) 
 		CloseConfirmation:      doc.Form.CloseConfirmation,
 		InstanceContext:        doc.Form.InstanceContext,
 		RetainInstanceOnReload: doc.Form.RetainInstanceOnReload,
+		EditPresenceRegister:   strings.TrimSpace(doc.Form.EditPresenceRegister),
 		SavedPhoneMatch:        doc.Form.SavedPhoneMatch,
 		Title:                  doc.Form.Title,
 		OriginalID:             doc.Form.OriginalID,

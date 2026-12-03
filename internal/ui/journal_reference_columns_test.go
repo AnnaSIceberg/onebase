@@ -105,7 +105,7 @@ columns:
 				require.Contains(t, html, ">Пометка удаления</th>")
 				require.Contains(t, html, ">Филиал</th>")
 				require.Less(t, strings.Index(html, ">Пометка удаления</th>"), strings.Index(html, ">Филиал</th>"))
-				require.Contains(t, html, ">true</td>")
+				require.Contains(t, html, ">Да</td>")
 				require.Equal(t, allowed, strings.Contains(html, label))
 				require.NotContains(t, html, masterID.String())
 				require.NotContains(t, html, branchID.String())
@@ -118,7 +118,7 @@ columns:
 				require.NoError(t, err)
 				require.Len(t, rows, 2)
 				require.Equal(t, []string{"Номер", "Пометка удаления", "Филиал"}, rows[0][1:])
-				require.Equal(t, "TRUE", strings.ToUpper(rows[1][2]))
+				require.Equal(t, "Да", rows[1][2])
 				value, err := book.GetCellValue(sheet, "D2")
 				require.NoError(t, err)
 				if allowed {

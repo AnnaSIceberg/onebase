@@ -3,7 +3,7 @@
   'use strict';
   document.addEventListener('change', function (event) {
     var el = event.target;
-    if (!el || !el.closest || !el.closest('main.ob-report-compact') || !el.closest('form[data-ob-report-params]')) return;
+    if (!el || !el.closest || !el.closest('main.ob-report-compact') || !el.closest('[data-block="params"]')) return;
     var variant = el.closest('[data-ob-report-variant-submit]');
     if (!variant && !el.closest('[data-ob-report-preset-submit]')) return;
     if (typeof window.obReportRemoveSettingsInput === 'function') window.obReportRemoveSettingsInput(el.form);
@@ -17,7 +17,7 @@
   document.addEventListener('keydown', function (event) {
     if (event.defaultPrevented || event.key !== 'Enter' || event.isComposing || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
     var el = event.target;
-    if (!el || !el.closest || !el.closest('main.ob-report-compact') || !el.closest('form[data-ob-report-params]')) return;
+    if (!el || !el.closest || !el.closest('main.ob-report-compact') || !el.closest('[data-block="params"]')) return;
     if (el.tagName !== 'INPUT' && el.tagName !== 'SELECT') return;
     if (['button','submit','reset','file','hidden'].indexOf(String(el.type || '').toLowerCase()) >= 0) return;
     event.preventDefault(); event.stopPropagation();

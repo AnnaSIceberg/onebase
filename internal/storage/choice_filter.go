@@ -18,8 +18,16 @@ type ChoicePredicate struct {
 	// ByIDs — условие choice_filter запросом (query): допустимы только записи
 	// с id из IDs. Список строит сервер из результата запроса, Field и Op не
 	// используются. Пустой IDs — ни одной записи.
-	ByIDs bool
-	IDs   []uuid.UUID
+	ByIDs     bool
+	IDs       []uuid.UUID
+	Exclusion *ChoiceExclusion
+}
+
+// ChoiceExclusion filters the chosen catalog by an incoming reference.
+// It returns only the available options, never the referring catalog rows.
+type ChoiceExclusion struct {
+	Catalog *metadata.Entity
+	Field   metadata.Field
 }
 
 func hasExplicitChoiceFolderScope(predicates []ChoicePredicate) bool {
@@ -53,6 +61,16 @@ func choicePredicateSQL(d Dialect, entity *metadata.Entity, predicates []ChoiceP
 	next := startArg
 	seenFields := make(map[string]bool, len(predicates))
 	for i, predicate := range predicates {
+		if ref := predicate.Exclusion; ref != nil {
+			if ref.Catalog == nil || ref.Catalog.Kind != metadata.KindCatalog ||
+				!strings.EqualFold(ref.Field.RefEntity, entity.Name) {
+				return "", nil, startArg, fmt.Errorf("choice filter %d: invalid catalog exclusion", i)
+			}
+			column := metadata.ColumnName(ref.Field)
+			table := metadata.TableName(ref.Catalog.Name)
+			parts = append(parts, "id NOT IN (SELECT "+column+" FROM "+table+" WHERE "+column+" IS NOT NULL)")
+			continue
+		}
 		if predicate.ByIDs {
 			if len(predicate.IDs) == 0 {
 				parts = append(parts, "1 = 0")
@@ -211,7 +229,7 @@ func choicePredicateSQL(d Dialect, entity *metadata.Entity, predicates []ChoiceP
 			args = append(args, idArg(d, id))
 			next++
 		case metadata.FormChoiceOpInHierarchy:
-			parts = append(parts, column+" IN "+choiceSubtreeSQL(field.RefEntity, d.Placeholder(next)))
+			parts = append(parts, column+" IN "+CatalogSubtreeSQL(field.RefEntity, d.Placeholder(next)))
 			args = append(args, idArg(d, id))
 			next++
 		case metadata.FormChoiceOpNotInHierarchy:
@@ -220,7 +238,7 @@ func choicePredicateSQL(d Dialect, entity *metadata.Entity, predicates []ChoiceP
 			// В самом поддереве NULL не бывает (это id), поэтому NOT IN для
 			// заполненной ссылки работает как задумано.
 			parts = append(parts, "("+choiceEmptyRefSQL(d, column)+" OR "+column+" NOT IN "+
-				choiceSubtreeSQL(field.RefEntity, d.Placeholder(next))+")")
+				CatalogSubtreeSQL(field.RefEntity, d.Placeholder(next))+")")
 			args = append(args, idArg(d, id))
 			next++
 		default:
@@ -230,10 +248,12 @@ func choicePredicateSQL(d Dialect, entity *metadata.Entity, predicates []ChoiceP
 	return "(" + strings.Join(parts, " AND ") + ")", args, next, nil
 }
 
-// choiceSubtreeSQL — подзапрос id поддерева записи placeholder (она сама
+// CatalogSubtreeSQL builds a subtree for a catalog and a preformatted SQL
+// placeholder from trusted query metadata and a typed reference argument.
+// Подзапрос id поддерева записи placeholder (она сама
 // включена) в иерархическом справочнике refEntity. UNION, а не UNION ALL:
 // цикл в иерархии, какой оставляет битая загрузка, не зацикливает обход.
-func choiceSubtreeSQL(refEntity, placeholder string) string {
+func CatalogSubtreeSQL(refEntity, placeholder string) string {
 	table := metadata.TableName(refEntity)
 	return fmt.Sprintf(`(
 				WITH RECURSIVE choice_tree(id) AS (

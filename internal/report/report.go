@@ -1,7 +1,9 @@
 package report
 
 import (
+	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -33,7 +35,12 @@ type Param struct {
 	// дату. Поэтому `{{now | minus_hours:6}}` у `datetime` отличается от
 	// `{{now}}`, а у `date` усечение до даты — правило типа, а не потеря (#1204).
 	Default string `yaml:"default"`
-	// PeriodEnd — только для `date`: значение берётся концом дня (23:59:59),
+	// DefaultPredefined resolves an item by its metadata name in the parameter catalog.
+	DefaultPredefined string           `yaml:"default_predefined,omitempty"`
+	DefaultIfUserCard *UserCardDefault `yaml:"default_if_user_card,omitempty"`
+	// SaveInPreset opts an editable reference into a named variant's parameter values.
+	SaveInPreset bool `yaml:"save_in_preset,omitempty"`
+	// PeriodEnd — значение календарной даты берётся концом дня (23:59:59),
 	// как КонецПериода(…, День) в 1С. Нужен параметру «По»: документы и движения
 	// хранят время суток, и «Дата <= &По» с полночью теряло всё, что было в этот
 	// день после 00:00.
@@ -41,6 +48,12 @@ type Param struct {
 	// VisibleWhen controls presentation only. Hidden values remain independent
 	// and are still submitted/validated; the server query chooses its own bounds.
 	VisibleWhen *ParamVisibility `yaml:"visible_when,omitempty"`
+	// FormHidden keeps a parameter available to existing callers without an editable control.
+	FormHidden bool `yaml:"form_hidden,omitempty"`
+	// FormFilter places the existing typed parameter in the filter section.
+	FormFilter bool `yaml:"form_filter,omitempty"`
+	// FormReferenceChoice combines typed alternatives in a single report input.
+	FormReferenceChoice string `yaml:"form_reference_choice,omitempty"`
 	// Context is a trusted server binding, not an editable/default form value.
 	Context *ParamContext `yaml:"context,omitempty"`
 	// Enhanced changes the input control while keeping the parameter value and type.
@@ -51,12 +64,26 @@ type ParamEnhancements struct {
 	DateOnly bool `yaml:"date_only,omitempty"`
 }
 
+// ShowDateOnly uses a calendar input while retaining the type of the request parameter.
+func (p Param) ShowDateOnly() bool {
+	return p.Enhanced.DateOnly && (p.Type == "string" || p.Type == "datetime")
+}
+
 type ParamChoiceFilter struct {
-	Field string `yaml:"field"`
-	Param string `yaml:"param"`
+	Field                 string `yaml:"field,omitempty"`
+	Param                 string `yaml:"param,omitempty"`
+	ExcludeIfReferencedBy string `yaml:"exclude_if_referenced_by,omitempty"`
+}
+
+// FormPeriod groups two date parameters in the report's period chooser.
+type FormPeriod struct {
+	Label string `yaml:"label"`
+	Start string `yaml:"start"`
+	End   string `yaml:"end"`
 }
 
 type Report struct {
+	FormPeriod  *FormPeriod       `yaml:"form_period,omitempty"`
 	FormActions *FormActions      `yaml:"form_actions,omitempty"`
 	Name        string            `yaml:"name"`
 	Title       string            `yaml:"title"`
@@ -65,15 +92,23 @@ type Report struct {
 	Query       string            `yaml:"query"`
 	ChartProc   string            `yaml:"chart_proc"`
 	ResultProc  string            `yaml:"result_proc,omitempty"`
+	// MandatoryReadExceptRoles applies only in this built-in report.
+	MandatoryReadExceptRoles []string `yaml:"mandatory_read_except_roles,omitempty"`
 	// SourceRead permits a built-in result procedure to query its listed sources
 	// for the named roles. It grants no direct object permission.
 	SourceRead map[string][]string `yaml:"source_read,omitempty"`
 	// FixedQuerySourceRead grants access to explicitly named sources of the
 	// built-in report query, including separately named table parts.
 	FixedQuerySourceRead map[string][]string `yaml:"fixed_query_source_read,omitempty"`
-	Composition          *Composition        `yaml:"composition"`          // nil = плоская таблица (старое поведение)
-	Variants             []ReportVariant     `yaml:"variants"`             // именованные компоновки и источники данных
-	Drilldowns           []Drilldown         `yaml:"drilldowns,omitempty"` // trusted root metadata, shared by variants
+	// RenderedQuerySourceRead applies when a fixed query feeds a tabular result
+	// renderer. It gives no access to the query's raw rows or to DSL queries.
+	RenderedQuerySourceRead map[string][]string `yaml:"rendered_query_source_read,omitempty"`
+	// FixedQueryInternalFields names fields used internally by the project query.
+	// It leaves output masking, ordinary DSL queries and source access in force.
+	FixedQueryInternalFields []string        `yaml:"fixed_query_internal_fields,omitempty"`
+	Composition              *Composition    `yaml:"composition"`          // nil = плоская таблица (старое поведение)
+	Variants                 []ReportVariant `yaml:"variants"`             // именованные компоновки и источники данных
+	Drilldowns               []Drilldown     `yaml:"drilldowns,omitempty"` // trusted root metadata, shared by variants
 
 	// ComparePhoneField opts a project report's result procedure into request-local comparison.
 	ComparePhoneField string `yaml:"compare_phone_field,omitempty"`
@@ -112,8 +147,32 @@ type ReportVariant struct {
 	Composition *Composition `yaml:"composition"`
 	Query       string       `yaml:"query,omitempty"`
 	// An omitted ResultProc inherits the report's renderer; an empty one uses ordinary composition.
-	ResultProc *string         `yaml:"result_proc,omitempty"`
-	Filters    []VariantFilter `yaml:"filters,omitempty"`
+	ResultProc    *string           `yaml:"result_proc,omitempty"`
+	ParamDefaults map[string]string `yaml:"param_defaults,omitempty"`
+	Filters       []VariantFilter   `yaml:"filters,omitempty"`
+}
+
+// ParamsForVariant returns the report's parameters with the selected variant's
+// defaults. A present empty string clears an inherited default.
+func (r *Report) ParamsForVariant(name string) []Param {
+	if name == "" {
+		return r.Params
+	}
+	for _, variant := range r.Variants {
+		if variant.Name != name || len(variant.ParamDefaults) == 0 {
+			continue
+		}
+		params := slices.Clone(r.Params)
+		for i := range params {
+			if value, ok := variant.ParamDefaults[params[i].Name]; ok {
+				params[i].Default = value
+				params[i].DefaultIfUserCard = nil
+				params[i].DefaultPredefined = ""
+			}
+		}
+		return params
+	}
+	return r.Params
 }
 
 // WithVariantRenderer selects a configured procedure without changing the shared report.
@@ -130,13 +189,15 @@ func (r *Report) WithVariantRenderer(name string) *Report {
 
 // Composition описывает настройки компоновки данных отчёта.
 type Composition struct {
-	Groupings []string `yaml:"groupings"`
+	Groupings      []string   `yaml:"groupings"`
+	GroupingLevels [][]string `yaml:"-" json:",omitempty"`
 	// GroupingKeys contains internal projections used solely as row group identities.
 	GroupingKeys map[string]string `yaml:"grouping_keys,omitempty" json:"-"`
 	// ReferenceGroupings groups these projected references by UUID and displays their authorized labels.
 	ReferenceGroupings []string  `yaml:"reference_groupings,omitempty" json:",omitempty"`
 	Columns            []string  `yaml:"columns"` // непусто = режим кросс-таблицы: измерения в колонки
 	Measures           []Measure `yaml:"measures"`
+	MeasuresEdited     bool      `yaml:"-" json:",omitempty"`
 	// DistinctMeasureKeys maps a measure to a projected identity. Only trusted
 	// metadata sets it, including for measures selected by older presets.
 	DistinctMeasureKeys map[string]string `yaml:"distinct_measure_keys,omitempty" json:"-"`
@@ -168,6 +229,18 @@ type Composition struct {
 	// RowTotals — общий итог строки справа в кросс-таблице; nil = выводится,
 	// false = нет (1С: ГоризонтальноеРасположениеОбщихИтогов = Нет).
 	RowTotals *bool `yaml:"row_totals,omitempty"`
+}
+
+// Levels returns the selected fields at each level, preserving legacy flat nesting.
+func (c Composition) Levels() [][]string {
+	if len(c.GroupingLevels) > 0 {
+		return c.GroupingLevels
+	}
+	levels := make([][]string, len(c.Groupings))
+	for i, field := range c.Groupings {
+		levels[i] = []string{field}
+	}
+	return levels
 }
 
 // InternalField reports whether the runtime settings should offer the field.
@@ -326,5 +399,16 @@ func ParseBytes(data []byte) (*Report, error) {
 	if err := yaml.Unmarshal(data, &r); err != nil {
 		return nil, err
 	}
+	for _, variant := range r.Variants {
+		for name := range variant.ParamDefaults {
+			if !slices.ContainsFunc(r.Params, func(param Param) bool { return param.Name == name && param.Context == nil }) {
+				return nil, fmt.Errorf("variant %q: default for unknown or server-bound parameter %q", variant.Name, name)
+			}
+		}
+	}
 	return &r, nil
+}
+
+func (r *Report) HasSavedParams() bool {
+	return !r.External && slices.ContainsFunc(r.Params, func(p Param) bool { return p.SaveInPreset })
 }

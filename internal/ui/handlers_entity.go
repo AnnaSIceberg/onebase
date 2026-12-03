@@ -17,6 +17,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/ivantit66/onebase/internal/access"
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
 	"github.com/ivantit66/onebase/internal/entityservice"
@@ -1204,10 +1205,10 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if action == "post_and_close" {
-			http.Redirect(w, r, listURL(entity), http.StatusSeeOther)
+			http.Redirect(w, r, listActionReturnURL(r, entity), http.StatusSeeOther)
 			return
 		}
-		http.Redirect(w, r, "/ui/"+strings.ToLower(string(entity.Kind))+"/"+entity.Name+"/"+obj.ID.String(), http.StatusSeeOther)
+		http.Redirect(w, r, withListReturnURL(r, entity, "/ui/"+strings.ToLower(string(entity.Kind))+"/"+entity.Name+"/"+obj.ID.String()), http.StatusSeeOther)
 		return
 	}
 	if err := s.validateManagedFormRequired(r, entity, managedForm, obj.Fields); err != nil {
@@ -1317,11 +1318,11 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if action == "post_and_close" {
-		http.Redirect(w, r, listURL(entity), http.StatusSeeOther)
+		http.Redirect(w, r, listActionReturnURL(r, entity), http.StatusSeeOther)
 		return
 	}
 	// "post" / "Записать" — остаёмся на форме
-	http.Redirect(w, r, "/ui/"+strings.ToLower(string(entity.Kind))+"/"+entity.Name+"/"+obj.ID.String(), http.StatusSeeOther)
+	http.Redirect(w, r, withListReturnURL(r, entity, "/ui/"+strings.ToLower(string(entity.Kind))+"/"+entity.Name+"/"+obj.ID.String()), http.StatusSeeOther)
 }
 
 // refCreateRedirect — точка входа для JS-кнопки «+ Создать» рядом с
@@ -1411,11 +1412,20 @@ func (s *Server) refOptionsJSON(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, s.tr(s.resolveLang(r), "Сущность не найдена")+": "+name, http.StatusNotFound)
 		return
 	}
-	if !s.can(r, string(ent.Kind), ent.Name, "read") {
+	objectRead := s.can(r, string(ent.Kind), ent.Name, "read")
+	if !objectRead && r.URL.Query().Get("form_kind") != reportChoiceKind {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
 	choice, err := s.resolveChoiceRequest(r, ent)
+	if !objectRead {
+		if err != nil || choice == nil || !choice.ReportSourceRead {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		ctx := access.WithReportOutput(r.Context())
+		r = r.WithContext(context.WithValue(ctx, reportChoiceSourceKey{}, ent))
+	}
 	if err != nil {
 		http.Error(w, "invalid choice context: "+err.Error(), http.StatusBadRequest)
 		return
@@ -1446,7 +1456,37 @@ func (s *Server) refOptionsJSON(w http.ResponseWriter, r *http.Request) {
 	// справочника без владельца выдача ПУСТА — и это ответ, а не ошибка: сначала
 	// контрагент, потом договор. Связи параметров выбора (план 170) едут своим
 	// контрактом choice и в flt не попадают.
-	base, fltOK := refOptionsFilters(ent, r.URL.Query().Get("flt"), storage.ListParams{})
+	rawFilter := r.URL.Query().Get("flt")
+	if !objectRead {
+		rawFilter = ""
+	}
+	base, fltOK := refOptionsFilters(ent, rawFilter, storage.ListParams{})
+	if choice == nil && r.URL.Query().Get("report_groups") == "1" {
+		if !ent.Hierarchical || ent.Kind != metadata.KindCatalog {
+			http.Error(w, "not a hierarchical catalog", http.StatusBadRequest)
+			return
+		}
+		base.ParentStr = "root"
+		base.IncludeFolders = true
+		base.OnlyFolders = true
+	}
+	if raw := r.URL.Query().Get("report_selected"); choice == nil && raw != "" {
+		values := strings.Split(raw, ",")
+		if len(values) > 100 {
+			http.Error(w, "too many references", http.StatusBadRequest)
+			return
+		}
+		ids := make([]uuid.UUID, 0, len(values))
+		for _, value := range values {
+			id, err := uuid.Parse(value)
+			if err != nil {
+				http.Error(w, "invalid reference", http.StatusBadRequest)
+				return
+			}
+			ids = append(ids, id)
+		}
+		base.ChoicePredicates = append(base.ChoicePredicates, storage.ChoicePredicate{ByIDs: true, IDs: ids})
+	}
 	items := make([]map[string]any, 0)
 	total := 0
 	// A collapsed field refresh only checks membership of the selected value.
@@ -1456,6 +1496,8 @@ func (s *Server) refOptionsJSON(w http.ResponseWriter, r *http.Request) {
 		strings.EqualFold(r.URL.Query().Get("form_entity"), "А_Заявка") &&
 		strings.EqualFold(r.URL.Query().Get("element"), "ПолеДомКлассификатор") && strings.TrimSpace(r.URL.Query().Get("q")) == ""
 	hasMore := false
+	pickerSearch := r.URL.Query().Get("q")
+	pickerTree := s.refPickerTree(r, ent, r.URL.Query().Get("picker_view"), r.URL.Query().Get("picker_parent"))
 	if !selectedOnly && fltOK && (choice == nil || !choice.Empty) {
 		extra := base
 		if choice != nil {
@@ -1477,7 +1519,11 @@ func (s *Server) refOptionsJSON(w http.ResponseWriter, r *http.Request) {
 		if choice == nil {
 			extra.AccountPriority = s.listFilterPriorityFromRequest(r, ent)
 		}
-		if housePreview {
+		if err := pickerTree.prepare(&extra, pickerSearch); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if housePreview && !pickerTree.active {
 			extra.Limit, extra.Offset = limit+1, offset
 			items, err = s.referenceOptionsWithParams(optCtx, ent, mode, extra)
 			hasMore = len(items) > limit
@@ -1486,7 +1532,7 @@ func (s *Server) refOptionsJSON(w http.ResponseWriter, r *http.Request) {
 			}
 			total = len(items)
 		} else {
-			items, total, err = s.referenceOptionsPageWithParams(optCtx, ent, mode, r.URL.Query().Get("q"), limit, offset, extra)
+			items, total, err = s.referenceOptionsPageWithParams(optCtx, ent, mode, pickerSearch, limit, offset, extra)
 		}
 		if errors.Is(err, errChoiceSearch) {
 			s.choiceSearchUnavailable(w, r)
@@ -1496,6 +1542,11 @@ func (s *Server) refOptionsJSON(w http.ResponseWriter, r *http.Request) {
 			s.serverError(w, r, err)
 			return
 		}
+	}
+	treeItems, err := s.refPickerTreeResponse(r.Context(), ent, pickerTree, pickerSearch, items)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
 	}
 	// Динамический preview (choice_preview_proc) обслуживается POST /page:
 	if choice != nil && choice.KPIChoice != nil {
@@ -1516,6 +1567,11 @@ func (s *Server) refOptionsJSON(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if choice != nil && choice.ReportParam != nil {
+		if choice.ReportSourceRead {
+			for _, row := range items {
+				row["_label"] = s.reportOutputRecordLabel(r.Context(), ent, row)
+			}
+		}
 		s.reportChoiceLabels(r.Context(), *choice.ReportParam, ent, items)
 		// A report picker returns only its public option representation.
 		for i, row := range items {
@@ -1532,7 +1588,13 @@ func (s *Server) refOptionsJSON(w http.ResponseWriter, r *http.Request) {
 		"offset": offset,
 	}
 	response["preview"] = previewField
-	if housePreview && !selectedOnly {
+	if pickerTree.requested {
+		response["picker_hierarchy"] = pickerTree.available
+		if pickerTree.active {
+			response["picker_tree"] = treeItems
+		}
+	}
+	if housePreview && !pickerTree.active && !selectedOnly {
 		delete(response, "total")
 		response["has_more"] = hasMore
 	}
@@ -1985,7 +2047,7 @@ func (s *Server) formEdit(w http.ResponseWriter, r *http.Request) {
 
 	tpRows := make(map[string][]map[string]any)
 	for _, tp := range entity.TableParts {
-		rows, err := s.store.GetTablePartRows(r.Context(), entity.Name, tp.Name, id, tp)
+		rows, err := s.getTablePartRowsForRead(r.Context(), entity, tp, id)
 		if err == nil {
 			tpRows[tp.Name] = rows
 		}
@@ -2092,7 +2154,7 @@ func buildEditError(r *http.Request) string {
 // (lost-update лучше тихого перетирания чужих правок).
 func (s *Server) renderVersionConflict(w http.ResponseWriter, r *http.Request, entity *metadata.Entity, id uuid.UUID) {
 	target := "/ui/" + strings.ToLower(string(entity.Kind)) + "/" + entity.Name + "/" + id.String() + "?conflict=1"
-	http.Redirect(w, r, target, http.StatusSeeOther)
+	http.Redirect(w, r, withListReturnURL(r, entity, target), http.StatusSeeOther)
 }
 
 func (s *Server) submitEdit(w http.ResponseWriter, r *http.Request) {
@@ -2145,19 +2207,19 @@ func (s *Server) submitEdit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if action == "post_and_close" {
-			http.Redirect(w, r, listURL(entity), http.StatusSeeOther)
+			http.Redirect(w, r, listActionReturnURL(r, entity), http.StatusSeeOther)
 			return
 		}
 		entry, _ := r.Context().Value(savedPhoneOpeningKey{}).(formOpeningContext)
 		if len(entry.maskedFields) != 0 {
 			if next := s.issueSavedPhoneOpening(r, entity, id.String(), version, entry.maskedFields); next != "" {
-				http.Redirect(w, r, next, http.StatusSeeOther)
+				http.Redirect(w, r, withListReturnURL(r, entity, next), http.StatusSeeOther)
 				return
 			}
 			_, _ = fmt.Fprintln(w, "Заявка сохранена. Для просмотра откройте задачу заново")
 			return
 		}
-		http.Redirect(w, r, "/ui/"+strings.ToLower(string(entity.Kind))+"/"+entity.Name+"/"+id.String(), http.StatusSeeOther)
+		http.Redirect(w, r, withListReturnURL(r, entity, "/ui/"+strings.ToLower(string(entity.Kind))+"/"+entity.Name+"/"+id.String()), http.StatusSeeOther)
 		return
 	}
 	// План 88: не дать пользователю, видящему поле лишь замаскированным,
@@ -2259,11 +2321,11 @@ func (s *Server) submitEdit(w http.ResponseWriter, r *http.Request) {
 	s.runAfterWriteFormHook(r.Context(), entity, id, &hookMsgs)
 
 	if action == "post_and_close" {
-		http.Redirect(w, r, listURL(entity), http.StatusSeeOther)
+		http.Redirect(w, r, listActionReturnURL(r, entity), http.StatusSeeOther)
 		return
 	}
 	// "Записать" — остаёмся на форме
-	http.Redirect(w, r, "/ui/"+strings.ToLower(string(entity.Kind))+"/"+entity.Name+"/"+id.String(), http.StatusSeeOther)
+	http.Redirect(w, r, withListReturnURL(r, entity, "/ui/"+strings.ToLower(string(entity.Kind))+"/"+entity.Name+"/"+id.String()), http.StatusSeeOther)
 }
 
 // postDocument posts a document: runs ОбработкаПроведения, writes movements, sets posted=true.
@@ -2318,7 +2380,7 @@ func (s *Server) postDocument(w http.ResponseWriter, r *http.Request) {
 	obj.Set("reference", selfRef)
 	tpRows := make(map[string][]map[string]any)
 	for _, tp := range entity.TableParts {
-		rows, loadErr := s.store.GetTablePartRows(r.Context(), entity.Name, tp.Name, id, tp)
+		rows, loadErr := s.getTablePartRowsForRead(r.Context(), entity, tp, id)
 		if loadErr != nil {
 			s.serverError(w, r, fmt.Errorf("post document %s: load table part %s: %w", id, tp.Name, loadErr))
 			return
@@ -2413,7 +2475,7 @@ func (s *Server) postDocument(w http.ResponseWriter, r *http.Request) {
 	s.publishDocChange(r.Context(), entity, id, "проведён", nil)
 	s.dispatchDocWebhook(r.Context(), "document.post", entity, id, obj.Fields)
 	if r.URL.Query().Get("from_list") == "1" {
-		http.Redirect(w, r, listURL(entity), http.StatusSeeOther)
+		http.Redirect(w, r, listActionReturnURL(r, entity), http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, docURL, http.StatusSeeOther)
@@ -2465,7 +2527,7 @@ func (s *Server) markForDeletion(ctx context.Context, entity *metadata.Entity, i
 				}
 			}
 		}
-		if err := s.store.MarkForDeletion(txCtx, entity.Name, id, mark); err != nil {
+		if err := s.store.MarkForDeletionWithAudit(txCtx, entity, id, mark); err != nil {
 			return err
 		}
 		// Read and publish the token in the same transaction as the mutation.
@@ -2530,7 +2592,7 @@ func (s *Server) unpostDocument(w http.ResponseWriter, r *http.Request) {
 			User: storage.AuditUserLogin(r.Context()),
 		})
 	}
-	http.Redirect(w, r, listURL(entity), http.StatusSeeOther)
+	http.Redirect(w, r, listActionReturnURL(r, entity), http.StatusSeeOther)
 }
 
 func (s *Server) setRecordActivity(w http.ResponseWriter, r *http.Request) {
@@ -2595,7 +2657,7 @@ func (s *Server) setRecordActivity(w http.ResponseWriter, r *http.Request) {
 
 	tablePartRows := make(map[string][]map[string]any, len(entity.TableParts))
 	for _, tablePart := range entity.TableParts {
-		rows, loadErr := s.store.GetTablePartRows(r.Context(), entity.Name, tablePart.Name, id, tablePart)
+		rows, loadErr := s.getTablePartRowsForRead(r.Context(), entity, tablePart, id)
 		if loadErr != nil {
 			s.serverError(w, r, loadErr)
 			return
@@ -2631,6 +2693,45 @@ func (s *Server) setRecordActivity(w http.ResponseWriter, r *http.Request) {
 		s.svcCache.Clear("")
 	}
 	http.Redirect(w, r, safeBackURL(r, listURL(entity)), http.StatusSeeOther)
+}
+
+const listReturnParam = "_list"
+
+func listActionReturnURL(r *http.Request, entity *metadata.Entity) string {
+	fallback := listURL(entity)
+	// Accept only a relative URL to this entity's list.
+	sameList := func(u *url.URL) bool {
+		return strings.EqualFold(u.Path, fallback) && u.Opaque == ""
+	}
+	if u, err := url.Parse(r.URL.Query().Get(listReturnParam)); err == nil && u.Host == "" && !u.IsAbs() && sameList(u) {
+		return u.RequestURI()
+	}
+	ref, err := url.Parse(r.Referer())
+	if err != nil || ref.Host != "" && !strings.EqualFold(ref.Host, r.Host) {
+		return fallback
+	}
+	if sameList(ref) {
+		return ref.RequestURI()
+	}
+	if u, err := url.Parse(ref.Query().Get(listReturnParam)); err == nil && u.Host == "" && !u.IsAbs() && sameList(u) {
+		return u.RequestURI()
+	}
+	return fallback
+}
+
+func withListReturnURL(r *http.Request, entity *metadata.Entity, target string) string {
+	list := listActionReturnURL(r, entity)
+	if list == listURL(entity) {
+		return target
+	}
+	u, err := url.Parse(target)
+	if err != nil {
+		return target
+	}
+	query := u.Query()
+	query.Set(listReturnParam, list)
+	u.RawQuery = query.Encode()
+	return u.String()
 }
 
 func safeBackURL(r *http.Request, fallback string) string {
@@ -2686,7 +2787,7 @@ func (s *Server) deleteRecord(w http.ResponseWriter, r *http.Request) {
 			s.serverError(w, r, err)
 			return
 		}
-		http.Redirect(w, r, listURL(entity), http.StatusSeeOther)
+		http.Redirect(w, r, listActionReturnURL(r, entity), http.StatusSeeOther)
 		return
 	}
 
@@ -2705,7 +2806,7 @@ func (s *Server) deleteRecord(w http.ResponseWriter, r *http.Request) {
 			s.serverError(w, r, err)
 			return
 		}
-		http.Redirect(w, r, listURL(entity), http.StatusSeeOther)
+		http.Redirect(w, r, listActionReturnURL(r, entity), http.StatusSeeOther)
 		return
 	}
 
@@ -2737,7 +2838,7 @@ func (s *Server) deleteRecord(w http.ResponseWriter, r *http.Request) {
 			User: storage.AuditUserLogin(r.Context()),
 		})
 	}
-	http.Redirect(w, r, listURL(entity), http.StatusSeeOther)
+	http.Redirect(w, r, listActionReturnURL(r, entity), http.StatusSeeOther)
 }
 
 // deleteMarkedAll is the global "Удалить помеченные" page accessible from the system menu.
@@ -2890,7 +2991,7 @@ func (s *Server) saveTablePartsDirect(ctx context.Context, entity *metadata.Enti
 		if rows == nil {
 			rows = []map[string]any{}
 		}
-		if err := s.store.UpsertTablePartRows(ctx, entity.Name, tp.Name, parentID, rows, tp); err != nil {
+		if err := s.entityService().PersistTablePartRows(ctx, entity, parentID, rows, tp); err != nil {
 			return err
 		}
 	}

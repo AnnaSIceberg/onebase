@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/ivantit66/onebase/internal/access"
 	"github.com/ivantit66/onebase/internal/auth"
 
 	"github.com/ivantit66/onebase/internal/dsl/ast"
@@ -372,6 +373,57 @@ func autoNumberValueIsNonEmpty(value any) bool {
 	return value != nil && strings.TrimSpace(fmt.Sprint(value)) != ""
 }
 
+// PersistTablePartRows is shared by form, API and DSL saves. Publication and
+// exchange keep using the full trusted replacement path.
+func (s *Service) PersistTablePartRows(ctx context.Context, entity *metadata.Entity, id uuid.UUID, rows []map[string]any, tp metadata.TablePart) error {
+	if tp.HasRowReadScope() {
+		filter, err := access.TablePartReadFilter(ctx, auth.UserFromContext(ctx), tp, access.RuntimeContext(s.Reg, s.Store))
+		if err != nil {
+			return err
+		}
+		if filter != nil {
+			if !tp.WriteVisibleRows {
+				return fmt.Errorf("замена табличной части %s требует доступа ко всем связанным строкам", tp.Name)
+			}
+			return s.Store.ReplaceVisibleTablePartRows(ctx, entity.Name, id, rows, tp, filter)
+		}
+	}
+	return s.Store.UpsertTablePartRows(ctx, entity.Name, tp.Name, id, rows, tp)
+}
+
+// checkPostingTablePart protects the full replacement used by the posting
+// prelude. A posting hook must never see or replace rows outside its scope.
+func (s *Service) checkPostingTablePart(ctx context.Context, entity *metadata.Entity, id uuid.UUID, tp metadata.TablePart, rows []map[string]any, checkStored bool) error {
+	if tp.ReadRowsByReference == "" {
+		return nil
+	}
+	filter, err := access.TablePartReadFilter(ctx, auth.UserFromContext(ctx), tp, access.RuntimeContext(s.Reg, s.Store))
+	if err != nil || filter == nil {
+		return err
+	}
+	match := func(records []map[string]any) error {
+		for _, row := range records {
+			if !storage.MatchPredicateWithRefs(row, filter, func(target *metadata.Entity, ref uuid.UUID) (map[string]any, bool) {
+				related, err := s.Store.GetByID(ctx, target.Name, ref, target)
+				return related, err == nil
+			}) {
+				return fmt.Errorf("%s: %w", tp.Name, storage.ErrScopedTablePartWriteDenied)
+			}
+		}
+		return nil
+	}
+	if checkStored {
+		previous, err := s.Store.GetTablePartRows(ctx, entity.Name, tp.Name, id, tp)
+		if err != nil {
+			return err
+		}
+		if err := match(previous); err != nil {
+			return err
+		}
+	}
+	return match(rows)
+}
+
 // SaveRequest — входной DTO для Service.Save.
 type SaveRequest struct {
 	Entity *metadata.Entity
@@ -458,6 +510,51 @@ func canInsert(ctx context.Context, ent *metadata.Entity) bool {
 	return !user.UpdateOnly(string(ent.Kind), ent.Name)
 }
 
+// Scoped table parts update accessible rows in place. Authorize the stored
+// owner under the same row lock as its replacement so a hidden owner cannot
+// be changed through a partial update which omits all its table parts.
+func (s *Service) checkScopedTablePartOwner(ctx context.Context, entity *metadata.Entity, id uuid.UUID) error {
+	user := auth.UserFromContext(ctx)
+	if user == nil || user.IsAdmin {
+		return nil
+	}
+	hasScopedPart := false
+	for _, part := range entity.TableParts {
+		if part.WriteVisibleRows {
+			hasScopedPart = true
+			break
+		}
+	}
+	if !hasScopedPart {
+		return nil
+	}
+	dc := access.RuntimeContext(s.Reg, s.Store)
+	decision, err := access.DecideWithContext(ctx, user, string(entity.Kind), entity.Name, "read", entity, dc)
+	if err != nil {
+		return err
+	}
+	if !decision.Allowed {
+		return storage.ErrScopedTablePartWriteDenied
+	}
+	if decision.Unrestricted {
+		return nil
+	}
+	if err := s.Store.LockMovementRecorder(ctx, entity, id); err != nil {
+		return err
+	}
+	row, err := s.Store.GetByID(ctx, entity.Name, id, entity)
+	if err != nil {
+		return err
+	}
+	if !storage.MatchPredicateWithRefs(row, decision.Predicate, func(entity *metadata.Entity, id uuid.UUID) (map[string]any, bool) {
+		related, err := s.Store.GetByID(ctx, entity.Name, id, entity)
+		return related, err == nil
+	}) {
+		return storage.ErrScopedTablePartWriteDenied
+	}
+	return nil
+}
+
 func (s *Service) Save(ctx context.Context, req SaveRequest) (SaveResult, error) {
 	serverAssigned := req.ServerAssignments.Consume(req.Entity, req.ID)
 	if req.IsNew && !canInsert(ctx, req.Entity) {
@@ -514,6 +611,11 @@ func (s *Service) Save(ctx context.Context, req SaveRequest) (SaveResult, error)
 		// прежде, чем решать, какие регистры очищать.
 		if !req.IsNew && req.Entity.Kind == metadata.KindDocument {
 			if err := s.Store.LockMovementRecorder(txCtx, req.Entity, req.ID); err != nil {
+				return err
+			}
+		}
+		if !req.IsNew {
+			if err := s.checkScopedTablePartOwner(txCtx, req.Entity, req.ID); err != nil {
 				return err
 			}
 		}
@@ -640,7 +742,11 @@ func (s *Service) Save(ctx context.Context, req SaveRequest) (SaveResult, error)
 				return err
 			}
 			for _, tp := range req.Entity.TableParts {
-				if rows, provided := obj.TablePartRows[tp.Name]; provided {
+				rows, provided := obj.TablePartRows[tp.Name]
+				if err := s.checkPostingTablePart(txCtx, req.Entity, req.ID, tp, rows, !req.IsNew); err != nil {
+					return err
+				}
+				if provided {
 					if err := s.Store.UpsertPostingPreludeTablePartRows(txCtx, req.Entity.Name, tp.Name, req.ID, rows, tp); err != nil {
 						return err
 					}
@@ -726,6 +832,9 @@ func (s *Service) Save(ctx context.Context, req SaveRequest) (SaveResult, error)
 			// req.TablePartRows can then still point at the pre-hook map.
 			rows, ok := obj.TablePartRows[tp.Name]
 			if isPosting {
+				if err := s.checkPostingTablePart(txCtx, req.Entity, req.ID, tp, rows, false); err != nil {
+					return err
+				}
 				if err := s.Store.FinalizePostingPreludeTablePartRows(txCtx, req.Entity.Name, tp.Name, req.ID, rows, ok, tp); err != nil {
 					return err
 				}
@@ -737,7 +846,7 @@ func (s *Service) Save(ctx context.Context, req SaveRequest) (SaveResult, error)
 			if rows == nil {
 				rows = []map[string]any{}
 			}
-			if err := s.Store.UpsertTablePartRows(txCtx, req.Entity.Name, tp.Name, req.ID, rows, tp); err != nil {
+			if err := s.PersistTablePartRows(txCtx, req.Entity, req.ID, rows, tp); err != nil {
 				return err
 			}
 		}
@@ -918,6 +1027,20 @@ func (s *Service) unpostInTx(
 	messages *[]string,
 	lockCollector *runtime.LockCollector,
 ) error {
+	if err := s.checkScopedTablePartOwner(txCtx, entity, id); err != nil {
+		return err
+	}
+	for _, part := range entity.TableParts {
+		if !part.WriteVisibleRows {
+			continue
+		}
+		if err := s.Store.LockMovementRecorder(txCtx, entity, id); err != nil {
+			return err
+		}
+		if err := s.checkPostingTablePart(txCtx, entity, id, part, nil, true); err != nil {
+			return err
+		}
+	}
 	if err := s.clearMovements(txCtx, entity.Name, id); err != nil {
 		return postingPeriodRefusal(err)
 	}
@@ -1076,6 +1199,9 @@ func (s *Service) deleteInTx(
 ) error {
 	if entity.Kind == metadata.KindDocument {
 		if err := s.Store.LockMovementRecorder(txCtx, entity, id); err != nil {
+			return err
+		}
+		if err := s.checkScopedTablePartOwner(txCtx, entity, id); err != nil {
 			return err
 		}
 	}
@@ -1347,7 +1473,11 @@ func (s *Service) Fill(ctx context.Context, req FillRequest) (FillResult, error)
 	}
 	srcTP := make(map[string][]map[string]any, len(src.TableParts))
 	for _, tp := range src.TableParts {
-		rows, err := s.Store.GetTablePartRows(ctx, src.Name, tp.Name, req.SourceID, tp)
+		filter, err := access.TablePartReadFilter(ctx, auth.UserFromContext(ctx), tp, access.RuntimeContext(s.Reg, s.Store))
+		if err != nil {
+			return FillResult{}, err
+		}
+		rows, err := s.Store.GetTablePartRowsForRead(ctx, src.Name, tp.Name, req.SourceID, tp, filter)
 		if err != nil {
 			return FillResult{}, err
 		}

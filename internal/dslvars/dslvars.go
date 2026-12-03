@@ -122,7 +122,7 @@ func (c Common) Build() map[string]any {
 	} else {
 		queryFactory = interpreter.NewQueryFactory(c.Ctx, c.Store, c.Reg)
 	}
-	predefined := interpreter.NewPredefinedRoot(c.Ctx, c.Store)
+	predefined := interpreter.NewPredefinedRootWithCtxSource(ctxSource, c.Store)
 
 	vars := map[string]any{
 		"Движения":     movementsVar(c.Movements, c.Reg),

@@ -28,7 +28,7 @@ func (db *DB) IDsInSubtree(ctx context.Context, entity *metadata.Entity, root uu
 		marks = append(marks, d.Placeholder(len(args)))
 	}
 	args = append(args, idArg(d, root))
-	query := "SELECT id FROM " + table + " WHERE id IN (" + strings.Join(marks, ", ") + ") AND id IN " + choiceSubtreeSQL(entity.Name, d.Placeholder(len(args)))
+	query := "SELECT id FROM " + table + " WHERE id IN (" + strings.Join(marks, ", ") + ") AND id IN " + CatalogSubtreeSQL(entity.Name, d.Placeholder(len(args)))
 	rows, err := db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err

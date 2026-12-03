@@ -90,6 +90,13 @@ func RunFullWithOptions(dir string, opts Options) Result {
 		}
 		issues = append(issues, CheckCrossRefs(proj, roles)...)
 		issues = append(issues, CheckUserCardPolicies(dir, proj, roles)...)
+		if appCfgErr == nil && appCfg.MandatoryRowAccess != nil {
+			policySet := &auth.Role{Name: "mandatory_row_access", Permissions: auth.Permission{RowAccess: appCfg.MandatoryRowAccess.Rules}}
+			for _, issue := range CheckUserCardPolicies(dir, proj, []*auth.Role{policySet}) {
+				issue.File, issue.Kind = "config/app.yaml", "Доступ по карточке"
+				issues = append(issues, issue)
+			}
+		}
 		warnings = append(warnings, CheckFieldTypes(proj)...)
 		warnings = append(warnings, CheckProcessorMultipleFiles(proj)...)
 		warnings = append(warnings, CheckLayoutWarnings(proj)...)

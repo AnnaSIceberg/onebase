@@ -199,6 +199,48 @@ func TestUserCardTablePartUnavailableMatrix(t *testing.T) {
 	})
 }
 
+func TestUserCardCompleteReferenceSetMatrix(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		own, foreign := uuid.New(), uuid.New()
+		f := newTableCardFixtureTyped(t, db, metadata.FieldType("reference:Филиал"), own.String(), foreign.String())
+		policies := f.user.Roles[0].Permissions.RowAccess.Documents[f.orders.Name]
+		policy := policies["read"]
+		policy.Value.UserCard.CompleteSet = true
+		policies["read"] = policy
+		catalog := f.s.reg.GetEntity("Филиал")
+
+		assignments := make([]any, 0, 1005)
+		assignments = append(assignments, nil)
+		if err := db.WithTxScope(f.ctx, func(ctx context.Context) error {
+			for range 1001 {
+				id := uuid.New()
+				if err := db.Upsert(ctx, catalog.Name, id, map[string]any{"Наименование": "Одно имя"}, catalog); err != nil {
+					return err
+				}
+				assignments = append(assignments, id.String())
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		// The requested reference is beyond the old cap and appears twice.
+		f.saveBranches(t, append(assignments, own.String(), own.String())...)
+		f.assertTableCount(t, 1)
+		for _, tc := range []struct {
+			id     uuid.UUID
+			status int
+		}{{f.visible, 200}, {f.hidden, 403}} {
+			if response := f.request("GET", "/ui/document/ордер/"+tc.id.String(), nil); response.Code != tc.status {
+				t.Fatalf("document %s: got %d, want %d", tc.id, response.Code, tc.status)
+			}
+		}
+		f.saveBranches(t, assignments...)
+		f.assertTableCount(t, 0)
+		f.saveBranches(t, nil)
+		f.assertTableCount(t, 0)
+	})
+}
+
 func TestUserCardTablePartTypesMatrix(t *testing.T) {
 	for _, tc := range []struct {
 		name       string

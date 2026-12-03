@@ -41,10 +41,11 @@ func CheckModuleQueries(proj *project.Project, validate func(string) error) []Is
 		return nil
 	}
 	opts := query.CompileOpts{
-		Registers:   proj.Registers,
-		InfoRegs:    proj.InfoRegisters,
-		AccountRegs: proj.AccountRegisters,
-		Entities:    proj.Entities,
+		Registers:                  proj.Registers,
+		InfoRegs:                   proj.InfoRegisters,
+		AllowInternalInfoRegisters: true,
+		AccountRegs:                proj.AccountRegisters,
+		Entities:                   proj.Entities,
 	}
 	if validate != nil {
 		opts.Dialect = storage.SQLiteDialect{}

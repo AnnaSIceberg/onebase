@@ -5,9 +5,10 @@ import "encoding/json"
 // Filter — пользовательский отбор по полю результата запроса. Применяется к
 // строкам ДО компоновки (см. compose.ApplyFilters). Op: eq|ne|gt|ge|lt|le|contains.
 type Filter struct {
-	Field string `json:"field"`
-	Op    string `json:"op"`
-	Value string `json:"value"`
+	Field  string   `json:"field"`
+	Op     string   `json:"op"`
+	Value  string   `json:"value"`
+	Values []string `json:"values,omitempty"`
 }
 
 // UserReportSettings — рантайм-настройки отчёта конкретного пользователя
@@ -17,9 +18,11 @@ type Filter struct {
 // строк. Хранится одним JSON в служебной таблице _settings, конфигурацию (YAML)
 // не меняет.
 type UserReportSettings struct {
-	Variant     string       `json:"variant"`
-	Composition *Composition `json:"composition,omitempty"`
-	Filters     []Filter     `json:"filters,omitempty"`
+	Variant     string            `json:"variant"`
+	Composition *Composition      `json:"composition,omitempty"`
+	Filters     []Filter          `json:"filters,omitempty"`
+	Sort        []SortKey         `json:"sort,omitempty"`
+	ParamValues map[string]string `json:"param_values,omitempty"`
 }
 
 // JSON сериализует настройки для хранения в _settings.

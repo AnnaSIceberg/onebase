@@ -102,6 +102,7 @@ type AuditLogger interface {
 
 type Handlers struct {
 	Repo          *Repo
+	LoginGate     func(context.Context, *User) (string, error)
 	Auditor       AuditLogger   // optional, set by api.New
 	Codes         *OneTimeCodes // одноразовые bootstrap-коды (план 53); optional
 	LoginLimit    *LoginLimiter // rate-limit попыток входа (план 53); optional
@@ -216,12 +217,13 @@ func (h *Handlers) LoginPage(w http.ResponseWriter, r *http.Request) {
 	renderTemplate(w, loginTmpl, h.loginPageData(r, errMsg))
 }
 
+func (h *Handlers) renderLoginError(w http.ResponseWriter, r *http.Request, status int, message string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	renderTemplate(w, loginTmpl, h.loginPageData(r, message))
+}
+
 func (h *Handlers) LoginSubmit(w http.ResponseWriter, r *http.Request) {
-	renderErr := func(w http.ResponseWriter, r *http.Request, code int, msg string) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(code)
-		renderTemplate(w, loginTmpl, h.loginPageData(r, msg))
-	}
 
 	// Сбой разбора формы нельзя пропускать: дальше login и password окажутся
 	// пустыми, и попытка входа уйдёт в общий путь «неверный логин или пароль».
@@ -233,7 +235,7 @@ func (h *Handlers) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 	// неаутентифицированный клиент может слать сколько угодно данных.
 	r.Body = http.MaxBytesReader(w, r.Body, maxLoginFormBytes)
 	if err := r.ParseForm(); err != nil {
-		renderErr(w, r, http.StatusBadRequest, "некорректные данные формы")
+		h.renderLoginError(w, r, http.StatusBadRequest, "некорректные данные формы")
 		return
 	}
 	login := r.FormValue("login")
@@ -242,7 +244,7 @@ func (h *Handlers) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 	// Отсечка до лимитера и до Authenticate: длинное значение не должно ни
 	// становиться ключом rate-limiter'а, ни доезжать до сравнения хэшей.
 	if credentialsTooLong(login, password) {
-		renderErr(w, r, http.StatusBadRequest, "некорректные данные формы")
+		h.renderLoginError(w, r, http.StatusBadRequest, "некорректные данные формы")
 		return
 	}
 
@@ -254,7 +256,7 @@ func (h *Handlers) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 	// принимается вовсе, и незачем даже сверять его с хэшем.
 	policy := h.Repo.AuthPolicy(r.Context())
 	if !policy.PasswordLoginAllowed() {
-		renderErr(w, r, http.StatusForbidden, "Вход по паролю запрещён политикой базы — используйте единый вход")
+		h.renderLoginError(w, r, http.StatusForbidden, "Вход по паролю запрещён политикой базы — используйте единый вход")
 		return
 	}
 
@@ -263,7 +265,7 @@ func (h *Handlers) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 		if h.LoginLimit != nil {
 			h.LoginLimit.Fail(LoginKey(r, login))
 		}
-		renderErr(w, r, http.StatusUnauthorized, "Неверное имя пользователя или пароль")
+		h.renderLoginError(w, r, http.StatusUnauthorized, "Неверное имя пользователя или пароль")
 		return
 	}
 
@@ -278,7 +280,7 @@ func (h *Handlers) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 	switch enabled, terr := h.Repo.TOTPEnabled(r.Context(), user.ID); {
 	case terr != nil:
 		authLog().Error("не удалось проверить состояние 2FA", "логин", user.Login, "err", terr)
-		renderErr(w, r, http.StatusServiceUnavailable, "Служба аутентификации временно недоступна")
+		h.renderLoginError(w, r, http.StatusServiceUnavailable, "Служба аутентификации временно недоступна")
 		return
 	case enabled:
 		h.beginSecondFactor(w, r, user, false, false, returnURL)
@@ -294,6 +296,9 @@ func (h *Handlers) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 		h.LoginLimit.Reset(LoginKey(r, login))
 	}
 
+	if err := h.checkLoginGate(w, r, user, false); err != nil {
+		return
+	}
 	token, err := h.Repo.CreateSession(r.Context(), user.ID, sessionMetaFromRequest(r))
 	if err != nil {
 		h.internalError(w, r, "создание сессии", err)
@@ -386,6 +391,9 @@ func (h *Handlers) LoginJSON(w http.ResponseWriter, r *http.Request) {
 		h.LoginLimit.Reset(LoginKey(r, req.Login))
 	}
 
+	if err := h.checkLoginGate(w, r, user, true); err != nil {
+		return
+	}
 	token, err := h.Repo.CreateSession(r.Context(), user.ID, sessionMetaFromRequest(r))
 	if err != nil {
 		h.internalErrorJSON(w, r, "создание сессии (JSON-вход)", err)

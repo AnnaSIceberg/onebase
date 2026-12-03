@@ -26,5 +26,26 @@ func ScalarUserCardDescriptor(src *auth.UserCardSource, lookup EntityLookup) (st
 	if tp != nil {
 		return storage.UserCardDescriptor{}, fmt.Errorf("user_card: scalar field required")
 	}
-	return userCardDescriptor(src, &metadata.Entity{Fields: []metadata.Field{value}}, value.Name, lookup, "eq")
+	return userCardDescriptor(src, &metadata.Entity{Fields: []metadata.Field{value}}, value.Name, lookup, "eq", "")
+}
+
+// UserCardReferenceSetDescriptor validates a complete set of references for
+// an authenticated user's card without granting any catalog access.
+func UserCardReferenceSetDescriptor(src *auth.UserCardSource, target *metadata.Entity, lookup EntityLookup) (storage.UserCardDescriptor, error) {
+	if src == nil || !src.CompleteSet || target == nil || target.Kind != metadata.KindCatalog {
+		return storage.UserCardDescriptor{}, fmt.Errorf("user_card: complete reference set required")
+	}
+	desc, err := userCardDescriptor(src, target, "id", lookup, "in", "")
+	if err != nil {
+		return desc, err
+	}
+	if desc.Field.PII || desc.Field.ReportPII {
+		return desc, fmt.Errorf("user_card: private reference field")
+	}
+	for ref := desc.Through; ref != nil; ref = ref.Next {
+		if ref.Column.PII || ref.Column.ReportPII {
+			return desc, fmt.Errorf("user_card: private reference field")
+		}
+	}
+	return desc, nil
 }

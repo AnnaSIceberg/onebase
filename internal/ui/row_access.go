@@ -18,6 +18,7 @@ import (
 )
 
 var (
+	errRowAccessForbidden    = errors.New("forbidden")
 	errSubmitRowAccessDenied = errors.New("submit row access denied")
 	errSubmitFormHook        = errors.New("submit form hook failed")
 	errCreateRowAccessDenied = errors.New("create row access denied")
@@ -27,6 +28,9 @@ var (
 func (s *Server) rowDecision(ctx context.Context, entity *metadata.Entity, op string) (access.Decision, error) {
 	if entity == nil {
 		return access.Decision{}, nil
+	}
+	if op == "read" && reportChoiceSourceRead(ctx, entity) {
+		return access.QuerySourceReadDecision(ctx, auth.UserFromContext(ctx), string(entity.Kind), entity.Name, entity, access.RuntimeContext(s.reg, s.store))
 	}
 	return s.rowDecisionFor(ctx, string(entity.Kind), entity.Name, op, entity)
 }
@@ -452,11 +456,6 @@ func (s *Server) rowAllowedContextResult(ctx context.Context, entity *metadata.E
 	return s.matchRowPredicateResult(ctx, row, dec.Predicate)
 }
 
-func (s *Server) rowAllowedFor(w http.ResponseWriter, r *http.Request, kind, name, op string, meta *metadata.Entity, row map[string]any) bool {
-	dec, err := s.rowDecisionFor(r.Context(), kind, name, op, meta)
-	return s.renderRowDecision(w, r, dec, err, row)
-}
-
 func (s *Server) renderRowDecision(w http.ResponseWriter, r *http.Request, dec access.Decision, err error, row map[string]any) bool {
 	if err != nil || !dec.Allowed {
 		s.renderForbidden(w, r)
@@ -576,7 +575,10 @@ func (s *Server) rowAccessRestricted(ctx context.Context, entity *metadata.Entit
 	if entity == nil {
 		return false
 	}
-	return access.HasRestrictedPolicy(auth.UserFromContext(ctx), string(entity.Kind), entity.Name, op)
+	u := auth.UserFromContext(ctx)
+	kind := string(entity.Kind)
+	return access.HasMandatoryRowPolicy(u, s.reg, kind, entity.Name, op) ||
+		access.HasRestrictedPolicy(u, kind, entity.Name, op)
 }
 
 func (s *Server) rowAllowsSelected(ctx context.Context, entity *metadata.Entity, row map[string]any) bool {
@@ -593,7 +595,7 @@ func (s *Server) rowFilterFor(ctx context.Context, entity *metadata.Entity, op s
 		if err != nil {
 			return params, err
 		}
-		return params, fmt.Errorf("forbidden")
+		return params, errRowAccessForbidden
 	}
 	if !dec.Unrestricted {
 		params.RowFilter = dec.Predicate
@@ -601,6 +603,14 @@ func (s *Server) rowFilterFor(ctx context.Context, entity *metadata.Entity, op s
 	params.RowFilterEvaluated = true // план 79F: строковый доступ вычислен
 	if op == "read" && (params.Search != "" || len(params.Filters) > 0) {
 		params.PrivateListFields = access.ListPrivateFields(auth.UserFromContext(ctx), entity)
+		if reportChoiceSourceRead(ctx, entity) {
+			if params.PrivateListFields == nil {
+				params.PrivateListFields = make(map[string]bool)
+			}
+			for field := range access.ReportOutputDecisions(entity) {
+				params.PrivateListFields[strings.ToLower(field)] = true
+			}
+		}
 	}
 	return params, nil
 }
@@ -651,18 +661,20 @@ func (s *Server) queryCompileOptionsWithAccess(ctx context.Context, text string,
 func (s *Server) compileDSLQueryWithRowAccess(ctx context.Context, text string, params map[string]any) (query.Result, error) {
 	if isTrustedDSLContext(ctx) && !savedPhoneMatchRequested(ctx, text) {
 		return query.Compile(text, query.CompileOpts{
-			Entities:    s.reg.Entities(),
-			Params:      params,
-			Registers:   s.reg.Registers(),
-			InfoRegs:    s.reg.InfoRegisters(),
-			AccountRegs: s.reg.AccountRegisters(),
-			Dialect:     s.store.Dialect(),
+			Entities:                   s.reg.Entities(),
+			Params:                     params,
+			Registers:                  s.reg.Registers(),
+			InfoRegs:                   s.reg.InfoRegisters(),
+			AllowInternalInfoRegisters: true,
+			AccountRegs:                s.reg.AccountRegisters(),
+			Dialect:                    s.store.Dialect(),
 		})
 	}
 	opts, err := s.queryCompileOptionsWithAccess(ctx, text, params)
 	if err != nil {
 		return query.Result{}, err
 	}
+	opts.AllowInternalInfoRegisters = canUseInternalInfoRegistersDSL(ctx)
 	allowed := entityservice.WriteHookReadSources(ctx)
 	canReadInHook := func(source query.SourceRef) bool {
 		for _, name := range allowed {

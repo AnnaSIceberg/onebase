@@ -375,6 +375,9 @@ func (h *Handlers) OIDCCallback(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if err := h.checkLoginGate(w, r, user, false); err != nil {
+		return
+	}
 	token, err := h.Repo.CreateSession(r.Context(), user.ID, sessionMetaFromRequest(r))
 	if err != nil {
 		h.internalError(w, r, "создание сессии после входа через SSO", err)

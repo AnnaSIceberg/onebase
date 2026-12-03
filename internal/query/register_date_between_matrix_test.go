@@ -176,3 +176,48 @@ func TestRegisterDateBetweenKeepsOtherExpressions(t *testing.T) {
 		})
 	}
 }
+
+// The system period is implicit, and imported values may use a different
+// physical format from time.Time parameters even on the same UTC day.
+func TestPeriodicInfoRegisterImplicitPeriodBoundaries(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		ctx := context.Background()
+		reg := &metadata.InfoRegister{Name: "ДневныеПоказатели", Periodic: true,
+			Dimensions: []metadata.Field{{Name: "Метка", Type: metadata.FieldTypeString}}}
+		require.NoError(t, db.MigrateInfoRegisters(ctx, []*metadata.InfoRegister{reg}))
+		msk := time.FixedZone("MSK", 3*60*60)
+		lower := time.Date(2026, 11, 19, 0, 0, 0, 0, msk)
+		upper := time.Date(2026, 11, 20, 23, 59, 59, 0, msk)
+		for _, record := range []struct {
+			label  string
+			at     time.Time
+			legacy bool
+		}{
+			{"раньше", lower.Add(-time.Hour), true},
+			{"начало", lower, true},
+			{"конец", upper, false},
+			{"позже", upper.Add(time.Second), true},
+		} {
+			require.NoError(t, db.InfoRegSet(ctx, reg, map[string]any{"Метка": record.label}, nil, &record.at))
+			if record.legacy && db.Dialect().Name() == "sqlite" {
+				_, err := db.Exec(ctx, "UPDATE "+metadata.SQLIdent(metadata.InfoRegTableLogical(reg.Name))+
+					" SET period = ? WHERE метка = ?", record.at.Format(time.RFC3339), record.label)
+				require.NoError(t, err)
+			}
+		}
+		for _, field := range []string{"Р.Период", "Р.period", "Период"} {
+			sql, err := query.Compile("ВЫБРАТЬ Р.Метка ИЗ РегистрСведений.ДневныеПоказатели КАК Р ГДЕ "+
+				field+" МЕЖДУ &Начало И &Конец УПОРЯДОЧИТЬ ПО Р.Период",
+				query.CompileOpts{InfoRegs: []*metadata.InfoRegister{reg}, Dialect: db.Dialect(),
+					Params: map[string]any{"Начало": lower, "Конец": upper}})
+			require.NoError(t, err)
+			if db.Dialect().Name() == "sqlite" {
+				require.Equal(t, 3, strings.Count(sql.SQL, "ob_utc_datetime("), sql.SQL)
+			}
+			rows, _, err := query.Run(ctx, db, &sql)
+			require.NoError(t, err, sql.SQL)
+			require.Len(t, rows, 2, sql.SQL)
+			require.ElementsMatch(t, []any{"начало", "конец"}, []any{rows[0]["метка"], rows[1]["метка"]})
+		}
+	})
+}

@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
+	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
 	reportpkg "github.com/ivantit66/onebase/internal/report"
 	"github.com/ivantit66/onebase/internal/sheet"
@@ -60,6 +61,7 @@ func (s *Server) reportWorkbookBuiltin(tx *interpreter.TxState) interpreter.Buil
 		// settings. The request is local to this invocation.
 		values.Set("__preset", standardReportPresetID)
 		values.Set("__variant", variant)
+		ctx = reportpkg.WithSystemWorkbookContext(ctx)
 		req := (&http.Request{
 			Method: http.MethodGet,
 			URL:    &url.URL{RawQuery: values.Encode()},
@@ -79,7 +81,7 @@ func (s *Server) reportTabularExportDocument(r *http.Request, rep *reportpkg.Rep
 	if settings != nil && len(settings.Filters) > 0 {
 		return nil, newReportExportError(http.StatusUnprocessableEntity, "report filter", errReportFilterProducerUnproven)
 	}
-	params, err := s.reportExportParamValues(ctx, r, rep)
+	params, err := s.reportExportParamValues(ctx, r, rep, variant, settings)
 	if err != nil {
 		return nil, err
 	}
@@ -89,14 +91,14 @@ func (s *Server) reportTabularExportDocument(r *http.Request, rep *reportpkg.Rep
 	}
 	var rows []map[string]any
 	if strings.TrimSpace(text) != "" {
-		compiled, err := s.compileReportVariantQuery(ctx, rep, variant, params)
+		compiled, err := s.compileReportVariantQuery(ctx, rep, variant, params, settings)
 		if err != nil {
 			return nil, newReportExportError(http.StatusBadRequest, "query compile error", err)
 		}
-		if denied := s.deniedQuerySource(ctx, compiled.Sources); denied != "" {
+		if denied := rep.DeniedOutputQuerySource(auth.UserFromContext(ctx), compiled.Sources); denied != "" {
 			return nil, newReportExportError(http.StatusForbidden, "source access", &querySourceAccessDenied{source: denied})
 		}
-		mask := s.reportOutputMaskPlan(ctx, compiled)
+		mask := s.fixedReportOutputMaskPlan(ctx, rep, compiled)
 		if mask.Denied != "" {
 			return nil, newReportExportError(http.StatusForbidden, "masked field", fmt.Errorf("отчёт содержит защищённое поле: %s", mask.Denied))
 		}

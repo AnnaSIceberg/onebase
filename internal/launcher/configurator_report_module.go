@@ -50,6 +50,11 @@ func (h *handler) configuratorSaveReport(w http.ResponseWriter, r *http.Request)
 		ChoiceFilter      []report.ParamChoiceFilter `yaml:"choice_filter,omitempty"`
 		ChoiceLabelSuffix string                     `yaml:"choice_label_suffix,omitempty"`
 		VisibleWhen       *report.ParamVisibility    `yaml:"visible_when,omitempty"`
+		FormHidden        bool                       `yaml:"form_hidden,omitempty"`
+		FormFilter        bool                       `yaml:"form_filter,omitempty"`
+		DefaultPredefined string                     `yaml:"default_predefined,omitempty"`
+		DefaultIfUserCard *report.UserCardDefault    `yaml:"default_if_user_card,omitempty"`
+		SaveInPreset      bool                       `yaml:"save_in_preset,omitempty"`
 	}
 	type saveReport struct {
 		Name        string              `yaml:"name"`
@@ -151,6 +156,11 @@ func (h *handler) configuratorSaveReport(w http.ResponseWriter, r *http.Request)
 			params[i].ChoiceFilter = previous.ChoiceFilter
 			params[i].ChoiceLabelSuffix = previous.ChoiceLabelSuffix
 			params[i].VisibleWhen = previous.VisibleWhen
+			params[i].FormHidden = previous.FormHidden
+			params[i].FormFilter = previous.FormFilter
+			params[i].DefaultIfUserCard = previous.DefaultIfUserCard
+			params[i].SaveInPreset = previous.SaveInPreset
+			params[i].DefaultPredefined = previous.DefaultPredefined
 		}
 		if err := setYAMLMapField(doc, "query", query); err != nil {
 			return nil, err

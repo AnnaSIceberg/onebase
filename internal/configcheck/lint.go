@@ -389,7 +389,7 @@ func fieldYAMLSchema(allowRequired bool) *yamlLintSchema {
 }
 
 func tablePartYAMLSchema(allowRequired bool) *yamlLintSchema {
-	return with(obj("name", "title"), map[string]*yamlLintSchema{
+	return with(obj("name", "title", "read_rows_by_reference", "write_visible_rows"), map[string]*yamlLintSchema{
 		"titles": freeMap(),
 		"fields": seq(fieldYAMLSchema(allowRequired)),
 	})
@@ -454,7 +454,7 @@ func registerYAMLSchema() *yamlLintSchema {
 }
 
 func infoRegisterYAMLSchema() *yamlLintSchema {
-	return with(obj("name", "title", "periodic", "recorder"), map[string]*yamlLintSchema{
+	return with(obj("name", "title", "periodic", "recorder", "shared_report_max_date"), map[string]*yamlLintSchema{
 		"titles":     freeMap(),
 		"dimensions": seq(fieldYAMLSchema(false)),
 		"resources":  seq(fieldYAMLSchema(false)),
@@ -522,10 +522,11 @@ func reportYAMLSchema() *yamlLintSchema {
 		"detail_required_field": nil,
 	})
 	return with(obj("name", "title", "query", "chart_proc", "result_proc", "compare_phone_field", "compare_request_phones", "output_format"), map[string]*yamlLintSchema{
-		"source_read":             {values: seq(nil)},
-		"fixed_query_source_read": {values: seq(nil)},
-		"form_actions":            obj("primary_background", "cancel"),
-		"titles":                  freeMap(),
+		"source_read":                 {values: seq(nil)},
+		"fixed_query_source_read":     {values: seq(nil)},
+		"fixed_query_internal_fields": seq(nil),
+		"form_actions":                obj("primary_background", "cancel"),
+		"titles":                      freeMap(),
 		"drilldowns": seq(with(obj("field", "title", "id_field", "type_field"), map[string]*yamlLintSchema{
 			"target": obj("kind", "entity"), "targets": {values: obj("kind", "entity")},
 		})),
@@ -534,9 +535,24 @@ func reportYAMLSchema() *yamlLintSchema {
 		// параметра пока только у обработок (processor.Param). А вот «default»
 		// модель знает — параметр без значения получает умолчание, — поэтому
 		// ключ разрешён: иначе линт ругался бы на работающую возможность.
-		"params":      seq(with(obj("name", "type", "label", "options", "default", "period_end", "choice_show_deleted", "choice_label_suffix"), map[string]*yamlLintSchema{"labels": freeMap(), "visible_when": obj("param", "equals"), "choice_filter": seq(obj("field", "param")), "enhanced": obj("date_only"), "context": with(obj("user"), map[string]*yamlLintSchema{"user_card": obj("catalog", "account_field", "field", "table_part", "column"), "catalog_name": obj("catalog", "name", "allow_missing")})})),
+		"params": seq(with(obj(
+			"name", "type", "label", "options", "default", "period_end", "choice_show_deleted",
+			"choice_label_suffix", "form_hidden", "form_filter", "form_reference_choice", "save_in_preset",
+		), map[string]*yamlLintSchema{
+			"labels":        freeMap(),
+			"visible_when":  obj("param", "equals"),
+			"choice_filter": seq(obj("field", "param")),
+			"enhanced":      obj("date_only"),
+			"context": with(obj("user"), map[string]*yamlLintSchema{
+				"user_card":    obj("catalog", "account_field", "field", "table_part", "column"),
+				"catalog_name": obj("catalog", "name", "allow_missing"),
+			}),
+			"default_if_user_card": with(obj("reference_field", "equals", "equals_any", "copy_reference", "value"), map[string]*yamlLintSchema{
+				"user_card": obj("catalog", "account_field", "field", "table_part", "column", "complete_set"),
+			}),
+		})),
 		"composition": composition,
-		"variants":    seq(with(obj("name", "query", "result_proc"), map[string]*yamlLintSchema{"composition": composition, "filters": seq(obj("field", "op", "value"))})),
+		"variants":    seq(with(obj("name", "query", "result_proc"), map[string]*yamlLintSchema{"param_defaults": freeMap(), "composition": composition, "filters": seq(obj("field", "op", "value"))})),
 	})
 }
 
@@ -2228,6 +2244,30 @@ func (p *projectEntityLookup) GetEntity(name string) *metadata.Entity {
 	for _, ent := range p.Entities {
 		if ent != nil && strings.EqualFold(ent.Name, name) {
 			return ent
+		}
+	}
+	return nil
+}
+
+func (p *projectEntityLookup) GetRegister(name string) *metadata.Register {
+	if p == nil {
+		return nil
+	}
+	for _, reg := range p.Registers {
+		if reg != nil && strings.EqualFold(reg.Name, name) {
+			return reg
+		}
+	}
+	return nil
+}
+
+func (p *projectEntityLookup) GetInfoRegister(name string) *metadata.InfoRegister {
+	if p == nil {
+		return nil
+	}
+	for _, reg := range p.InfoRegisters {
+		if reg != nil && strings.EqualFold(reg.Name, name) {
+			return reg
 		}
 	}
 	return nil

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ivantit66/onebase/internal/format1c"
 	"github.com/ivantit66/onebase/internal/sheet"
 )
 
@@ -310,6 +311,7 @@ func (d *SpreadsheetDocument) Get(field string) any {
 //   - РазмерСтраницы = "A4"/"A5"/"Letter" и т.п. либо кастомный "Ш×В" в мм
 //     ("229x162mm") — литеральный размер бланка (конверты, ярлыки);
 //   - ПоляПечати = число мм (все четыре поля) ЛИБО Массив [верх,низ,лево,право] мм.
+//   - КоличествоСтрокОтчета = число строк данных для счётчика отчёта.
 func (d *SpreadsheetDocument) Set(field string, v any) {
 	switch strings.ToLower(field) {
 	case "ориентациястраницы", "pageorientation", "orientation":
@@ -339,6 +341,13 @@ func (d *SpreadsheetDocument) Set(field string, v any) {
 		d.Doc.FreezeRows = int(toFloatOr0(v))
 	case "фиксацияслева", "fixedleft":
 		d.Doc.FreezeCols = int(toFloatOr0(v))
+	case "количествострокотчета", "reportrowcount":
+		value, ok := toFloat(v)
+		count := int(value)
+		if !ok || count < 0 || float64(count) != value {
+			RaiseUserError("КоличествоСтрокОтчета: требуется целое неотрицательное число")
+		}
+		d.Doc.ReportRows = &count
 	case "отображатьсетку", "showgrid":
 		d.Doc.HideGrid = !truthy(v)
 	}
@@ -880,6 +889,9 @@ func NewSpreadsheetFunctions() map[string]any {
 // cellText — текст значения параметра ячейки: числовой ноль, как в 1С, пуст
 // (ячейка без формата не показывает «0»); остальное — как strArg.
 func cellText(v any) string {
+	if b, ok := v.(bool); ok {
+		return format1c.Bool(b)
+	}
 	if _, isString := v.(string); !isString {
 		if f, ok := toFloat(v); ok && isExactZero(v, f) {
 			return ""

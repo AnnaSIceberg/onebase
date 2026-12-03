@@ -47,3 +47,35 @@ func (db *DB) ReadCatalogNameReference(ctx context.Context, catalog *metadata.En
 	}
 	return id, count, nil
 }
+
+// ReadCatalogSubtree provides a trusted membership parameter for a report.
+// The report query still enforces the visible rows of the source catalog.
+func (db *DB) ReadCatalogSubtree(ctx context.Context, catalog *metadata.Entity, name, code string) ([]any, error) {
+	if catalog == nil || catalog.Kind != metadata.KindCatalog || !catalog.Hierarchical || name == "" || code == "" {
+		return nil, fmt.Errorf("invalid report catalog subtree descriptor")
+	}
+	table := metadata.TableName(catalog.Name)
+	d := db.Dialect()
+	primary := fmt.Sprintf(`SELECT id FROM %s WHERE is_folder AND NOT deletion_mark AND наименование = %s AND код = %s`,
+		table, d.Placeholder(1), d.Placeholder(2))
+	descendants := fmt.Sprintf(`WITH RECURSIVE tree(id) AS (
+		%s
+		UNION
+		SELECT child.id FROM %s child JOIN tree parent ON child.parent_id = parent.id
+		WHERE NOT child.deletion_mark
+	) SELECT id FROM tree`, primary, table)
+	rows, err := db.Query(ctx, descendants, name, code)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []any
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}

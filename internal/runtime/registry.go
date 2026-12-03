@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/dsl/ast"
 	"github.com/ivantit66/onebase/internal/httpservice"
 	oblog "github.com/ivantit66/onebase/internal/logging"
@@ -25,6 +26,7 @@ func registryLog() *slog.Logger {
 type Registry struct {
 	mu              sync.RWMutex
 	generation      uint64
+	mandatoryAccess *auth.MandatoryRowAccess
 	entities        map[string]*metadata.Entity
 	entitySlug      map[string]*metadata.Entity // lowercase name → entity
 	registers       map[string]*metadata.Register
@@ -65,6 +67,21 @@ type Registry struct {
 	// значение — список *Entity-приёмников, у которых в YAML указан этот
 	// источник в `based_on`. Заполняется в Load(opts).
 	basedOnIndex map[string][]*metadata.Entity
+}
+
+func (r *Registry) SetMandatoryRowAccess(policy *auth.MandatoryRowAccess) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.mandatoryAccess = policy
+}
+
+func (r *Registry) MandatoryRowAccess() *auth.MandatoryRowAccess {
+	if r == nil {
+		return nil
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.mandatoryAccess
 }
 
 func NewRegistry() *Registry {
@@ -816,6 +833,18 @@ func (r *Registry) InfoRegisters() []*metadata.InfoRegister {
 		out = append(out, ir)
 	}
 	return out
+}
+
+// PublicInfoRegisters lists information registers exposed by user interfaces.
+func (r *Registry) PublicInfoRegisters() []*metadata.InfoRegister {
+	registers := r.InfoRegisters()
+	public := registers[:0]
+	for _, reg := range registers {
+		if !reg.Internal {
+			public = append(public, reg)
+		}
+	}
+	return public
 }
 
 func (r *Registry) GetEnum(name string) *metadata.Enum {

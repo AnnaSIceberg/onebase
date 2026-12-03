@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/ivantit66/onebase/internal/access"
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
 	"github.com/ivantit66/onebase/internal/metadata"
@@ -30,6 +31,8 @@ type tabularScope struct {
 	CustomDrilldown             bool
 	PlainRows, Compact          bool
 	Period                      string
+	ReportRows                  *int
+	MandatoryRowSnapshot        [32]byte
 }
 type tabularResult struct {
 	doc        *sheet.Document
@@ -250,6 +253,13 @@ func (s *Server) readableTabular(r *http.Request, token string) (*tabularResult,
 			}
 		}
 	}
+	if scope.Kind == "report" || scope.Kind == "processor" {
+		snapshot, err := access.MandatoryRowSnapshot(r.Context(), auth.UserFromContext(r.Context()), s.reg, s.store)
+		if err != nil || snapshot != scope.MandatoryRowSnapshot {
+			tabularLookupLog(r, token, "row_scope_changed")
+			return nil, false
+		}
+	}
 	return v, true
 }
 
@@ -362,7 +372,11 @@ func (s *Server) tabularView(w http.ResponseWriter, r *http.Request) {
 		if flow && title != "" && v.scope.Period != "" {
 			title += " — " + v.scope.Period
 		}
-		_, _ = w.Write([]byte(v.doc.HTML(sheet.HTMLOptions{Title: title, CellTextFlow: flow, DoubleClickReferences: flow && (v.scope.Kind == "report" || v.scope.Kind == "processor"), PDFURL: base + "/pdf", PrintURL: printURL, XLSXURL: base + "/xlsx", Embedded: v.scope.Form != "", PlainRows: v.scope.PlainRows, Compact: v.scope.Compact, ParentDrilldown: v.scope.CustomDrilldown, DrilldownURL: func(row, col int) string {
+		rows := ""
+		if flow && v.scope.ReportRows != nil {
+			rows = s.resultRowCountLabel(r, *v.scope.ReportRows)
+		}
+		_, _ = w.Write([]byte(v.doc.HTML(sheet.HTMLOptions{Title: title, RowCountLabel: rows, CellTextFlow: flow, DoubleClickReferences: flow && (v.scope.Kind == "report" || v.scope.Kind == "processor"), PDFURL: base + "/pdf", PrintURL: printURL, XLSXURL: base + "/xlsx", Embedded: v.scope.Form != "" || (v.scope.Kind == "report" && r.URL.Query().Get("embedded") == "1"), PlainRows: v.scope.PlainRows, Compact: v.scope.Compact, CompactToolbar: flow && v.scope.Kind == "report" && s.cfg.reportUIAllowed(r), ParentDrilldown: v.scope.CustomDrilldown, DrilldownURL: func(row, col int) string {
 			return base + "/cell?row=" + strconv.Itoa(row) + "&col=" + strconv.Itoa(col)
 		}})))
 	}
@@ -445,6 +459,20 @@ func (s *Server) attachTabularResults(w http.ResponseWriter, r *http.Request, sc
 	}
 }
 
+// A processor can publish an XLSX or a form-only spreadsheet. Bind those
+// results to the scope captured before executing their form handler.
+func (s *Server) processorTabularSnapshot(ctx context.Context, form *metadata.FormModule, entity *metadata.Entity, outputElement *metadata.FormElement) ([32]byte, error) {
+	if outputElement != nil && outputElement.WorkbookSave {
+		return access.MandatoryRowSnapshot(ctx, auth.UserFromContext(ctx), s.reg, s.store)
+	}
+	for _, attr := range form.Attributes {
+		if attr != nil && tabularAttribute(form, entity, attr.Name) {
+			return access.MandatoryRowSnapshot(ctx, auth.UserFromContext(ctx), s.reg, s.store)
+		}
+	}
+	return [32]byte{}, nil
+}
+
 func tabularAttribute(form *metadata.FormModule, entity *metadata.Entity, name string) bool {
 	if form == nil {
 		return false
@@ -459,6 +487,13 @@ func tabularAttribute(form *metadata.FormModule, entity *metadata.Entity, name s
 }
 
 type reportDSLQueryReadsKey struct{}
+
+func reportMandatoryReadContext(ctx context.Context, rep *reportpkg.Report) context.Context {
+	if rep.External {
+		return access.WithMandatoryReadException(ctx, nil)
+	}
+	return access.WithMandatoryReadException(ctx, rep.MandatoryReadExceptRoles)
+}
 
 func reportDSLQueryContext(ctx context.Context, rep *reportpkg.Report) context.Context {
 	if _, inherited := ctx.Value(reportDSLQueryReadsKey{}).(map[string]bool); inherited {
@@ -524,15 +559,25 @@ func (s *Server) buildTabularReportDocument(r *http.Request, rep *reportpkg.Repo
 	return doc.Doc, nil
 }
 
-func (s *Server) runTabularReport(w http.ResponseWriter, r *http.Request, rep *reportpkg.Report, params map[string]any, rows []map[string]any) error {
+func (s *Server) runTabularReport(w http.ResponseWriter, r *http.Request, rep *reportpkg.Report, params map[string]any, rows []map[string]any, snapshot [32]byte, page map[string]any) error {
 	doc, err := s.buildTabularReportDocument(r, rep, params, rows)
 	if err != nil {
 		return err
 	}
-	path, err := s.publishTabular(w, r, tabularScope{Kind: "report", Name: rep.Name, Period: reportPeriodCaption(rep, params)}, doc)
+	count := doc.ReportRows
+	if count == nil {
+		inputRows := len(rows)
+		count = &inputRows
+	}
+	path, err := s.publishTabular(w, r, tabularScope{Kind: "report", Name: rep.Name, Period: reportPeriodCaption(rep, params), ReportRows: count, MandatoryRowSnapshot: snapshot}, doc)
 	if err != nil {
 		return err
 	}
-	http.Redirect(w, r, path, http.StatusSeeOther)
+	if page != nil {
+		page["TabularReportURL"] = path + "?embedded=1"
+		s.render(w, r, "page-report", page)
+	} else {
+		http.Redirect(w, r, path, http.StatusSeeOther)
+	}
 	return nil
 }

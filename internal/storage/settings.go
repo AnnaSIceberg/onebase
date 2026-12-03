@@ -786,6 +786,14 @@ func (db *DB) GetDefaultReportPreset(ctx context.Context, report, user string) (
 // предыдущий дефолтный вариант этого пользователя/отчёта сбрасывается в той же
 // транзакции; частичный уникальный индекс дополнительно защищает инвариант.
 func (db *DB) SaveReportPreset(ctx context.Context, p ReportPreset) (string, error) {
+	return db.SaveReportPresetFrom(ctx, p, p.Report)
+}
+
+// SaveReportPresetFrom can move an existing preset between report keys for
+// the same owner without changing its ID. The move and the target default
+// selection belong to the same transaction.
+func (db *DB) SaveReportPresetFrom(ctx context.Context, p ReportPreset, sourceReport string) (string, error) {
+	sourceReport = strings.TrimSpace(sourceReport)
 	p.Report = strings.TrimSpace(p.Report)
 	p.User = strings.TrimSpace(p.User)
 	p.ID = strings.TrimSpace(p.ID)
@@ -817,6 +825,21 @@ func (db *DB) SaveReportPreset(ctx context.Context, p ReportPreset) (string, err
 				p.Report, p.User); err != nil {
 				return fmt.Errorf("settings: clear report preset default: %w", err)
 			}
+		}
+		if sourceReport != p.Report {
+			q := fmt.Sprintf(`UPDATE _report_presets
+				SET report_name = %s, name = %s, settings_json = %s, is_default = %s, updated_at = %s
+				WHERE id = %s AND report_name = %s AND user_login = %s`,
+				d.Placeholder(1), d.Placeholder(2), d.Placeholder(3), d.Placeholder(4),
+				d.Now(), d.Placeholder(5), d.Placeholder(6), d.Placeholder(7))
+			tag, err := db.Exec(txCtx, q, p.Report, p.Name, p.SettingsJSON, p.IsDefault, p.ID, sourceReport, p.User)
+			if err != nil {
+				return fmt.Errorf("settings: move report preset: %w", err)
+			}
+			if tag.RowsAffected != 1 {
+				return errors.New("вариант отчёта недоступен")
+			}
+			return nil
 		}
 		q := fmt.Sprintf(`INSERT INTO _report_presets
 			(id, report_name, user_login, name, settings_json, is_default, created_at, updated_at)

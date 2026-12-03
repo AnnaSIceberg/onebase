@@ -53,6 +53,9 @@ func ParseParamValue(raw string, p Param, mode ParamParseMode) (any, error) {
 		// одну дату, и ломать её из-за нового типа незачем.
 		for _, layout := range []string{"2006-01-02T15:04:05", "2006-01-02T15:04", "2006-01-02"} {
 			if t, err := time.ParseInLocation(layout, raw, time.Local); err == nil {
+				if p.PeriodEnd && layout == "2006-01-02" {
+					return time.Date(t.Year(), t.Month(), t.Day(), 23, 59, 59, 0, t.Location()), nil
+				}
 				return t, nil
 			}
 		}

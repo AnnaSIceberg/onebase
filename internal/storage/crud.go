@@ -1351,15 +1351,27 @@ func (db *DB) ListContainsID(ctx context.Context, entityName string, entity *met
 
 // GetTablePartRows returns rows of a tablepart for a given parent id, ordered by строка.
 func (db *DB) GetTablePartRows(ctx context.Context, entityName, tpName string, parentID uuid.UUID, tp metadata.TablePart) ([]map[string]any, error) {
+	return db.GetTablePartRowsForRead(ctx, entityName, tpName, parentID, tp, nil)
+}
+
+func (db *DB) GetTablePartRowsForRead(ctx context.Context, entityName, tpName string, parentID uuid.UUID, tp metadata.TablePart, filter *Predicate) ([]map[string]any, error) {
 	d := db.dialect
 	table := metadata.TablePartTableName(entityName, tpName)
 	cols := []string{"строка"}
 	for _, f := range tp.Fields {
 		cols = append(cols, metadata.ColumnName(f))
 	}
-	query := fmt.Sprintf("SELECT %s FROM %s WHERE parent_id = %s ORDER BY строка",
+	query := fmt.Sprintf("SELECT %s FROM %s WHERE parent_id = %s",
 		strings.Join(cols, ", "), table, d.Placeholder(1))
-	rows, err := db.Query(ctx, query, idArg(d, parentID))
+	condition, values, _, err := PredicateSQLQualified(d, &metadata.Entity{Fields: tp.Fields}, filter, 2, table)
+	if err != nil {
+		return nil, err
+	}
+	if condition != "" {
+		query += " AND (" + condition + ")"
+	}
+	args := append([]any{idArg(d, parentID)}, values...)
+	rows, err := db.Query(ctx, query+" ORDER BY строка", args...)
 	if err != nil {
 		return nil, fmt.Errorf("get tablepart %s.%s: %w", entityName, tpName, err)
 	}
@@ -1454,6 +1466,11 @@ func (db *DB) FinalizePostingPreludeTablePartRows(ctx context.Context, entityNam
 
 func (db *DB) upsertTablePartRows(ctx context.Context, entityName, tpName string, parentID uuid.UUID,
 	rows []map[string]any, tp metadata.TablePart, validateRequired bool) error {
+	return db.replaceTablePartRows(ctx, entityName, tpName, parentID, rows, tp, validateRequired, nil)
+}
+
+func (db *DB) replaceTablePartRows(ctx context.Context, entityName, tpName string, parentID uuid.UUID,
+	rows []map[string]any, tp metadata.TablePart, validateRequired bool, visible *Predicate) error {
 	// Страховка значений перечислений в строках (#962, Н3): шапочная проверка
 	// сюда не достаёт — строки пишутся отдельным вызовом.
 	if err := db.enumBackstopRows(ctx, entityName, tp, rows); err != nil {
@@ -1469,6 +1486,22 @@ func (db *DB) upsertTablePartRows(ctx context.Context, entityName, tpName string
 	}
 	d := db.dialect
 	table := metadata.TablePartTableName(entityName, tpName)
+	where := "parent_id = " + d.Placeholder(1)
+	deleteArgs := []any{idArg(d, parentID)}
+	var slots []int64
+	var last int64
+	if visible != nil {
+		condition, values, _, err := PredicateSQLQualified(d, &metadata.Entity{Fields: tp.Fields}, visible, 2, table)
+		if err != nil {
+			return err
+		}
+		where += " AND (" + condition + ")"
+		deleteArgs = append(deleteArgs, values...)
+		slots, last, err = db.tablePartWriteSlots(ctx, table, where, deleteArgs)
+		if err != nil {
+			return err
+		}
+	}
 
 	// Prepare every row before deleting the previous snapshot. In particular,
 	// an invalid reference in a later row must not turn a failed replacement
@@ -1482,7 +1515,16 @@ func (db *DB) upsertTablePartRows(ctx context.Context, entityName, tpName string
 	for i, row := range rows {
 		cols := []string{"id", "parent_id", "строка"}
 		placeholders := []string{d.Placeholder(1), d.Placeholder(2), d.Placeholder(3)}
-		args := []any{idArg(d, uuid.New()), idArg(d, parentID), i + 1}
+		position := int64(i + 1)
+		if visible != nil {
+			if i < len(slots) {
+				position = slots[i]
+			} else {
+				last++
+				position = last
+			}
+		}
+		args := []any{idArg(d, uuid.New()), idArg(d, parentID), position}
 		for j, f := range tp.Fields {
 			raw, err := fieldValueForWrite(ctx, d, f, row)
 			if err != nil {
@@ -1503,9 +1545,7 @@ func (db *DB) upsertTablePartRows(ctx context.Context, entityName, tpName string
 		})
 	}
 
-	if err := db.exec(ctx,
-		fmt.Sprintf("DELETE FROM %s WHERE parent_id = %s", table, d.Placeholder(1)),
-		idArg(d, parentID)); err != nil {
+	if err := db.exec(ctx, fmt.Sprintf("DELETE FROM %s WHERE %s", table, where), deleteArgs...); err != nil {
 		return fmt.Errorf("delete tablepart %s.%s: %w", entityName, tpName, err)
 	}
 

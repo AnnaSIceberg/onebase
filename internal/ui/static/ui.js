@@ -847,7 +847,11 @@ if (window.__obEmbedded) {
     }
     var href = a.getAttribute('href') || '';
     var title = obLinkTabTitle(a);
-    if (!window.obOpenInShell(href, title)) return;
+    var cardURL = listFormURL(href);
+    if (!window.obOpenInShell(cardURL, title)) {
+      if (cardURL === href) return;
+      window.location.href = cardURL;
+    }
     e.preventDefault();
   });
   // Allow keyboard activation. Mouse navigation requires a double click.
@@ -1011,6 +1015,23 @@ function obReadJSONScript(id, fallback) {
     // В разметке у кнопки aria-expanded="false", а на широком экране панель по
     // умолчанию раскрыта — приводим атрибут к факту и следим за брейкпоинтом.
     syncNavExpanded();
+    var systemToggle = document.querySelector('[data-ob-toggle-target="sysd"]');
+    var systemMenu = systemToggle && systemToggle.closest('.sys-menu');
+    var systemDropdown = document.getElementById('sysd');
+    function closeSystemMenu() {
+      if (!systemToggle || !systemDropdown || !systemDropdown.classList.contains('open')) return false;
+      systemDropdown.classList.remove('open');
+      systemToggle.setAttribute('aria-expanded', 'false');
+      return true;
+    }
+    if (systemMenu && systemDropdown) {
+      // Клик по форме во вкладке происходит в другом документе.
+      window.addEventListener('blur', function () {
+        window.setTimeout(function () {
+          if (document.activeElement && document.activeElement.tagName === 'IFRAME') closeSystemMenu();
+        }, 0);
+      });
+    }
     try {
       var mq = window.matchMedia(NAV_NARROW);
       if (mq.addEventListener) mq.addEventListener('change', syncNavExpanded);
@@ -1028,13 +1049,17 @@ function obReadJSONScript(id, fallback) {
       if (toggle) {
         e.preventDefault();
         var target = document.getElementById(toggle.getAttribute('data-ob-toggle-target') || '');
-        if (target) target.classList.toggle('open');
+        if (target) {
+          var open = target.classList.toggle('open');
+          if (toggle === systemToggle) toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        }
         return;
       }
       var prevent = e.target.closest('[data-ob-prevent]');
       if (prevent) e.preventDefault();
     });
     document.addEventListener('click', function (e) {
+      if (systemMenu && !systemMenu.contains(e.target)) closeSystemMenu();
       if (!document.body.classList.contains('nav-open')) return;
       if (e.target.closest && e.target.closest('.nav-toggle')) return;
       var as = document.getElementById('ob-nav');
@@ -1042,7 +1067,9 @@ function obReadJSONScript(id, fallback) {
       setNav(false);
     }, true);
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && document.body.classList.contains('nav-open')) setNav(false);
+      if (e.key !== 'Escape') return;
+      if (closeSystemMenu()) systemToggle.focus();
+      if (document.body.classList.contains('nav-open')) setNav(false);
     });
     window.obInitNavSections(document);
   });
@@ -1591,12 +1618,88 @@ function obInitLauncherCompanions() {
 }
 obReady(obInitLauncherCompanions);
 
-function rsNorm(v) { return String(v || '').toLowerCase(); }
+var rsMaxGroupingFields = 32;
 
-function rsFieldMap(values) {
-  var out = {};
-  (values || []).forEach(function (v) { if (v) out[rsNorm(v)] = v; });
-  return out;
+function rsAppendGroupingField(level, value) {
+  var tpl = document.getElementById('rs-level-field-tpl');
+  if (!tpl) return;
+  var item = tpl.content.firstElementChild.cloneNode(true);
+  var select = item.querySelector('select');
+  if (!value) {
+    var used = Array.from(level.querySelectorAll('select')).map(function (field) {
+      return field.value.toLowerCase();
+    });
+    var firstFree = Array.from(select.options).find(function (opt) {
+      return used.indexOf(opt.value.toLowerCase()) === -1;
+    });
+    if (firstFree) firstFree.selected = true;
+  }
+  if (value) {
+    var option = Array.from(select.options).find(function (opt) {
+      return opt.value.toLowerCase() === value.toLowerCase();
+    });
+    if (!option) {
+      option = new Option(value, value);
+      select.add(option);
+    }
+    option.selected = true;
+  }
+  level.querySelector('.rs-level-fields').appendChild(item);
+  return select;
+}
+
+function rsAppendGroupingLevel(list, fields) {
+  var tpl = document.getElementById('rs-level-tpl');
+  if (!tpl) return;
+  var level = tpl.content.firstElementChild.cloneNode(true);
+  fields.forEach(function (value) { rsAppendGroupingField(level, value); });
+  list.appendChild(level);
+  return level;
+}
+
+function rsUpdateGroupingControls(list) {
+  var levels = Array.from(list.children);
+  var full = list.querySelectorAll('.rs-level-field').length >= rsMaxGroupingFields;
+  list.parentElement.querySelector('[data-ob-rs-action="add-level"]').disabled = full;
+  levels.forEach(function (level, index) {
+    level.querySelector('[data-ob-rs-action="up"]').disabled = index === 0;
+    level.querySelector('[data-ob-rs-action="down"]').disabled = index === levels.length - 1;
+    level.querySelector('[data-ob-rs-action="remove-level"]').disabled = levels.length === 1;
+    level.querySelector('[data-ob-rs-action="add-field"]').disabled = full;
+    var fields = level.querySelectorAll('[data-ob-rs-action="remove-field"]');
+    fields.forEach(function (button) { button.disabled = fields.length === 1; });
+  });
+}
+
+function rsHandleGroupingAction(button) {
+  if (button.disabled) return;
+  var list = document.getElementById('rs-levels');
+  if (!list) return;
+  var level = button.closest('.rs-level');
+  switch (button.dataset.obRsAction) {
+    case 'add-level':
+      rsAppendGroupingLevel(list, ['']).querySelector('select').focus();
+      break;
+    case 'add-field':
+      rsAppendGroupingField(level, '').focus();
+      break;
+    case 'up':
+      list.insertBefore(level, level.previousElementSibling);
+      break;
+    case 'down':
+      list.insertBefore(level.nextElementSibling, level);
+      break;
+    case 'remove-field':
+      button.closest('.rs-level-field').remove();
+      level.querySelector('select').focus();
+      break;
+    case 'remove-level':
+      level.remove();
+      list.parentElement.querySelector('[data-ob-rs-action="add-level"]').focus();
+      break;
+  }
+  list.dataset.edited = '1';
+  rsUpdateGroupingControls(list);
 }
 
 window.rsBeforeSubmit = function (ev) {
@@ -1625,30 +1728,17 @@ function obPresetReportSettings() {
   try {
     var s = JSON.parse(raw);
     var comp = (s && s.composition) || {};
-    var groups = comp.Groupings || comp.groupings || [];
-    var meas = comp.Measures || comp.measures || [];
-    var mf = meas.map(function (m) { return m.Field || m.field; });
-    var groupMap = rsFieldMap(groups);
-    var measureMap = rsFieldMap(mf);
-    document.querySelectorAll('.rs-group,.rs-measure').forEach(function (el) { el.checked = false; });
-    document.querySelectorAll('.rs-group').forEach(function (el) { if (groupMap[rsNorm(el.value)]) el.checked = true; });
-    document.querySelectorAll('.rs-measure').forEach(function (el) { if (measureMap[rsNorm(el.value)]) el.checked = true; });
-    var ap = comp.Appearance || comp.appearance || {};
-    var lines = ap.lines || ap.Lines || '';
-    var le = document.getElementById('rs-lines');
-    if (le) le.value = lines;
-    var ze = document.getElementById('rs-zebra');
-    if (ze) ze.checked = !!(ap.zebra || ap.Zebra);
-    // Начальное сворачивание групп: пустое поле = ключа нет = всё развёрнуто.
-    // Ноль — значимое значение, поэтому проверяем именно на null/undefined.
-    var ce = document.getElementById('rs-collapse-to');
-    if (ce) {
-      var ct = ap.collapse_to;
-      if (ct === null || ct === undefined) ct = ap.CollapseTo;
-      ce.value = (ct === null || ct === undefined) ? '' : ct;
+    var list = document.getElementById('rs-levels');
+    if (list) {
+      var levels = comp.GroupingLevels || (comp.Groupings || comp.groupings || []).map(function (field) { return [field]; });
+      list.replaceChildren();
+      list.dataset.edited = '';
+      levels.forEach(function (fields) { rsAppendGroupingLevel(list, fields); });
+      rsUpdateGroupingControls(list);
     }
   } catch (e) {}
 }
+obReady(obPresetReportSettings);
 
 window.rsCollect = function () {
   var hidden = document.getElementById('rs-json');
@@ -1663,35 +1753,41 @@ window.rsCollect = function () {
     }
   }
   var prevComp = (prev && prev.composition) || {};
-  var prevGroups = prevComp.Groupings || prevComp.groupings || [];
-  var prevGroupByField = rsFieldMap(prevGroups);
-  var prevMeasures = prevComp.Measures || prevComp.measures || [];
-  var prevByField = {};
-  var prevMeasureField = {};
-  prevMeasures.forEach(function (m) {
-    var f = m && (m.Field || m.field);
-    if (f) {
-      prevByField[rsNorm(f)] = m;
-      prevMeasureField[rsNorm(f)] = f;
-    }
-  });
-  var groupings = [];
-  document.querySelectorAll('.rs-group:checked').forEach(function (c) {
-    groupings.push(prevGroupByField[rsNorm(c.value)] || c.value);
-  });
-  var measures = [];
-  document.querySelectorAll('.rs-measure:checked').forEach(function (c) {
-    var key = rsNorm(c.value);
-    var src = prevByField[key] || {};
-    var m = { Field: prevMeasureField[key] || c.value, Agg: src.Agg || src.agg || 'sum' };
-    var title = src.Title || src.title;
-    if (title) m.Title = title;
-    var align = src.Align || src.align;
-    if (align) m.Align = align;
-    var format = src.Format || src.format;
-    if (format) m.Format = format;
-    measures.push(m);
-  });
+  var list = document.getElementById('rs-levels');
+  var nextComp = Object.assign({}, prevComp);
+  if (list && list.dataset.edited === '1') {
+    nextComp.GroupingLevels = Array.from(list.children).map(function (level) {
+      var used = new Set();
+      return Array.from(level.querySelectorAll('select')).map(function (select) {
+        return select.options[select.selectedIndex];
+      }).filter(function (option) {
+        if (!option || !option.value || used.has(option.value.toLowerCase())) return false;
+        used.add(option.value.toLowerCase());
+        return true;
+      }).map(function (option) { return option.value; });
+    }).filter(function (fields) { return fields.length > 0; });
+    delete nextComp.Groupings;
+    delete nextComp.groupings;
+  }
+  var measures = document.getElementById('rs-measures');
+  if (measures && measures.dataset.edited === '1') {
+    var running = new Map((prevComp.Measures || prevComp.measures || []).map(function (measure) {
+      return [String(measure.Field || measure.field).toLowerCase(), measure];
+    }));
+    var choices = new Map(Array.from(measures.querySelectorAll('.rs-measure')).map(function (choice) {
+      return [choice.value.toLowerCase(), choice];
+    }));
+    // Preserve legacy resources absent from the editable projection and keep
+    // the saved order and presentation for resources that stay selected.
+    nextComp.Measures = Array.from(running).filter(function (entry) {
+      return !choices.has(entry[0]) || choices.get(entry[0]).checked;
+    }).map(function (entry) { return entry[1]; });
+    choices.forEach(function (choice, key) {
+      if (choice.checked && !running.has(key)) nextComp.Measures.push({Field: choice.value});
+    });
+    nextComp.MeasuresEdited = true;
+    delete nextComp.measures;
+  }
   var filters = [];
   var validFilters = true;
   document.querySelectorAll('.rs-filter-row').forEach(function (row) {
@@ -1702,25 +1798,22 @@ window.rsCollect = function () {
       validFilters = false;
       return;
     }
-    if (f && op && f.value) filters.push({ field: f.value, op: op.value, value: v ? v.value : '' });
+    if (!f || !op || !f.value) return;
+    var typed = typeof window.obReportFilterValue === 'function' ? window.obReportFilterValue(v) : {value: v ? v.value : ''};
+    filters.push(Object.assign({field: f.value, op: op.value}, typed));
   });
   if (!validFilters) return false;
-  var variantEl = document.querySelector('input[name="__variant"]');
-  var lines = (document.getElementById('rs-lines') || {}).value || '';
-  var zebra = !!(document.getElementById('rs-zebra') || {}).checked;
-  var columns = prevComp.Columns || prevComp.columns || [];
-  var sort = prevComp.Sort || prevComp.sort || [];
-  var totals = prevComp.Totals || prevComp.totals;
-  var detail = (typeof prevComp.Detail !== 'undefined') ? prevComp.Detail : prevComp.detail;
-  var appearance = { lines: lines, zebra: zebra };
-  var collapseTo = parseInt(((document.getElementById('rs-collapse-to') || {}).value || '').trim(), 10);
-  if (!isNaN(collapseTo) && collapseTo >= 0) appearance.collapse_to = collapseTo;
-  var nextComp = { Groupings: groupings, Measures: measures, Appearance: appearance };
-  if (columns && columns.length) nextComp.Columns = columns;
-  if (sort && sort.length) nextComp.Sort = sort;
-  if (totals) nextComp.Totals = totals;
-  if (typeof detail !== 'undefined') nextComp.Detail = !!detail;
-  var s = { variant: variantEl ? variantEl.value : '', composition: nextComp, filters: filters };
+  var variant = hidden && hidden.form && hidden.form.elements.namedItem('__variant');
+  var s = { variant: variant ? variant.value : (prev.variant || ''), filters: filters };
+  if (prev.composition) s.composition = nextComp;
+  var sortRows = document.getElementById('rs-sort-rows');
+  if (sortRows) {
+    s.sort = Array.from(sortRows.querySelectorAll('.rs-sort-row')).map(function (row) {
+      return { Field: row.querySelector('.rs-s-field').value, Dir: row.querySelector('.rs-s-dir').value };
+    });
+  } else if (prev.sort) {
+    s.sort = prev.sort;
+  }
   if (hidden) hidden.value = JSON.stringify(s);
 };
 
@@ -1730,6 +1823,33 @@ window.rsAddFilter = function () {
   if (!tpl || !tpl.content || !rows) return;
   rows.appendChild(tpl.content.cloneNode(true));
 };
+
+function obChangeReportSort(button) {
+  var rows = document.getElementById('rs-sort-rows');
+  if (!rows) return;
+  var action = button.dataset.obRsSort;
+  var row = button.closest('.rs-sort-row');
+  if (action === 'add') {
+    var tpl = document.getElementById('rs-sort-tpl');
+    if (!tpl || !tpl.content) return;
+    var fields = Array.from(rows.querySelectorAll('.rs-s-field')).map(function (field) { return field.value; });
+    var next = tpl.content.cloneNode(true);
+    var select = next.querySelector('.rs-s-field');
+    var unused = Array.from(select.options).find(function (option) { return fields.indexOf(option.value) === -1; });
+    if (!unused) return;
+    select.value = unused.value;
+    rows.appendChild(next);
+    select.focus();
+  } else if (row && action === 'remove') {
+    row.remove();
+  } else if (row && action === 'up' && row.previousElementSibling) {
+    rows.insertBefore(row, row.previousElementSibling);
+    button.focus();
+  } else if (row && action === 'down' && row.nextElementSibling) {
+    rows.insertBefore(row.nextElementSibling, row);
+    button.focus();
+  }
+}
 
 function obReportRemoveSettingsInput(form) {
   if (!form) return;
@@ -1752,6 +1872,24 @@ function obInitReportDelegates() {
   window.__obReportDelegates = true;
   document.addEventListener('change', function (e) {
     if (!e.target.closest) return;
+    var levels = e.target.closest('#rs-levels');
+    if (levels) levels.dataset.edited = '1';
+    var measures = e.target.closest('#rs-measures');
+    if (measures) measures.dataset.edited = '1';
+    var loadParams = e.target.closest('[data-ob-report-load-params]');
+    if (loadParams) {
+      var url = new URL(window.location.href);
+      url.search = '';
+      if (loadParams.dataset.obReportLoadParams === 'variant') {
+        url.searchParams.set('__variant', loadParams.value);
+      } else {
+        url.searchParams.set('__preset', loadParams.value);
+        var activeVariant = loadParams.form.elements.namedItem('__variant');
+        if (activeVariant) url.searchParams.set('__variant', activeVariant.value);
+      }
+      window.location.assign(url.href);
+      return;
+    }
     var preset = e.target.closest('[data-ob-report-preset-submit]');
     if (preset) {
       obReportSubmitSelect(preset, false);
@@ -1767,6 +1905,17 @@ function obInitReportDelegates() {
   });
   document.addEventListener('click', function (e) {
     if (!e.target.closest) return;
+    var grouping = e.target.closest('[data-ob-rs-action]');
+    if (grouping) {
+      rsHandleGroupingAction(grouping);
+      return;
+    }
+    var sortButton = e.target.closest('[data-ob-rs-sort]');
+    if (sortButton) {
+      e.preventDefault();
+      obChangeReportSort(sortButton);
+      return;
+    }
     var addFilter = e.target.closest('[data-ob-rs-add-filter]');
     if (addFilter) {
       e.preventDefault();
@@ -2119,7 +2268,6 @@ obReady(function () {
   obInitReportDelegates();
   obInitJournalDelegates();
   obInitListSettings();
-  obPresetReportSettings();
   obInitReportCompositionControls();
   obInitReportBlocks();
 });
@@ -2228,8 +2376,23 @@ function listTitle() {
   return h ? h.textContent.replace(/\s+/g, ' ').trim() : 'Форма';
 }
 
+function listFormURL(href) {
+  if (!window.location.search || !document.getElementById('ob-list-config') || !href.startsWith('/ui/')) return href;
+  var target = new URL(href, window.location.origin);
+  var current, path;
+  try {
+    current = decodeURIComponent(window.location.pathname).replace(/\/$/, '').toLowerCase() + '/';
+    path = decodeURIComponent(target.pathname).toLowerCase();
+  } catch (e) {
+    return href;
+  }
+  if (!path.startsWith(current) || !path.slice(current.length) || path.slice(current.length).includes('/') || target.searchParams.has('_popup')) return href;
+  return obRowParamURL(href, '_list', window.location.pathname + window.location.search);
+}
+
 function listOpen(url, title) {
   if (!url) return;
+  url = listFormURL(url);
   try {
     if (window.obOpenInShell && window.obOpenInShell(url, title || listTitle())) return;
   } catch (e) {}
@@ -3251,6 +3414,15 @@ function showListMenu(items, x, y) {
     m.appendChild(mi);
   });
   document.body.appendChild(m);
+  if (m.offsetHeight > window.innerHeight) {
+    m.style.boxSizing = 'border-box';
+    m.style.maxHeight = window.innerHeight + 'px';
+    m.style.overflowY = 'auto';
+  }
+  var height = m.offsetHeight;
+  if (y + height > window.innerHeight) {
+    m.style.top = Math.max(0, y - height) + 'px';
+  }
   setTimeout(function () {
     document.addEventListener('click', function h() {
       m.remove();
@@ -5053,6 +5225,10 @@ function openItemPicker(payload, elementName, eventContext, request) {
       obPickerSearch.filters = Object.create(null);
       obPickerSearch.fields = Object.create(null);
     }
+    if (searchResponse && cfg.resetChecks) {
+      obPickerSearch.picked = {};
+      obPickerSearch.order = [];
+    }
     // Сохраняем ввод только существующих полей. Удалённые имена не должны
     // уходить в следующий Поиск/Выбор или блокировать сверку с appliedFields.
     var currentFields = Object.create(null);
@@ -5073,7 +5249,7 @@ function openItemPicker(payload, elementName, eventContext, request) {
     var hdrState = obPickerSearch.fields;
     var hdrBar = document.createElement('div');
     hdrBar.className = '_ip-head-fields';
-    hdrBar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px 14px;align-items:flex-end;margin-bottom:10px;padding:8px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:7px';
+    hdrBar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:10px;padding:8px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:7px';
     var hdrRefresh = function () { obPickerSendSearch(obPickerSearch.query); };
     headerFields.forEach(function (f) {
       // Ответ подтверждает отправленные значения, а не ввод, сделанный пока
@@ -5092,13 +5268,14 @@ function openItemPicker(payload, elementName, eventContext, request) {
           !(f.options || []).some(function (o) { return o.value === hdrState[f.name]; })) known = false;
       if (!known) hdrState[f.name] = f.type === 'bool' ? !!f.value : (f.value == null ? '' : String(f.value));
       var label = document.createElement('label');
-      label.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:13px;color:#475569';
+      label.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:13px;color:#475569;margin:0';
       var caption = document.createElement('span');
       caption.textContent = f.title || f.name;
       var ctl;
       if (f.type === 'bool') {
         ctl = document.createElement('input');
         ctl.type = 'checkbox';
+        ctl.style.margin = '0';
         ctl.checked = !!hdrState[f.name];
         ctl.addEventListener('change', function () { hdrState[f.name] = !!ctl.checked; hdrRefresh(); });
         label.appendChild(ctl);
@@ -5140,13 +5317,15 @@ function openItemPicker(payload, elementName, eventContext, request) {
       }
       hdrBar.appendChild(label);
     });
-    var btnRefresh = document.createElement('button');
-    btnRefresh.type = 'button';
-    btnRefresh.className = '_ip-refresh';
-    btnRefresh.textContent = 'Обновить';
-    btnRefresh.style.cssText = 'padding:5px 14px;border:1px solid #e2e8f0;border-radius:6px;background:#fff;cursor:pointer;font-size:13px';
-    btnRefresh.addEventListener('click', hdrRefresh);
-    hdrBar.appendChild(btnRefresh);
+    if (!cfg.hideRefresh) {
+      var btnRefresh = document.createElement('button');
+      btnRefresh.type = 'button';
+      btnRefresh.className = '_ip-refresh';
+      btnRefresh.textContent = 'Обновить';
+      btnRefresh.style.cssText = 'padding:5px 14px;border:1px solid #e2e8f0;border-radius:6px;background:#fff;cursor:pointer;font-size:13px';
+      btnRefresh.addEventListener('click', hdrRefresh);
+      hdrBar.appendChild(btnRefresh);
+    }
     box.appendChild(hdrBar);
   }
   // Отборы (Конфиг.Отборы): выпадающий список значений колонки над таблицей.
@@ -5185,6 +5364,27 @@ function openItemPicker(payload, elementName, eventContext, request) {
     box.appendChild(filterBar);
   }
   box.appendChild(search);
+
+  var single = !!cfg.single;
+  var bulkChecks = !!cfg.bulkChecks && !single && !noSelect;
+  if (bulkChecks) {
+    var toolbar = document.createElement('div');
+    toolbar.className = '_ip-bulk-checks';
+    toolbar.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;margin-bottom:4px';
+    [
+      { title: 'Отметить все', mark: function () { return true; } },
+      { title: 'Снять все', mark: function () { return false; } },
+      { title: 'Инвертировать', mark: function (checked) { return !checked; } }
+    ].forEach(function (action) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn btn-secondary btn-sm';
+      button.textContent = action.title;
+      button.addEventListener('click', function () { applyRowChecks(action.mark, true); });
+      toolbar.appendChild(button);
+    });
+    box.appendChild(toolbar);
+  }
   var scroll = document.createElement('div');
   scroll.style.cssText = 'overflow:auto;flex:1;min-height:120px;border:1px solid #e2e8f0;border-radius:7px';
   var table = document.createElement('table');
@@ -5192,13 +5392,25 @@ function openItemPicker(payload, elementName, eventContext, request) {
   table.style.cssText = 'width:100%;font-size:13px;margin:0';
   var thead = document.createElement('thead');
   var htr = document.createElement('tr');
-  var single = !!cfg.single;
   var thCb = document.createElement('th');
   thCb.style.width = '34px';
   var cbAll = document.createElement('input');
   cbAll.type = 'checkbox';
-  // «Выбрать всё» в режиме одного выбора отмечать нечего.
-  if (!single) thCb.appendChild(cbAll);
+  if (!single && !bulkChecks && !noSelect) {
+    if (document.body.getAttribute('data-ob-legacy-entity-ui') !== null) {
+      thCb.appendChild(cbAll);
+    } else {
+      var selectAllLabel = document.createElement('label');
+      selectAllLabel.style.cssText = 'display:inline-flex;align-items:center;gap:6px;white-space:nowrap;margin:0;font:inherit;color:inherit;cursor:pointer';
+      selectAllLabel.title = 'Выбрать все';
+      var selectAllCaption = document.createElement('span');
+      selectAllCaption.textContent = selectAllLabel.title;
+      selectAllLabel.appendChild(cbAll);
+      selectAllLabel.appendChild(selectAllCaption);
+      thCb.style.width = '1%';
+      thCb.appendChild(selectAllLabel);
+    }
+  }
   if (!noSelect) htr.appendChild(thCb);
   cols.forEach(function (c) {
     var th = document.createElement('th');
@@ -5230,7 +5442,7 @@ function openItemPicker(payload, elementName, eventContext, request) {
     cb.type = single ? 'radio' : 'checkbox';
     if (single) cb.name = '_ip-choice';
     cb.className = '_ip-cb';
-    if (cfg.checkAll && !single) cb.checked = true;
+    if (!single && (cfg.checkAll || (r.checked && (!searchResponse || cfg.resetChecks)))) cb.checked = true;
     cb.onchange = function () {
       if (serverMode) rememberRow(tr);
       updateCounter();
@@ -5369,11 +5581,11 @@ function openItemPicker(payload, elementName, eventContext, request) {
   foot.style.cssText = 'margin-top:12px;display:flex;justify-content:flex-end;gap:8px';
   var btnCancel = document.createElement('button');
   btnCancel.type = 'button';
-  btnCancel.textContent = 'Отмена';
+  btnCancel.textContent = cfg.valueList ? 'Закрыть' : 'Отмена';
   btnCancel.style.cssText = 'padding:7px 18px;border:1px solid #e2e8f0;border-radius:7px;background:#f8fafc;cursor:pointer;font-size:13px';
   var btnOk = document.createElement('button');
   btnOk.type = 'button';
-  btnOk.textContent = single ? 'Выбрать' : 'Перенести в документ';
+  btnOk.textContent = single || cfg.valueList ? 'Выбрать' : 'Перенести в документ';
   btnOk.style.cssText = 'padding:7px 18px;border:1px solid #2563eb;border-radius:7px;background:#2563eb;color:#fff;cursor:pointer;font-size:13px;font-weight:600';
   foot.appendChild(btnCancel);
   if (noSelect) btnCancel.textContent = 'Закрыть';
@@ -5383,7 +5595,7 @@ function openItemPicker(payload, elementName, eventContext, request) {
   document.body.appendChild(modal);
   function checkedRows() {
     return Array.prototype.slice.call(tbody.querySelectorAll('._ip-cb')).filter(function (cb) {
-      return cb.checked && cb.closest('tr').style.display !== 'none';
+      return cb.checked && (bulkChecks || cb.closest('tr').style.display !== 'none');
     });
   }
   // rowObject — строка в том виде, в каком она уходит обработчику события Выбор.
@@ -5597,15 +5809,18 @@ function openItemPicker(payload, elementName, eventContext, request) {
   } else if (serverMode && !serverSearch && search.value) {
     applyVisibility();
   }
-  cbAll.addEventListener('change', function () {
-    if (single) return;
+  function applyRowChecks(mark, includeHidden) {
+    if (includeHidden && serverMode && (obPickerSearch.inFlight || obPickerSearch.pending !== null)) return;
     Array.prototype.forEach.call(tbody.rows, function (tr) {
-      if (tr.style.display === 'none') return;
+      if (!includeHidden && tr.style.display === 'none') return;
       var cb = tr.querySelector('._ip-cb');
-      if (cb) cb.checked = cbAll.checked;
+      if (cb) cb.checked = mark(cb.checked);
       if (serverMode) rememberRow(tr);
     });
     updateCounter();
+  }
+  cbAll.addEventListener('change', function () {
+    if (!single) applyRowChecks(function () { return cbAll.checked; }, false);
   });
   // Esc закрывает диалог тем же путём, что «Отмена»: общий обработчик Escape
   // зовёт modal._obClose, если он есть.
@@ -6042,6 +6257,29 @@ function obQuestionPeriod(box, period) {
 window.obOpenQuestion = obOpenQuestion;
 // END onebase-question-modal
 
+document.addEventListener('click', function (event) {
+  var button = event.target.closest('[data-ob-report-period-button]');
+  if (!button) return;
+  var group = button.closest('[data-ob-report-period]');
+  var start = group.querySelector('[data-ob-report-period-start]');
+  var end = group.querySelector('[data-ob-report-period-end]');
+  obOpenQuestion({
+    title: 'Выбор периода',
+    text: 'Укажите начало и конец периода',
+    variants: ['ОК', 'Отмена'],
+    period: { start: start.value, end: end.value }
+  }, '', {
+    onAnswer: function (answer, extra) {
+      if (answer !== 'ОК') return;
+      var dates = JSON.parse(extra._question_fields);
+      start.value = dates.Начало;
+      end.value = dates.Конец;
+      button.querySelector('span').textContent = start.value + ' — ' + end.value;
+      button.focus();
+    }
+  });
+});
+
 /* Live refresh for managed-form choice_filter controls (plan 170/C).
    The server remains authoritative: the browser only snapshots declared
    source values and never reconstructs field/operator predicates. */
@@ -6456,6 +6694,11 @@ function openRefPicker(selOrId) {
   if (!sel) return;
   if (sel.disabled || sel.readOnly || sel.hasAttribute('readonly')) return;
   var refEntity = sel.getAttribute('data-ref-entity') || '';
+  var pickerView = document.body && document.body.hasAttribute &&
+    !document.body.hasAttribute('data-ob-legacy-entity-ui') ? 'tree' : '';
+  var pickerHierarchical = false;
+  var pickerBranches = Object.create(null);
+  var pickerExpanded = Object.create(null);
   // Контекст подбора (choice_context вызывающей формы): «для чего выбираем».
   // Уезжает на сервер вместе с запросом строк — по нему конфигурация собирает
   // текст просмотра, который зависит не только от строки (памятка по
@@ -6487,6 +6730,12 @@ function openRefPicker(selOrId) {
     inner += '<button type="button" id="_rp-create" style="padding:5px 12px;border:1px solid #16a34a;border-radius:6px;background:#f0fdf4;cursor:pointer;font-size:12px;font-weight:600;color:#16a34a" title="Создать новый">+ Создать</button>';
   }
   inner += '</div>';
+  if (pickerView) {
+    inner += '<style>#_rp-list [data-rp-leaf]:hover,#_rp-list [data-rp-leaf][data-rp-keyboard-active]{outline:1px solid #94a3b8;outline-offset:-1px}</style>';
+    inner += '<div id="_rp-views" role="group" aria-label="Вид справочника" style="display:flex;gap:6px;margin-bottom:8px">' +
+      '<button class="btn btn-sm" type="button" id="_rp-tree" disabled>Иерархический вид</button>' +
+      '<button class="btn btn-sm" type="button" id="_rp-flat" aria-pressed="true">Список</button></div>';
+  }
   inner += '<input id="_rp-search" type="text" placeholder="Поиск..." autocomplete="off" style="padding:8px 12px;border:1px solid #e2e8f0;border-radius:7px;font-size:14px;margin-bottom:10px;outline:none">';
   // Список и область просмотра — РЯДОМ, и высота у обоих не зависит от того,
   // есть ли у строки текст. Просмотр под списком не годился дважды: длинный
@@ -6504,6 +6753,38 @@ function openRefPicker(selOrId) {
   document.body.appendChild(modal);
   var list = document.getElementById('_rp-list');
   var status = document.getElementById('_rp-status');
+  var treeButton = pickerView && document.getElementById('_rp-tree');
+  var flatButton = pickerView && document.getElementById('_rp-flat');
+  function paintPickerView() {
+    if (!treeButton) return;
+    treeButton.disabled = !pickerHierarchical;
+    treeButton.setAttribute('aria-pressed', String(pickerHierarchical && pickerView === 'tree'));
+    flatButton.setAttribute('aria-pressed', String(!pickerHierarchical || pickerView === 'list'));
+    treeButton.classList.toggle('btn-primary', pickerHierarchical && pickerView === 'tree');
+    flatButton.classList.toggle('btn-primary', !pickerHierarchical || pickerView === 'list');
+  }
+  function pickerTreeRows(parent, depth, rows) {
+    var branch = pickerBranches[parent];
+    if (!branch) return;
+    branch.rows.forEach(function (row) {
+      rows.push(Object.assign({ depth: depth }, row));
+      if (row.folder && pickerExpanded[row.id]) pickerTreeRows(row.id, depth + 1, rows);
+    });
+    if (branch.total > branch.rows.length) rows.push({ more: true, parent: parent, depth: depth });
+  }
+  function renderPickerTree(keepId) {
+    var rows = [];
+    pickerTreeRows('', 0, rows);
+    renderItems(rows, keepId);
+  }
+  function togglePickerFolder(item) {
+    var id = item.getAttribute('data-id');
+    if (!id) return;
+    pickerExpanded[id] = !pickerExpanded[id];
+    renderPickerTree(id);
+    if (pickerExpanded[id] && !pickerBranches[id]) loadServer('', id);
+    search.focus();
+  }
   // rpReveal — показать диалог. Зовётся с первым отрисованным списком, а если
   // сервер молчит — по таймауту: невидимый диалог хуже прыгающего.
   var rpRevealed = false;
@@ -6517,6 +6798,7 @@ function openRefPicker(selOrId) {
   // клавиатуры целиком: ищем в поле, ↑/↓ ведут по найденному, Enter выбирает.
   // Раньше выбрать пункт можно было только мышью.
   var rpActive = -1;
+  var rpKeyboardActive = false;
   function rpItems() { return list ? list.querySelectorAll('._rp-item') : []; }
   function rpActiveId() {
     var items = rpItems();
@@ -6560,11 +6842,20 @@ function openRefPicker(selOrId) {
     box.style.whiteSpace = 'pre-wrap';
     box.style.color = text ? '#334155' : '#cbd5e1';
   }
+  var rpGroupColors = ['#e8eef8', '#e9f2ec', '#f4eee4'];
   function rpPaint() {
     var items = rpItems();
-    // Активная строка — своим фоном; остальные возвращают фон оформления
-    // строки (choice_row_style), а не пустоту.
-    for (var i = 0; i < items.length; i++) items[i].style.background = (i === rpActive) ? '#eef2ff' : (items[i].getAttribute('data-ob-bg') || '');
+    // У активной строки свой фон, у остальных сохраняется оформление справочника.
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i];
+      if (item.hasAttribute('data-rp-leaf')) {
+        item.style.background = '';
+        item.toggleAttribute('data-rp-keyboard-active', i === rpActive && rpKeyboardActive);
+      } else {
+        var background = item.getAttribute('data-ob-bg') || item.getAttribute('data-rp-group-bg') || '';
+        item.style.background = i === rpActive ? '#eef2ff' : background;
+      }
+    }
     if (rpActive >= 0 && items[rpActive] && items[rpActive].scrollIntoView) {
       items[rpActive].scrollIntoView({ block: 'nearest' });
     }
@@ -6574,8 +6865,10 @@ function openRefPicker(selOrId) {
   // перестраивается ответом серверного поиска, а не действием пользователя.
   function renderItems(opts, keepId) {
     if (!list) return;
+    var keepKeyboardFocus = rpKeyboardActive && keepId === rpActiveId();
     list.innerHTML = '';
     rpActive = -1;
+    rpKeyboardActive = false;
     if (!opts || opts.length === 0) {
       var empty = document.createElement('div');
       empty.style.cssText = 'padding:16px;color:#94a3b8;font-size:13px;text-align:center';
@@ -6583,8 +6876,19 @@ function openRefPicker(selOrId) {
       list.appendChild(empty);
       return;
     }
-    for (var i = 0; i < opts.length; i++) {
+    for (var i = 0, rowIndex = 0; i < opts.length; i++) {
+      if (opts[i].more) {
+        var more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'btn btn-sm';
+        more.textContent = 'Ещё';
+        more.style.margin = '5px 8px 5px ' + (8 + 16 * opts[i].depth) + 'px';
+        more.setAttribute('data-rp-more', opts[i].parent);
+        list.appendChild(more);
+        continue;
+      }
       var item = document.createElement('div');
+      var isTree = pickerHierarchical && pickerView === 'tree';
       item.className = '_rp-item';
       item.setAttribute('data-id', opts[i].id);
       item.setAttribute('data-label', opts[i].label);
@@ -6592,18 +6896,57 @@ function openRefPicker(selOrId) {
       if (opts[i].preview) item.setAttribute('data-preview', opts[i].preview);
       item.style.cssText = 'padding:9px 14px;cursor:pointer;border-bottom:1px solid #f1f5f9;font-size:14px;color:#1e293b' + (opts[i].style ? ';' + opts[i].style : '');
       if (opts[i].bg) item.setAttribute('data-ob-bg', opts[i].bg);
+      if (isTree && opts[i].folder) {
+        var groupDepth = opts[i].depth != null ? opts[i].depth : (opts[i].path || []).length;
+        item.setAttribute('data-rp-group-bg', rpGroupColors[groupDepth % rpGroupColors.length]);
+        item.style.fontWeight = '600';
+      } else if (isTree) {
+        item.setAttribute('data-rp-leaf', '');
+      }
       // choice_row_style disabled: строка видна (архивная реклама), но не выбирается.
       if (opts[i].disabled) { item.setAttribute('data-ob-ref-disabled', '1'); item.style.cursor = 'not-allowed'; item.style.opacity = '0.7'; }
       item.textContent = opts[i].label;
+      if (opts[i].depth != null) {
+        item.style.paddingInlineStart = (10 + 16 * opts[i].depth) + 'px';
+        if (opts[i].folder) {
+          item.setAttribute('data-rp-folder', '1');
+          if (!opts[i].pick) item.setAttribute('data-rp-browse-only', '1');
+          var disclosure = document.createElement('button');
+          disclosure.type = 'button';
+          disclosure.tabIndex = -1;
+          disclosure.setAttribute('data-rp-disclosure', '');
+          disclosure.setAttribute('aria-expanded', String(!!pickerExpanded[opts[i].id]));
+          disclosure.setAttribute('aria-label', (pickerExpanded[opts[i].id] ? 'Свернуть ' : 'Раскрыть ') + opts[i].label);
+          disclosure.style.cssText = 'background:none;border:0;margin-right:6px;padding:0 3px;color:#475569;cursor:pointer';
+          disclosure.textContent = pickerExpanded[opts[i].id] ? '▾' : '▸';
+          item.prepend(disclosure);
+        }
+      }
+      if (opts[i].path && opts[i].path.length) {
+        var path = document.createElement('small');
+        path.style.cssText = 'display:block;color:#64748b;margin-top:3px';
+        path.textContent = opts[i].path.join(' › ');
+        item.appendChild(path);
+      }
+      if (opts[i].pick === false && (!opts[i].folder || opts[i].depth == null)) item.setAttribute('data-ob-ref-disabled', '1');
       (function (idx) {
-        item.addEventListener('mouseenter', function () { rpActive = idx; rpPaint(); });
-      })(i);
+        item.addEventListener('mouseenter', function () {
+          rpActive = idx;
+          rpKeyboardActive = false;
+          rpPaint();
+        });
+      })(rowIndex++);
       list.appendChild(item);
     }
     rpActive = 0;
     if (keepId) {
-      for (var k = 0; k < opts.length; k++) {
-        if (String(opts[k].id) === String(keepId)) { rpActive = k; break; }
+      var visible = rpItems();
+      for (var k = 0; k < visible.length; k++) {
+        if (visible[k].getAttribute('data-id') === String(keepId)) {
+          rpActive = k;
+          rpKeyboardActive = keepKeyboardFocus;
+          break;
+        }
       }
     }
     rpPaint();
@@ -6652,22 +6995,42 @@ function openRefPicker(selOrId) {
     } catch (e) {}
     return true;
   }
-  var requestSeq = 0;
-  var requestController = null;
+  var pickerRequests = Object.create(null);
   var searchTimer = null;
-  function loadServer(q) {
+  function cancelPickerRequests() {
+    var pending = pickerRequests;
+    pickerRequests = Object.create(null);
+    Object.keys(pending).forEach(function (parent) {
+      if (pending[parent].controller) pending[parent].controller.abort();
+    });
+  }
+  function resetPickerResults() {
+    cancelPickerRequests();
+    pickerBranches = Object.create(null);
+    pickerExpanded = Object.create(null);
+    if (!pickerView) return;
+    list.innerHTML = '';
+    rpActive = -1;
+    rpPaintPreview();
+    if (status) status.textContent = 'Загрузка...';
+  }
+  function loadServer(q, parent, offset) {
+    parent = parent || '';
+    offset = offset || 0;
     if (!refEntity || refEntity === '_users' || !window.fetch) {
       renderLocal(q);
       return;
     }
-    var seq = ++requestSeq;
-    if (requestController) requestController.abort();
-    requestController = window.AbortController ? new window.AbortController() : null;
+    var previous = pickerRequests[parent];
+    if (previous && previous.controller) previous.controller.abort();
+    var request = { controller: window.AbortController ? new window.AbortController() : null };
+    pickerRequests[parent] = request;
     if (status) status.textContent = 'Загрузка...';
     var choiceSnapshot = obRefChoiceSnapshot(sel);
     var choiceQuery = choiceSnapshot ? choiceSnapshot.query : obRefChoiceQuery(sel);
     var choiceFingerprint = choiceSnapshot ? choiceSnapshot.fingerprint : '';
     var choiceSelected = sel.value == null ? '' : String(sel.value);
+    var filterParam = obRefFilterParam(sel);
     // План 168: у элемента с choice_context страница запрашивается POST-ом
     // /_ref-options/{entity}/page — значения незаписанной формы не попадают в
     // URL и access log, а allowlist контекста сервер восстанавливает сам.
@@ -6677,9 +7040,13 @@ function openRefPicker(selOrId) {
     var usePreviewPage = !!refContextRaw;
     var url = '/ui/_ref-options/' + encodeURIComponent(refEntity) + '?limit=50&q=' + encodeURIComponent(q || '') + choiceQuery + obRefMarkedParam(sel);
     // Отбор подбора: владелец подчинённого справочника.
-    if (!choiceSnapshot) url += obRefFilterParam(sel);
+    if (!choiceSnapshot) url += filterParam;
+    if (pickerView) {
+      url += '&picker_view=' + pickerView + '&picker_parent=' + encodeURIComponent(parent);
+      if (offset) url += '&offset=' + offset;
+    }
     var fetchOptions = { credentials: 'same-origin', headers: { 'Accept': 'application/json' } };
-    if (requestController) fetchOptions.signal = requestController.signal;
+    if (request.controller) fetchOptions.signal = request.controller.signal;
     if (usePreviewPage) {
       url = '/ui/_ref-options/' + encodeURIComponent(refEntity) + '/page';
       var markedQuery = obRefMarkedParam(sel);
@@ -6696,33 +7063,50 @@ function openRefPicker(selOrId) {
           contextValues[name] = obRefSourceValue(sel.form, parts[parts.length - 1]) || '';
         });
       } catch (e) {}
-      fetchOptions.body = JSON.stringify({
-        q: q || '', limit: 50, offset: 0,
+      var previewRequest = {
+        q: q || '', limit: 50, offset: offset,
         source: { entity: sourceEntity, element: sourceElement },
         context: contextValues,
         filters: obRefFilterValues(sel) || {}
-      });
+      };
+      if (pickerView) {
+        previewRequest.picker_view = pickerView;
+        previewRequest.picker_parent = parent;
+      }
+      fetchOptions.body = JSON.stringify(previewRequest);
     }
-    // Ответ применяется, только пока он актуален: это последний запрос, диалог
-    // и поле живы, а снимок контекста выбора и выбранное значение не менялись.
+    // Соседние ветви загружаются независимо. Ответ нужен, пока не вытеснен
+    // запросом этой же ветви и пока живы диалог, поле и контекст выбора.
     // Проверка общая для успешного ответа и для 422 — иначе поздний отказ
     // старого запроса (тело дочитывается уже после нового ответа) стирал бы
     // свежий результат поиска.
     var responseIsCurrent = function () {
-      if (seq !== requestSeq || !obChoiceSelectIsLive(sel) || !obChoiceSelectIsLive(modal)) return false;
+      if (pickerRequests[parent] !== request || !obChoiceSelectIsLive(sel) ||
+          !obChoiceSelectIsLive(modal) || obRefFilterParam(sel) !== filterParam) return false;
       if (!choiceSnapshot) return true;
       var currentSnapshot = obRefChoiceSnapshot(sel);
       return !!currentSnapshot && currentSnapshot.fingerprint === choiceFingerprint &&
         (sel.value == null ? '' : String(sel.value)) === choiceSelected;
     };
+    function clearUnavailablePage() {
+      if (parent) {
+        delete pickerExpanded[parent];
+        delete pickerBranches[parent];
+        renderPickerTree(parent);
+      } else {
+        pickerBranches = Object.create(null);
+        pickerExpanded = Object.create(null);
+        renderItems([], '');
+      }
+    }
     fetch(url, fetchOptions)
       .then(function (resp) {
         if (resp.status === 422) {
           return resp.json().catch(function () { return {}; }).then(function (d) {
             if (!responseIsCurrent()) throw new Error('choice-response-stale');
-            rpPreviewField = '';
+            if (!parent) rpPreviewField = '';
             rpReveal();
-            renderItems([], '');
+            clearUnavailablePage();
             // Сломана функция поиска (choice_search_proc): показываем её отказ,
             // а не результат подстроки — тихий откат скрыл бы ошибку.
             if (d && d.preview !== false && d.error) {
@@ -6739,52 +7123,88 @@ function openRefPicker(selOrId) {
       })
       .then(function (data) {
         if (!responseIsCurrent()) return;
+        var tree = data && data.picker_tree;
+        if (parent && !tree) throw new Error('choice-branch-unavailable');
         var keep = rpActiveId();
         var rows = (data && data.items) || [];
         rpPreviewField = (data && data.preview) || '';
         rpApplyPreviewLayout();
+        pickerHierarchical = !!(data && data.picker_hierarchy);
+        paintPickerView();
         var opts = rows.map(function (row) {
           var id = row && row.id != null ? String(row.id) : '';
           var preview = '';
           if (rpPreviewField && row && row[rpPreviewField] != null) preview = String(row[rpPreviewField]);
-          return { id: id, label: String((row && row._label) || id), preview: preview, style: (row && row['\u0000ref_style']) || '', bg: (row && row['\u0000ref_style_bg']) || '', disabled: !!(row && row['\u0000ref_disabled']) };
+          var meta = tree && tree[id] || {};
+          return { id: id, label: String((row && row._label) || id), preview: preview, style: (row && row['\u0000ref_style']) || '', bg: (row && row['\u0000ref_style_bg']) || '', disabled: !!(row && row['\u0000ref_disabled']), folder: !!meta.folder, pick: meta.pick, path: meta.path };
         }).filter(function (opt) { return opt.id !== ''; });
-        renderItems(opts, keep);
+        var total = data && typeof data.total === 'number' ? data.total : opts.length;
+        var shown = opts.length;
+        if (tree && !String(q || '').trim()) {
+          var items = offset && pickerBranches[parent] ? pickerBranches[parent].rows.concat(opts) : opts;
+          items = items.filter(function (opt) { return opt.folder; }).concat(items.filter(function (opt) { return !opt.folder; }));
+          pickerBranches[parent] = {rows: items, total: total};
+          shown = items.length;
+          renderPickerTree(keep);
+        } else {
+          pickerBranches = Object.create(null);
+          pickerExpanded = Object.create(null);
+          renderItems(opts, keep);
+        }
         rpReveal();
         if (status) {
-          var total = data && typeof data.total === 'number' ? data.total : opts.length;
-          status.textContent = data && data.has_more ? 'Показаны первые ' + opts.length + '. Уточните номер дома.' :
-            (total > opts.length ? 'Показано ' + opts.length + ' из ' + total : '');
+          status.textContent = data && data.has_more ? 'Показаны первые ' + shown + '. Уточните номер дома.' :
+            (total > shown ? 'Показано ' + shown + ' из ' + total : '');
         }
       })
       .catch(function (err) {
-        if (seq !== requestSeq) return;
+        if (!responseIsCurrent()) return;
         if (err && err.name === 'AbortError') return;
         if (err && (err.message === 'choice-search-unavailable' || err.message === 'choice-response-stale')) return;
+        if (parent && !pickerBranches[parent]) clearUnavailablePage();
         // A form-scoped picker is server-authoritative. Falling back to an
         // untrusted or stale full list would bypass choice_filter; retain the
         // already rendered filtered options and surface the failure instead.
-        if (sel.getAttribute('data-ref-choice-context')) {
+        if (sel.getAttribute('data-ref-choice-context') || pickerHierarchical && pickerView === 'tree') {
           if (status) status.textContent = 'Ошибка загрузки';
           return;
         }
         renderLocal(q);
+      })
+      .finally(function () {
+        if (pickerRequests[parent] === request) delete pickerRequests[parent];
       });
   }
   window._rpTarget = sel;
   var search = document.getElementById('_rp-search');
   function closePicker() {
-    requestSeq++;
-    if (requestController) requestController.abort();
+    clearTimeout(searchTimer);
+    cancelPickerRequests();
     if (window._rpTarget === sel) window._rpTarget = null;
     modal.remove();
   }
   modal._obClose = closePicker;
-  modal._obChoiceReload = function () { loadServer(search ? search.value : ''); };
+  modal._obChoiceReload = function () {
+    clearTimeout(searchTimer);
+    resetPickerResults();
+    loadServer(search.value);
+  };
+  function selectPickerView(view) {
+    if (pickerView === view) return;
+    pickerView = view;
+    paintPickerView();
+    modal._obChoiceReload();
+    search.focus();
+  }
+  if (treeButton) {
+    treeButton.addEventListener('click', function () { selectPickerView('tree'); });
+    flatButton.addEventListener('click', function () { selectPickerView('list'); });
+  }
   search.focus();
   search.addEventListener('input', function () {
     var q = this.value;
-    if (searchTimer) clearTimeout(searchTimer);
+    clearTimeout(searchTimer);
+    resetPickerResults();
     searchTimer = setTimeout(function () { loadServer(q); }, 180);
   });
   search.addEventListener('keydown', function (e) {
@@ -6796,12 +7216,21 @@ function openRefPicker(selOrId) {
       if (next < 0) next = items.length - 1;
       if (next >= items.length) next = 0;
       rpActive = next;
+      rpKeyboardActive = true;
       rpPaint();
+      return;
+    }
+    var item = items[rpActive];
+    var folder = item && item.getAttribute('data-rp-folder') === '1';
+    if (folder && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+      e.preventDefault();
+      if (!!pickerExpanded[item.getAttribute('data-id')] !== (e.key === 'ArrowRight')) togglePickerFolder(item);
       return;
     }
     if (e.key === 'Enter') {
       e.preventDefault();
-      if (rpActive >= 0 && items[rpActive] && selectItem(items[rpActive])) closePicker();
+      if (folder && item.getAttribute('data-rp-browse-only') === '1') togglePickerFolder(item);
+      else if (item && selectItem(items[rpActive])) closePicker();
       return;
     }
     // Esc закрываем здесь же: глобальный обработчик живёт в managed.js, а форма
@@ -6811,9 +7240,19 @@ function openRefPicker(selOrId) {
   renderItems(localOpts);
   loadServer('');
   document.getElementById('_rp-list').addEventListener('click', function (e) {
+    var more = e.target.closest('[data-rp-more]');
+    if (more && more.hasAttribute && more.hasAttribute('data-rp-more')) {
+      var parent = more.getAttribute('data-rp-more');
+      loadServer('', parent, pickerBranches[parent].rows.length);
+      search.focus();
+      return;
+    }
     var item = e.target.closest('._rp-item');
     if (!item) return;
-    if (selectItem(item)) closePicker();
+    if (item.getAttribute('data-rp-folder') === '1' &&
+        (item.getAttribute('data-rp-browse-only') === '1' || e.target.closest('[data-rp-disclosure]'))) {
+      togglePickerFolder(item);
+    } else if (selectItem(item)) closePicker();
   });
   var createBtn = document.getElementById('_rp-create');
   if (createBtn) {

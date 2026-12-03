@@ -2,6 +2,7 @@ package entityservice
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/dsl/ast"
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
 	"github.com/ivantit66/onebase/internal/dslvars"
@@ -234,4 +236,58 @@ func assertUnpostState(t *testing.T, db *storage.DB, ctx context.Context, doc *m
 	if len(rows) != movements {
 		t.Fatalf("движений = %d, ожидалось %d: %v", len(rows), movements, rows)
 	}
+}
+
+func TestUnpostRejectsMixedScopedTablePartAndKeepsMovements(t *testing.T) {
+	svc, db, ctx, doc, reg, id := newUnpostFixture(t, `
+Процедура ОбработкаУдаленияПроведения()
+КонецПроцедуры`)
+	request := &metadata.Entity{Name: "ScopeRequest", Kind: metadata.KindDocument,
+		Fields: []metadata.Field{{Name: "Direction", Type: metadata.FieldTypeString}}}
+	part := metadata.TablePart{Name: "Requests", ReadRowsByReference: "Request", WriteVisibleRows: true,
+		Fields: []metadata.Field{{Name: "Request", Type: "reference:ScopeRequest", RefEntity: request.Name}}}
+	doc.TableParts = []metadata.TablePart{part}
+	if err := db.Migrate(ctx, []*metadata.Entity{request, doc}); err != nil {
+		t.Fatal(err)
+	}
+	svc.Reg.Load(runtime.LoadOptions{Entities: []*metadata.Entity{request, doc}, Registers: []*metadata.Register{reg}})
+	own, foreign := uuid.New(), uuid.New()
+	for ref, direction := range map[uuid.UUID]string{own: "LPC", foreign: "MSK"} {
+		if err := db.Upsert(ctx, request.Name, ref, map[string]any{"Direction": direction}, request); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ownRow := map[string]any{"Request": own}
+	foreignRow := map[string]any{"Request": foreign}
+	if err := db.UpsertTablePartRows(ctx, doc.Name, part.Name, id, []map[string]any{ownRow, foreignRow}, part); err != nil {
+		t.Fatal(err)
+	}
+	actor := &auth.User{ID: uuid.NewString(), Roles: []*auth.Role{{
+		Name: "ScopeEditor",
+		Permissions: auth.Permission{
+			Documents: map[string][]string{doc.Name: {"read", "write", "unpost"}, request.Name: {"read"}},
+			RowAccess: auth.RowAccess{Documents: map[string]auth.RowPolicies{
+				request.Name: {"read": {Field: "Direction", Op: "eq", Value: auth.RowValue{Literal: "LPC"}}},
+			}},
+		},
+	}}}
+	scoped := auth.ContextWithUser(ctx, actor)
+	if _, err := svc.Unpost(scoped, doc, id); !errors.Is(err, storage.ErrScopedTablePartWriteDenied) {
+		t.Fatalf("mixed document unpost: %v", err)
+	}
+	if _, err := svc.Save(scoped, SaveRequest{Entity: doc, ID: id, Fields: map[string]any{"Номер": "2"}}); !errors.Is(err, storage.ErrScopedTablePartWriteDenied) {
+		t.Fatalf("save of posted mixed document: %v", err)
+	}
+	assertUnpostState(t, db, ctx, doc, reg, id, true, 1)
+	rows, err := db.GetTablePartRows(ctx, doc.Name, part.Name, id, part)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("hidden row did not survive rollback: %v, %v", rows, err)
+	}
+	if err := db.UpsertTablePartRows(ctx, doc.Name, part.Name, id, []map[string]any{ownRow}, part); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Unpost(scoped, doc, id); err != nil {
+		t.Fatalf("own document must unpost: %v", err)
+	}
+	assertUnpostState(t, db, ctx, doc, reg, id, false, 0)
 }

@@ -200,21 +200,56 @@ func allSchemas() map[string]map[string]any {
 		"additionalProperties": false,
 		"required":             []string{"name", "type"},
 		"properties": map[string]any{
-			"name":       stringSchema("Имя параметра"),
-			"type":       stringSchema("Тип параметра"),
-			"label":      stringSchema("Подпись"),
-			"labels":     stringMapSchema(),
-			"default":    stringSchema("Значение параметра по умолчанию"),
+			"name":               stringSchema("Имя параметра"),
+			"type":               stringSchema("Тип параметра"),
+			"label":              stringSchema("Подпись"),
+			"labels":             stringMapSchema(),
+			"default":            stringSchema("Значение параметра по умолчанию"),
+			"default_predefined": stringSchema("Имя предопределённого элемента справочника для ссылочного параметра"),
+			"save_in_preset":     boolSchema("Сохранять значение ссылочного параметра в именованном варианте"),
+			"default_if_user_card": map[string]any{
+				"type":                 "object",
+				"additionalProperties": false,
+				"required":             []string{"user_card"},
+				"oneOf": []map[string]any{
+					{"required": []string{"value", "equals"}},
+					{"required": []string{"value", "equals_any"}},
+					{"required": []string{"copy_reference"}},
+				},
+				"properties": map[string]any{
+					"user_card": map[string]any{"anyOf": []any{reportScalarUserCardSchema(), map[string]any{
+						"type": "object", "additionalProperties": false,
+						"required": []string{"catalog", "account_field", "table_part", "column", "complete_set"},
+						"properties": map[string]any{
+							"catalog":       stringSchema("Справочник карточки пользователя"),
+							"account_field": stringSchema("Реквизит reference:_users"),
+							"table_part":    stringSchema("Табличная часть"),
+							"column":        stringSchema("Путь к ссылочному реквизиту"),
+							"complete_set":  boolSchema("Читать все различные ссылки"),
+						},
+					}}},
+					"reference_field": stringSchema("Ссылочный реквизит справочника из карточки пользователя"),
+					"equals":          stringSchema("UUID ссылки, при котором применяется умолчание"),
+					"equals_any": map[string]any{
+						"type": "array", "minItems": 1, "items": stringSchema("UUID ссылки, при котором применяется умолчание"),
+					},
+					"value":          stringSchema("Умолчание для параметра даты"),
+					"copy_reference": boolSchema("Подставить ссылку из реквизита карточки в параметр того же типа"),
+				},
+			},
 			"options":    arrayOf(stringSchema("Значение")),
-			"period_end": boolSchema("Для type: date — использовать конец выбранного дня (23:59:59)"),
+			"period_end": boolSchema("Для date и календарного ввода datetime — использовать конец выбранного дня (23:59:59)"),
 			"enhanced": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
-				"date_only": boolSchema("Календарь для строкового параметра вне ролей с прежним интерфейсом"),
+				"date_only": boolSchema("Календарь для string или datetime вне ролей с прежним интерфейсом"),
 			}},
-			"choice_show_deleted": boolSchema("Показывать в выборе элементы, помеченные на удаление: true — показывать, false — скрывать. По умолчанию при вводе данных скрыты, в параметрах отчётов и отборах списков показаны с отметкой"),
-			"context":             reportContextSchema(),
-			"choice_label_suffix": stringSchema("Ссылочный реквизит: добавить представление в скобках к подписи выбора"),
-			"choice_filter":       arrayOf(map[string]any{"type": "object", "additionalProperties": false, "required": []string{"field", "param"}, "properties": map[string]any{"field": stringSchema("Ссылочный реквизит выбора"), "param": stringSchema("Ведущий параметр отчёта; пустой не ограничивает выбор")}}),
-			"visible_when":        map[string]any{"type": "object", "additionalProperties": false, "required": []string{"param", "equals"}, "properties": map[string]any{"param": stringSchema("Другой bool-параметр отчёта"), "equals": boolSchema("Значение флажка, при котором поле видно")}},
+			"choice_show_deleted":   boolSchema("Показывать в выборе элементы, помеченные на удаление: true — показывать, false — скрывать. По умолчанию при вводе данных скрыты, в параметрах отчётов и отборах списков показаны с отметкой"),
+			"context":               reportContextSchema(),
+			"choice_label_suffix":   stringSchema("Ссылочный реквизит: добавить представление в скобках к подписи выбора"),
+			"choice_filter":         arrayOf(map[string]any{"type": "object", "additionalProperties": false, "required": []string{"field", "param"}, "properties": map[string]any{"field": stringSchema("Ссылочный реквизит выбора"), "param": stringSchema("Ведущий параметр отчёта; пустой не ограничивает выбор")}}),
+			"form_hidden":           boolSchema("Скрыть редактирование на форме, сохранив типизированный параметр"),
+			"form_reference_choice": stringSchema("Подпись общего выбора одного из нескольких ссылочных параметров"),
+			"form_filter":           boolSchema("Показать типизированный параметр в разделе Отбор"),
+			"visible_when":          map[string]any{"type": "object", "additionalProperties": false, "required": []string{"param", "equals"}, "properties": map[string]any{"param": stringSchema("Другой bool-параметр отчёта"), "equals": boolSchema("Значение флажка, при котором поле видно")}},
 		},
 	}
 	// Параметр ОБРАБОТКИ знает обязательность, параметр отчёта — нет
@@ -518,13 +553,21 @@ func allSchemas() map[string]map[string]any {
 			"required":             []string{"name"},
 			"additionalProperties": true,
 			"properties": map[string]any{
+				"fixed_query_internal_fields": arrayOf(stringSchema("Поле встроенного запроса для внутреннего расчёта без раскрытия: kind:Объект.Поле")),
 				"fixed_query_source_read": map[string]any{
 					"type": "object", "additionalProperties": arrayOf(stringSchema("kind:Объект или kind:Объект.ТабличнаяЧасть")),
 					"description": "Источники встроенного запроса, разрешённые для указанных ролей только внутри отчёта",
 				},
+				"form_period": map[string]any{
+					"type": "object", "additionalProperties": false, "required": []string{"label", "start", "end"},
+					"properties": map[string]any{
+						"label": stringSchema("Подпись периода"), "start": stringSchema("Параметр начала"), "end": stringSchema("Параметр конца"),
+					},
+				},
 				"drilldowns": reportDrilldownSchema(), "name": stringSchema("Имя"), "title": stringSchema("Синоним"), "params": arrayOf(param), "query": stringSchema("Текст запроса"), "chart_proc": stringSchema("Процедура диаграммы"), "result_proc": stringSchema("Функция результата ТабличныйДокумент"), "compare_phone_field": stringSchema("Поле документа для сопоставления телефонов в result_proc"), "compare_request_phones": boolSchema("Серверное сравнение телефонов для встроенного отчёта по заявкам"), "composition": map[string]any{"type": "object"}, "variants": arrayOf(map[string]any{
 					"type": "object", "required": []string{"name"}, "properties": map[string]any{
 						"name": stringSchema("Имя варианта"), "query": stringSchema("Запрос варианта; пусто — основной"), "composition": map[string]any{"type": "object"},
+						"param_defaults": map[string]any{"type": "object", "additionalProperties": stringSchema("Умолчание параметра в варианте")},
 						"filters": arrayOf(map[string]any{"type": "object", "required": []string{"field", "op", "value"}, "properties": map[string]any{
 							"field": stringSchema("Поле результата запроса"), "op": map[string]any{"type": "string", "enum": []string{"eq", "ne", "gt", "ge", "lt", "le"}}, "value": map[string]any{"type": []string{"string", "number", "boolean", "null"}},
 						}}),

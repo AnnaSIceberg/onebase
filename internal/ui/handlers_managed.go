@@ -122,6 +122,15 @@ func (s *Server) renderEntityForm(w http.ResponseWriter, r *http.Request, kind s
 	endFormData := serverTimingSpan(r.Context(), "formData")
 	entity, _ := data["Entity"].(*metadata.Entity)
 	managed := pickManagedFormCtx(r.Context(), entity, kind)
+	if entity != nil {
+		data["ListReturnURL"] = listActionReturnURL(r, entity)
+		if r.URL.Query().Get(listReturnParam) == "" {
+			action := withListReturnURL(r, entity, r.URL.RequestURI())
+			if action != r.URL.RequestURI() {
+				data["ListFormAction"] = action
+			}
+		}
+	}
 	// #481: заголовок вкладки/карточки = представление записи (Наименование…),
 	// а не имя сущности. Для существующей записи кладём TabTitle (его читает
 	// ui.js и шлёт оболочке obSetTitle) и RecordTitle (для заголовка h1).
@@ -206,6 +215,8 @@ func (s *Server) renderEntityForm(w http.ResponseWriter, r *http.Request, kind s
 		// полях сущности, поэтому собираем их из самой managed-формы. Единая
 		// точка покрывает все пути рендера (new/edit/повторный показ с ошибкой).
 		data["ChoiceOptions"] = loadChoiceOptions(managed, s.resolveLang(r))
+		rows, _ := data["TablePartRows"].(map[string][]map[string]any)
+		s.maskFormTableParts(r.Context(), entity, rows)
 		s.prepareManagedFormData(r.Context(), data, managed)
 		if title, err := s.managedFormTitle(r.Context(), entity, managed, titleObjectFromData(entity, data)); title != nil {
 			if err != nil {
@@ -219,6 +230,8 @@ func (s *Server) renderEntityForm(w http.ResponseWriter, r *http.Request, kind s
 		s.render(w, r, "page-managed-form", data)
 		return
 	}
+	rows, _ := data["TablePartRows"].(map[string][]map[string]any)
+	s.maskFormTableParts(r.Context(), entity, rows)
 	endFormData()
 	s.render(w, r, "page-form", data)
 }
