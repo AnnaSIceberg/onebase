@@ -113,6 +113,7 @@ func tabularFixture(t *testing.T, db *storage.DB) (*Server, *auth.User, *reportp
 	prog := mustParse(t, `Функция Build()
  Д = Новый ТабличныйДокумент;
  Д.ИмяФайла = "КПИ_период";
+ Д.КоличествоСтрокОтчета = 2;
  Д.Ячейка(1,1).Текст = "Кириллица <script>bad()</script>";
  Д.Ячейка(2,1).Значение = 12.5;
  Д.Ячейка(2,1).Формат = "ЧДЦ=2";
@@ -177,6 +178,9 @@ func TestTabularReportResultHTTPMatrix(t *testing.T) {
 				view := tabularHTTP(s, user, "own-session", "GET", path, nil)
 				if view.Code != 200 || !strings.Contains(view.Body.String(), "12,50") || strings.Contains(view.Body.String(), "<script>bad()") {
 					t.Fatal("native viewer content/escaping")
+				}
+				if !strings.Contains(view.Body.String(), "Строк: 2") {
+					t.Fatal("native viewer lost the row count set by the report")
 				}
 				xlsx := tabularHTTP(s, user, "own-session", "GET", path+"/xlsx", nil)
 				if xlsx.Code != 200 {
