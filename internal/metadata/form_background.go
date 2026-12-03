@@ -26,9 +26,9 @@ func FormElementSupportsBackground(kind FormElementType) bool {
 	return kind == FormElementGroupBox || kind == FormElementPages || kind == FormElementButton || kind == FormElementField
 }
 
-// FormElementSupportsBorderColor — ключ border_color читает только ПолеВвода.
+// FormElementSupportsBorderColor сообщает, читает ли элемент ключ border_color.
 func FormElementSupportsBorderColor(kind FormElementType) bool {
-	return kind == FormElementField
+	return kind == FormElementField || kind == FormElementGroupBox
 }
 
 // FormElementFieldColors — классы и CSS-переменные обёртки ПолеВвода для фона

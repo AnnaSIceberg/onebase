@@ -60,8 +60,8 @@ func CheckFormBackground(proj *project.Project) []Issue {
 						Object:       object,
 						Kind:         "Управляемая форма",
 						Code:         "form.background-kind",
-						Message:      fmt.Sprintf("элемент %q (%s): ключ border_color игнорируется — цвет рамки поддерживает только ПолеВвода", formElementName(el), el.Kind),
-						SuggestedFix: "Удалите ключ или перенесите его на ПолеВвода.",
+						Message:      fmt.Sprintf("элемент %q (%s): ключ border_color игнорируется — цвет рамки поддерживают ПолеВвода и ГруппаФормы", formElementName(el), el.Kind),
+						SuggestedFix: "Удалите ключ или перенесите его на ПолеВвода или ГруппаФормы.",
 					})
 				} else if csssafe.Color(el.BorderColor) == "" {
 					warns = append(warns, Issue{
