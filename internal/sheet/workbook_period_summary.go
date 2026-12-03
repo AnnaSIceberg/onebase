@@ -3,6 +3,7 @@ package sheet
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -137,6 +138,36 @@ func writeSummaryNumber(f *excelize.File, name string, col, row int, value decim
 	return f.SetCellDefault(name, ref, value.String())
 }
 
+// Copy formatting for the whole new month, including blank cells in the report.
+func copySummaryMonthStyle(f *excelize.File, sheet string, previous, period, rows int) error {
+	from, err := excelize.ColumnNumberToName(previous)
+	if err != nil {
+		return err
+	}
+	to, err := excelize.ColumnNumberToName(period)
+	if err != nil {
+		return err
+	}
+	width, err := f.GetColWidth(sheet, from)
+	if err != nil {
+		return err
+	}
+	if err := f.SetColWidth(sheet, to, to, width); err != nil {
+		return err
+	}
+	for row := 1; row <= rows; row++ {
+		suffix := strconv.Itoa(row)
+		style, err := f.GetCellStyle(sheet, from+suffix)
+		if err != nil {
+			return err
+		}
+		if err := f.SetCellStyle(sheet, to+suffix, to+suffix, style); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func patchPeriodSummary(f *excelize.File, sh workbookSheet) error {
 	p := sh.summary
 	original, err := readSummaryCells(f, sh.name)
@@ -185,6 +216,7 @@ func patchPeriodSummary(f *excelize.File, sh workbookSheet) error {
 	}
 
 	periodCol, totalCol := oldCols[period], oldCols[total]
+	var previousStyleCol int
 	lastOriginalCol := 0
 	for _, row := range original {
 		lastOriginalCol = max(lastOriginalCol, len(row))
@@ -193,6 +225,14 @@ func patchPeriodSummary(f *excelize.File, sh workbookSheet) error {
 		periodCol = lastOriginalCol + 1
 		if totalCol != 0 {
 			periodCol = totalCol
+		}
+		for _, header := range p.Previous {
+			col := oldCols[periodKey(header)]
+			if col < periodCol {
+				previousStyleCol = max(previousStyleCol, col)
+			}
+		}
+		if totalCol != 0 {
 			col, err := excelize.ColumnNumberToName(totalCol)
 			if err != nil {
 				return err
@@ -341,6 +381,11 @@ func patchPeriodSummary(f *excelize.File, sh workbookSheet) error {
 			if err := writeSummaryNumber(f, sh.name, totalCol, dst, amount); err != nil {
 				return err
 			}
+		}
+	}
+	if previousStyleCol != 0 {
+		if err := copySummaryMonthStyle(f, sh.name, previousStyleCol, periodCol, len(original)); err != nil {
+			return err
 		}
 	}
 	if dimension == "" {

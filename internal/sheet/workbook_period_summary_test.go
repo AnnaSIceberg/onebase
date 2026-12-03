@@ -42,6 +42,35 @@ func TestReplacePeriodSummaryKeepsClosedColumnsAndUpdatesYear(t *testing.T) {
 		if err := book.SetCellStyle(name, "C3", "D3", style); err != nil {
 			t.Fatal(err)
 		}
+		monthStyle, err := book.NewStyle(&excelize.Style{
+			Font:   &excelize.Font{Color: "#505050"},
+			Fill:   excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"#EEEEEE"}},
+			Border: []excelize.Border{{Type: "right", Color: "#444444", Style: 1}},
+			NumFmt: 2,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := book.SetColWidth(name, "E", "E", 12.5); err != nil {
+			t.Fatal(err)
+		}
+		for _, ref := range []string{"E1", "E2", "E7"} {
+			if err := book.SetCellStyle(name, ref, ref, monthStyle); err != nil {
+				t.Fatal(err)
+			}
+		}
+		wantStyle, wantWidth := monthStyle, 12.5
+		if existing {
+			wantStyle, wantWidth = style, 14.0
+			if err := book.SetColWidth(name, "F", "F", wantWidth); err != nil {
+				t.Fatal(err)
+			}
+			for _, ref := range []string{"F1", "F2", "F7"} {
+				if err := book.SetCellStyle(name, ref, ref, wantStyle); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
 		if _, err := book.NewSheet("Ранее"); err != nil {
 			t.Fatal(err)
 		}
@@ -108,6 +137,16 @@ func TestReplacePeriodSummaryKeepsClosedColumnsAndUpdatesYear(t *testing.T) {
 			got, err := file.GetCellStyle(name, "C3")
 			if err != nil || got != style {
 				t.Errorf("previous formatting changed: %d, %v", got, err)
+			}
+			for _, ref := range []string{"F1", "F2", "F7"} {
+				got, err := file.GetCellStyle(name, ref)
+				if err != nil || got != wantStyle {
+					t.Errorf("existing=%t pass=%d %s style = %d, %v, want %d", existing, i, ref, got, err, wantStyle)
+				}
+			}
+			width, err := file.GetColWidth(name, "F")
+			if err != nil || width != wantWidth {
+				t.Errorf("existing=%t pass=%d F width = %v, %v, want %v", existing, i, width, err, wantWidth)
 			}
 			if err := file.Close(); err != nil {
 				t.Fatal(err)
