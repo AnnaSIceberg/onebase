@@ -19,7 +19,7 @@ type LoginRoleReader interface {
 
 func CheckMandatoryLogin(ctx context.Context, u *auth.User, dc DecisionContext, constants LoginConstantReader, roles LoginRoleReader) (string, error) {
 	config := mandatoryRowAccess(dc.Lookup)
-	if !config.AppliesTo(u) || config.Login == nil {
+	if config.ExemptByRole(u) || config.Login == nil {
 		return "", nil
 	}
 	rule := config.Login
@@ -42,7 +42,7 @@ func CheckMandatoryLogin(ctx context.Context, u *auth.User, dc DecisionContext, 
 		}
 		actor := *u
 		actor.Roles = assigned
-		if !config.AppliesTo(&actor) {
+		if config.ExemptByRole(&actor) {
 			return "", nil
 		}
 	}

@@ -8,4 +8,6 @@ func init() {
 	builtins["hasaccessright"] = deny
 	builtins["обязательныйдоступкстрокамвключен"] = deny
 	builtins["mandatoryrowaccessenabled"] = deny
+	builtins["обязательныйдоступкстрокамприменяется"] = deny
+	builtins["mandatoryrowaccessapplies"] = deny
 }

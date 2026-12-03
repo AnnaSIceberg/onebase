@@ -100,3 +100,36 @@ func TestMandatoryRowAccessSwitchThroughDSL(t *testing.T) {
 		}
 	}
 }
+
+func TestMandatoryRowAccessAppliesThroughDSL(t *testing.T) {
+	db, reg, ctx := constantsFixture(t)
+	prog, err := parser.New(lexer.New("Функция Test()\nВозврат ОбязательныйДоступКСтрокамПрименяется() И MandatoryRowAccessApplies();\nКонецФункции", "row_scope.os")).ParseProgram()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		enabled bool
+		user    *auth.User
+		want    bool
+	}{
+		{name: "scope off", user: &auth.User{ID: "storekeeper"}},
+		{name: "anonymous", enabled: true},
+		{name: "admin", enabled: true, user: &auth.User{ID: "admin", IsAdmin: true}},
+		{name: "union with exempt role", enabled: true, user: &auth.User{ID: "multi", Roles: []*auth.Role{{Name: "Warehouse"}, {Name: "Operator"}}}},
+		{name: "restricted", enabled: true, user: &auth.User{ID: "storekeeper"}, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reg.SetMandatoryRowAccess(&auth.MandatoryRowAccess{Enabled: &tc.enabled, ExceptRoles: []string{"Operator"}})
+			envContext := ctx
+			if tc.user != nil {
+				envContext = auth.ContextWithUser(ctx, tc.user)
+			}
+			vars := Common{Ctx: envContext, Store: db, Reg: reg}.Build()
+			var result any
+			if err := interpreter.New().RunWithResult(prog.Procedures[0], &interpreter.MapThis{M: map[string]any{}}, &result, vars); err != nil || result != tc.want {
+				t.Fatalf("mandatory row access %v, want %v (err %v)", result, tc.want, err)
+			}
+		})
+	}
+}

@@ -1,8 +1,10 @@
 package dslvars
 
 import (
+	"fmt"
 	"strings"
 
+	"github.com/ivantit66/onebase/internal/access"
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
 	"github.com/ivantit66/onebase/internal/metadata"
@@ -67,5 +69,22 @@ func (c Common) accessRightBuiltin(ctxSource interpreter.CtxSource) interpreter.
 			return false, nil
 		}
 		return u.Has(kind, canonical, op), nil
+	}
+}
+
+func (c Common) mandatoryRowAccessAppliesBuiltin(ctxSource interpreter.CtxSource) interpreter.BuiltinFunc {
+	return func(args []any, _ string, _ int) (any, error) {
+		if len(args) != 0 {
+			return nil, fmt.Errorf("ОбязательныйДоступКСтрокамПрименяется не принимает аргументы")
+		}
+		ctx := ctxSource.Ctx()
+		if ctx == nil || c.Reg == nil {
+			return false, nil
+		}
+		user := auth.UserFromContext(ctx)
+		if user == nil || user.ID == "" {
+			return false, nil
+		}
+		return access.MandatoryRowAccessApplies(ctx, user, access.DecisionContext{Lookup: c.Reg, Resolver: c.Store})
 	}
 }

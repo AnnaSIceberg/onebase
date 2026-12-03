@@ -18,8 +18,13 @@ func (p *MandatoryRowAccess) IsEnabled() bool {
 }
 
 func (p *MandatoryRowAccess) AppliesTo(u *User) bool {
-	if !p.IsEnabled() || u == nil || u.IsAdmin {
-		return false
+	return p.IsEnabled() && !p.ExemptByRole(u)
+}
+
+// ExemptByRole is also used by the independent login rule.
+func (p *MandatoryRowAccess) ExemptByRole(u *User) bool {
+	if p == nil || u == nil || u.IsAdmin {
+		return true
 	}
 	for _, role := range u.Roles {
 		if role == nil {
@@ -27,11 +32,11 @@ func (p *MandatoryRowAccess) AppliesTo(u *User) bool {
 		}
 		for _, exempt := range p.ExceptRoles {
 			if strings.EqualFold(role.Name, exempt) {
-				return false
+				return true
 			}
 		}
 	}
-	return true
+	return false
 }
 
 type CardLoginRule struct {

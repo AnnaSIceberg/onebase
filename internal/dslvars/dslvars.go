@@ -280,6 +280,9 @@ func (c Common) Build() map[string]any {
 	})
 	vars["ОбязательныйДоступКСтрокамВключен"] = mandatoryScopeEnabled
 	vars["MandatoryRowAccessEnabled"] = mandatoryScopeEnabled
+	mandatoryScopeApplies := c.mandatoryRowAccessAppliesBuiltin(ctxSource)
+	vars["ОбязательныйДоступКСтрокамПрименяется"] = mandatoryScopeApplies
+	vars["MandatoryRowAccessApplies"] = mandatoryScopeApplies
 	return vars
 }
 

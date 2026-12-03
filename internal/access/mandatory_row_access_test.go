@@ -281,3 +281,63 @@ func TestMandatoryTextReferenceResolvesUserCardDestination(t *testing.T) {
 		}
 	}
 }
+
+type loginFixture struct {
+	enabled bool
+	roles   []*auth.Role
+}
+
+func (f loginFixture) GetConstant(context.Context, string) (any, error) {
+	return f.enabled, nil
+}
+
+func (f loginFixture) GetRolesForUser(context.Context, string) ([]*auth.Role, error) {
+	return f.roles, nil
+}
+
+func TestMandatoryLoginIsIndependentOfRowSwitch(t *testing.T) {
+	card := &metadata.Entity{Name: "Staff", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+		{Name: "Account", Type: metadata.FieldTypeString, RefEntity: "_users"},
+		{Name: "Service", Type: metadata.FieldTypeBool},
+	}, TableParts: []metadata.TablePart{{Name: "Directions", Fields: []metadata.Field{
+		{Name: "Direction", Type: metadata.FieldTypeString},
+	}}}}
+	const denied = "directions required"
+	ctx := context.Background()
+	for _, rowEnabled := range []bool{false, true} {
+		scope := &auth.MandatoryRowAccess{
+			Enabled:     &rowEnabled,
+			ExceptRoles: []string{"Operator"},
+			ServiceFlag: &auth.UserCardSource{Catalog: card.Name, AccountField: "Account", Field: "Service"},
+			Login: &auth.CardLoginRule{
+				EnabledConstant: "EnforceLogin",
+				Required: auth.UserCardSource{Catalog: card.Name, AccountField: "Account",
+					TablePart: "Directions", Column: "Direction"},
+				Message: denied,
+			},
+		}
+		lookup := scopedLookup{entities: map[string]*metadata.Entity{card.Name: card}, scope: scope}
+		for _, tc := range []struct {
+			name  string
+			login loginFixture
+			card  cardValueResolver
+			admin bool
+			want  string
+		}{
+			{name: "login disabled"},
+			{name: "missing directions", login: loginFixture{enabled: true}, want: denied},
+			{name: "warehouse assigned", login: loginFixture{enabled: true}, card: cardValueResolver{directions: []any{"own"}}},
+			{name: "service", login: loginFixture{enabled: true}, card: cardValueResolver{service: true}},
+			{name: "exempt role loaded on login", login: loginFixture{enabled: true, roles: []*auth.Role{{Name: "operator"}}}},
+			{name: "admin", login: loginFixture{enabled: true}, admin: true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				u := &auth.User{ID: "test", IsAdmin: tc.admin}
+				got, err := CheckMandatoryLogin(ctx, u, DecisionContext{Lookup: lookup, Resolver: tc.card}, tc.login, tc.login)
+				if err != nil || got != tc.want {
+					t.Fatalf("row filter %v: login message %q, want %q (err %v)", rowEnabled, got, tc.want, err)
+				}
+			})
+		}
+	}
+}
