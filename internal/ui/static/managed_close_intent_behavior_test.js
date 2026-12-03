@@ -2967,3 +2967,73 @@ test('queued operator call actions send the proof of the adopted version', () =>
   context.refreshQueuedFormEventIdentity({form, body});
   assert.deepEqual(Object.fromEntries(body), {_id: 'call', _version: '9', Comment: 'keep'});
 });
+
+
+if (process.env.ONEBASE_PROGRAMMATIC_CLOSE_HTTP_URL) {
+  test('programmatic close survives row activation through HTTP', {timeout: 20000}, async () => {
+    const base = process.env.ONEBASE_PROGRAMMATIC_CLOSE_HTTP_URL;
+    const page = await fetch(base + '/ui/processor/ПоискДляПроверкиЗакрытия');
+    assert.equal(page.status, 200);
+    const html = await page.text();
+    const config = html.match(/<script type="application\/json" id="ob-managed-config">([^]*?)<\/script>/);
+    assert.ok(config);
+    const cfg = JSON.parse(config[1]);
+
+    for (const editAfterClick of [false, true]) {
+      const closeModes = [];
+      const eventSources = new Map();
+      const replies = [];
+      const commandsReceived = [];
+      const app = runtime(async (url, options) => {
+        const result = await fetch(base + url, options);
+        assert.equal(result.status, 200);
+        const data = await result.json();
+        replies.push({url, data});
+        assert.equal(data.ok, true, JSON.stringify(data));
+        if (url === cfg.closeUrl) {
+          closeModes.push(closeMode(options));
+        } else {
+          const event = new URLSearchParams(options.body).get('_event');
+          eventSources.set(event, options.headers['X-OneBase-Form-Close-Source']);
+          if (event === 'ПриАктивизацииСтроки') {
+            assert.ok(data.messages.includes('Строка активизирована'), JSON.stringify(data));
+          }
+        }
+        return response(data);
+      }, {...cfg, closeTimeoutMs: 2000});
+      app.context.obManagedTableBodies = () => [];
+      app.form.values.set('vt.Результаты.0.Номер', '0001');
+      app.context.obApplyUIResponse = (commands) => {
+        for (const command of commands) {
+          if (command.name === 'ui.закрытьФорму') commandsReceived.push(command);
+        }
+      };
+      app.context.obSetManagedFormDirty(true);
+
+      await app.context.obFire('ПроверкаЗаказа', 'Нажатие');
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      assert.equal(commandsReceived.length, 1, JSON.stringify({replies, applied: app.applied}));
+      const [command] = commandsReceived;
+      assert.equal(command.closeSource, eventSources.get('Нажатие'));
+      await app.context.obFire('Результаты', 'ПриАктивизацииСтроки', {_tp: 'Результаты', _tp_row: 0});
+      assert.ok(eventSources.has('ПриАктивизацииСтроки'), JSON.stringify({replies, applied: app.applied}));
+      assert.notEqual(command.closeSource, eventSources.get('ПриАктивизацииСтроки'));
+      if (editAfterClick) app.context.obSetManagedFormDirty(true);
+
+      await app.context.obPrepareProgrammaticClose(command.closeSource);
+      const closing = app.context.obRequestFormClose({reason: 'programmatic', closeSource: command.closeSource});
+      const modal = app.document.getElementById('ob-managed-close-confirm');
+      if (editAfterClick) {
+        assert.ok(modal, 'automatic close would discard a newer edit');
+        const row = modal.children[0].children[2];
+        row.dispatch('click', {target: row.children[1]});
+        assert.equal((await closing).error, 'user-cancelled');
+        assert.deepEqual(closeModes, []);
+      } else {
+        assert.equal(Boolean(modal), false, 'row activation displaced the close command');
+        assert.equal((await closing).allowed, true);
+        assert.deepEqual(closeModes, ['discard']);
+      }
+    }
+  });
+}
