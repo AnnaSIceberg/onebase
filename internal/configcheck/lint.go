@@ -535,7 +535,22 @@ func reportYAMLSchema() *yamlLintSchema {
 		// параметра пока только у обработок (processor.Param). А вот «default»
 		// модель знает — параметр без значения получает умолчание, — поэтому
 		// ключ разрешён: иначе линт ругался бы на работающую возможность.
-		"params":      seq(with(obj("name", "type", "label", "options", "default", "period_end", "choice_show_deleted", "choice_label_suffix", "form_hidden", "form_filter", "form_reference_choice"), map[string]*yamlLintSchema{"labels": freeMap(), "visible_when": obj("param", "equals"), "choice_filter": seq(obj("field", "param")), "enhanced": obj("date_only"), "context": with(obj("user"), map[string]*yamlLintSchema{"user_card": obj("catalog", "account_field", "field", "table_part", "column"), "catalog_name": obj("catalog", "name", "allow_missing")})})),
+		"params": seq(with(obj(
+			"name", "type", "label", "options", "default", "period_end", "choice_show_deleted",
+			"choice_label_suffix", "form_hidden", "form_filter", "form_reference_choice", "save_in_preset",
+		), map[string]*yamlLintSchema{
+			"labels":        freeMap(),
+			"visible_when":  obj("param", "equals"),
+			"choice_filter": seq(obj("field", "param")),
+			"enhanced":      obj("date_only"),
+			"context": with(obj("user"), map[string]*yamlLintSchema{
+				"user_card":    obj("catalog", "account_field", "field", "table_part", "column"),
+				"catalog_name": obj("catalog", "name", "allow_missing"),
+			}),
+			"default_if_user_card": with(obj("reference_field", "equals", "equals_any", "copy_reference", "value"), map[string]*yamlLintSchema{
+				"user_card": obj("catalog", "account_field", "field", "table_part", "column", "complete_set"),
+			}),
+		})),
 		"composition": composition,
 		"variants":    seq(with(obj("name", "query", "result_proc"), map[string]*yamlLintSchema{"param_defaults": freeMap(), "composition": composition, "filters": seq(obj("field", "op", "value"))})),
 	})

@@ -22,6 +22,17 @@ params:
   - name: Исполнитель
     type: string
     required: true
+  - name: Филиал
+    type: reference:Филиалы
+    save_in_preset: true
+    default_if_user_card:
+      user_card:
+        catalog: Пользователи
+        account_field: УчётнаяЗапись
+        table_part: СписокНаправлений
+        column: Направление.Филиал
+        complete_set: true
+      copy_reference: true
 `)
 
 	var requiredWarning bool
@@ -29,12 +40,10 @@ params:
 		if issue.Code != "metadata.unvalidated-key" {
 			continue
 		}
-		if strings.Contains(issue.Message, "default") {
-			t.Fatalf("ключ default параметра отчёта объявлен неизвестным, хотя модель его читает: %+v", issue)
+		if !strings.Contains(issue.Message, "required") {
+			t.Fatalf("линтер не знает поддерживаемый ключ параметра отчёта: %+v", issue)
 		}
-		if strings.Contains(issue.Message, "required") {
-			requiredWarning = true
-		}
+		requiredWarning = true
 	}
 	if !requiredWarning {
 		t.Fatal("required у параметра отчёта принят молча, хотя report.Param такого поля не знает")
