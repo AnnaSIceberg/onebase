@@ -13,13 +13,34 @@ import (
 	"github.com/ivantit66/onebase/internal/storage"
 )
 
-// UserCardDefault selects an alternate presentation default for a reference on
+// UserCardDefault selects an alternate presentation default for references on
 // the authenticated user's card. It does not change request values or access.
 type UserCardDefault struct {
 	UserCard       auth.UserCardSource `yaml:"user_card"`
 	ReferenceField string              `yaml:"reference_field"`
-	Equals         string              `yaml:"equals"`
+	Equals         string              `yaml:"equals,omitempty"`
+	EqualsAny      []string            `yaml:"equals_any,omitempty"`
 	Value          string              `yaml:"value"`
+}
+
+func (rule UserCardDefault) referenceIDs() ([]uuid.UUID, error) {
+	values := rule.EqualsAny
+	switch {
+	case rule.Equals != "" && values == nil:
+		values = []string{rule.Equals}
+	case rule.Equals == "" && len(values) > 0:
+	default:
+		return nil, fmt.Errorf("user-card default requires exactly one of equals or equals_any")
+	}
+	refIDs := make([]uuid.UUID, 0, len(values))
+	for _, value := range values {
+		id, err := uuid.Parse(value)
+		if err != nil || id == uuid.Nil {
+			return nil, fmt.Errorf("user-card default requires reference UUIDs")
+		}
+		refIDs = append(refIDs, id)
+	}
+	return refIDs, nil
 }
 
 func userCardDefaultSource(p Param, lookup access.EntityLookup) (storage.UserCardDescriptor, *metadata.Entity, string, error) {
@@ -27,9 +48,8 @@ func userCardDefaultSource(p Param, lookup access.EntityLookup) (storage.UserCar
 	if rule == nil || p.Context != nil || p.Type != "date" || strings.TrimSpace(rule.Value) == "" {
 		return storage.UserCardDescriptor{}, nil, "", fmt.Errorf("user-card default requires a date input and a value")
 	}
-	id, err := uuid.Parse(rule.Equals)
-	if err != nil || id == uuid.Nil {
-		return storage.UserCardDescriptor{}, nil, "", fmt.Errorf("user-card default requires a reference UUID")
+	if _, err := rule.referenceIDs(); err != nil {
+		return storage.UserCardDescriptor{}, nil, "", err
 	}
 	desc, err := access.ScalarUserCardDescriptor(&rule.UserCard, lookup)
 	if err != nil {
@@ -84,8 +104,8 @@ func ResolveUserCardDefaults(ctx context.Context, rep *Report, variant string, d
 			continue
 		}
 		value, err := uuid.Parse(fmt.Sprint(record[field]))
-		want, _ := uuid.Parse(p.DefaultIfUserCard.Equals)
-		if err != nil || value != want {
+		want, _ := p.DefaultIfUserCard.referenceIDs()
+		if err != nil || !slices.Contains(want, value) {
 			continue
 		}
 		if !cloned {
