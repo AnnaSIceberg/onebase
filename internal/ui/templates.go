@@ -2356,6 +2356,22 @@ details[open] > summary::before{content:"▼ "}
 .subsys-bar a.active{color:#7dd3fc;border-bottom-color:#3b82f6}
 .subsys-bar a .ob-icon{width:15px;height:15px;vertical-align:-3px;margin-right:6px;opacity:.85}
 .subsys-bar a:hover .ob-icon,.subsys-bar a.active .ob-icon{opacity:1}
+.topbar.topbar-compact{height:auto;min-height:44px}
+.topbar-compact .topbar-brand{flex:0 0 auto;min-width:0;max-width:min(246px,36vw);padding-block:3px}
+.topbar-compact:not(:has(.subsys-bar)) .topbar-brand{margin-inline-end:auto}
+.topbar-compact .topbar-title,.topbar-user-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:18px}
+.topbar-user-name{color:#cbd5e1;font-size:12px}
+.topbar-compact .topbar-search input{width:clamp(110px,10vw,210px)}
+.topbar-compact>.sys-menu .sys-btn,.topbar-compact>form .sys-btn{white-space:nowrap}
+.topbar.topbar-compact>.subsys-bar{flex-wrap:wrap;align-content:center;overflow:visible;padding-inline-start:8px;white-space:normal}
+.topbar-compact .subsys-bar a{min-width:0;max-width:100%;min-height:32px;padding:2px 5px;font-size:12px;overflow-wrap:anywhere}
+.topbar-compact .subsys-bar a .ob-icon{flex-shrink:0}
+.topbar-compact .subsys-bar a:focus-visible{outline:2px solid #7dd3fc;outline-offset:-2px}
+@media(max-width:820px){
+  .topbar.topbar-compact{flex-wrap:wrap}
+  .topbar.topbar-compact>.subsys-bar{order:1;flex:0 0 100%;padding-inline-start:0}
+  .topbar-compact .topbar-search{margin-inline-start:auto}
+}
 .breadcrumb{display:flex;align-items:center;gap:6px;font-size:13px;color:#64748b;margin-bottom:12px;max-width:1400px;flex-wrap:wrap}
 .breadcrumb a{color:#3b82f6;text-decoration:none}.breadcrumb a:hover{text-decoration:underline}
 .breadcrumb span{color:#94a3b8;padding:0 2px}
@@ -2498,14 +2514,15 @@ input:is([type="search"],[data-ob-list-search],[data-ob-af-search],[name^="По�
 
 const tplNav = `
 {{define "nav"}}
-<header class="topbar">
+<header class="topbar{{if .Cfg.CompactHeader}} topbar-compact{{end}}">
   <button class="nav-toggle" type="button" aria-label="{{t $.Lang "Меню"}}" title="{{t $.Lang "Меню"}}" aria-controls="ob-nav" aria-expanded="false" data-ob-nav-toggle>&#9776;</button>
+  {{if .Cfg.CompactHeader}}<div class="topbar-brand">{{end}}
   <a href="/ui/" class="topbar-title" style="text-decoration:none;color:inherit" title="{{t $.Lang "Главная"}}">{{if .Cfg.Logo}}<img src="/ui/logo" alt="" style="height:22px;max-width:90px;vertical-align:middle;margin-right:6px;border-radius:2px">{{end}}⚡ {{if .Cfg.AppName}}{{.Cfg.AppName}}{{else}}onebase{{end}}</a>
-  {{/* Разделы (подсистемы) — вкладками в самой тёмной полосе справа от
-       названия, а не отдельной строкой под ней: строка съедала ~34px высоты
-       рабочей области. Не помещаются — прокручиваются внутри полосы. */}}
+  {{if .Cfg.CompactHeader}}
+    {{with .HeaderUserName}}<span class="topbar-user-name" title="{{.}}">{{.}}</span>{{end}}
+  </div>{{end}}
   {{if .Subsystems}}
-  <nav class="subsys-bar"{{if not .LegacyEntityUI}} data-ob-section-scroll tabindex="0" aria-label="{{t $.Lang "Разделы"}}"{{end}}>
+  <nav class="subsys-bar"{{if .Cfg.CompactHeader}} aria-label="{{t $.Lang "Разделы"}}"{{else if not .LegacyEntityUI}} data-ob-section-scroll tabindex="0" aria-label="{{t $.Lang "Разделы"}}"{{end}}>
     {{$home := t $.Lang "Главная"}}
     {{/* #304: home_page.hidden прячет ведущую «Главную» — навигация только по разделам. */}}
     {{if not .HideHome}}<a href="/ui/" class="{{if not .CurrentSubsystem}}active{{end}}">{{$home}}</a>{{end}}

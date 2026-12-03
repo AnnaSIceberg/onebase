@@ -954,6 +954,15 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, dat
 		data["Cfg"] = s.uiConfigForRequest(r)
 	}
 	effectiveCfg, _ := data["Cfg"].(Config)
+	if effectiveCfg.CompactHeader {
+		if user := auth.UserFromContext(r.Context()); user != nil {
+			label := strings.TrimSpace(user.FullName)
+			if label == "" {
+				label = user.Login
+			}
+			data["HeaderUserName"] = label
+		}
+	}
 	if len(effectiveCfg.UIExceptRoles) != 0 {
 		data["PlainMenuSections"] = !auth.RoleScopeMatches(auth.UserFromContext(r.Context()), nil, effectiveCfg.UIExceptRoles, false)
 	}
