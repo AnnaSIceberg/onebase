@@ -20,6 +20,7 @@ type UserCardDefault struct {
 	ReferenceField string              `yaml:"reference_field"`
 	Equals         string              `yaml:"equals,omitempty"`
 	EqualsAny      []string            `yaml:"equals_any,omitempty"`
+	CopyReference  bool                `yaml:"copy_reference,omitempty"`
 	Value          string              `yaml:"value"`
 }
 
@@ -45,11 +46,20 @@ func (rule UserCardDefault) referenceIDs() ([]uuid.UUID, error) {
 
 func userCardDefaultSource(p Param, lookup access.EntityLookup) (storage.UserCardDescriptor, *metadata.Entity, string, error) {
 	rule := p.DefaultIfUserCard
-	if rule == nil || p.Context != nil || p.Type != "date" || strings.TrimSpace(rule.Value) == "" {
-		return storage.UserCardDescriptor{}, nil, "", fmt.Errorf("user-card default requires a date input and a value")
+	if rule == nil || p.Context != nil {
+		return storage.UserCardDescriptor{}, nil, "", fmt.Errorf("user-card default requires an editable input")
 	}
-	if _, err := rule.referenceIDs(); err != nil {
-		return storage.UserCardDescriptor{}, nil, "", err
+	if rule.CopyReference {
+		if !strings.HasPrefix(p.Type, "reference:") || rule.Equals != "" || rule.EqualsAny != nil || rule.Value != "" {
+			return storage.UserCardDescriptor{}, nil, "", fmt.Errorf("copy_reference requires a matching reference input without a comparison or value")
+		}
+	} else {
+		if p.Type != "date" || strings.TrimSpace(rule.Value) == "" {
+			return storage.UserCardDescriptor{}, nil, "", fmt.Errorf("user-card default requires a date input and a value")
+		}
+		if _, err := rule.referenceIDs(); err != nil {
+			return storage.UserCardDescriptor{}, nil, "", err
+		}
 	}
 	desc, err := access.ScalarUserCardDescriptor(&rule.UserCard, lookup)
 	if err != nil {
@@ -60,6 +70,9 @@ func userCardDefaultSource(p Param, lookup access.EntityLookup) (storage.UserCar
 		if entity != nil && entity.Kind == metadata.KindCatalog {
 			for _, f := range entity.Fields {
 				if strings.EqualFold(f.Name, rule.ReferenceField) && f.RefEntity != "" && !f.PII && !f.ReportPII {
+					if rule.CopyReference && !strings.EqualFold(p.Type, "reference:"+f.RefEntity) {
+						return desc, nil, "", fmt.Errorf("copy_reference target does not match the parameter type")
+					}
 					return desc, entity, f.Name, nil
 				}
 			}
@@ -104,15 +117,23 @@ func ResolveUserCardDefaults(ctx context.Context, rep *Report, variant string, d
 			continue
 		}
 		value, err := uuid.Parse(fmt.Sprint(record[field]))
-		want, _ := p.DefaultIfUserCard.referenceIDs()
-		if err != nil || !slices.Contains(want, value) {
+		if err != nil || value == uuid.Nil {
 			continue
+		}
+		resolved := p.DefaultIfUserCard.Value
+		if p.DefaultIfUserCard.CopyReference {
+			resolved = value.String()
+		} else {
+			want, _ := p.DefaultIfUserCard.referenceIDs()
+			if !slices.Contains(want, value) {
+				continue
+			}
 		}
 		if !cloned {
 			selected = slices.Clone(params)
 			cloned = true
 		}
-		selected[i].Default = p.DefaultIfUserCard.Value
+		selected[i].Default = resolved
 	}
 	return selected
 }

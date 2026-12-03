@@ -48,6 +48,8 @@ type Param struct {
 	FormHidden bool `yaml:"form_hidden,omitempty"`
 	// FormFilter places the existing typed parameter in the filter section.
 	FormFilter bool `yaml:"form_filter,omitempty"`
+	// FormReferenceChoice combines typed alternatives in a single report input.
+	FormReferenceChoice string `yaml:"form_reference_choice,omitempty"`
 	// Context is a trusted server binding, not an editable/default form value.
 	Context *ParamContext `yaml:"context,omitempty"`
 	// Enhanced changes the input control while keeping the parameter value and type.

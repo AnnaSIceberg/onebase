@@ -15,6 +15,9 @@ import (
 // Report choices search history, including inactive/marked selected records.
 // Folder exclusion, read permission, row access and dependent predicates apply.
 func (h *handler) validateReportChoiceValues(ctx context.Context, rep *reportpkg.Report, values map[string]any) error {
+	if err := reportpkg.ValidateReferenceChoices(rep.Params, values); err != nil {
+		return err
+	}
 	visible := func(entity *metadata.Entity, value any, predicates []storage.ChoicePredicate) error {
 		if value == nil || fmt.Sprint(value) == "" {
 			return nil
@@ -38,7 +41,7 @@ func (h *handler) validateReportChoiceValues(ctx context.Context, rep *reportpkg
 		return nil
 	}
 	for _, p := range rep.Params {
-		if len(p.ChoiceFilter) == 0 {
+		if len(p.ChoiceFilter) == 0 && p.FormReferenceChoice == "" {
 			continue
 		}
 		target := h.reg.GetEntity(strings.TrimPrefix(p.Type, "reference:"))

@@ -705,7 +705,9 @@ type reportParamUI struct {
 	// в picker'е (открытие карточки через /ui/_ref-open/<entity>/<id>).
 	RefEntity string
 	// Nonempty only for untouched dates with an override in a report variant.
-	VariantDefaults map[string]string
+	VariantDefaults   map[string]string
+	ReferenceChoices  []reportParamUI
+	SelectedReference string
 }
 
 // Only track date parameters whose defaults can change with the variant.
@@ -757,6 +759,7 @@ func (s *Server) buildReportFormParams(ctx context.Context, r *http.Request, rep
 // buildReportParams builds UI-ready param descriptors with bounded reference options.
 func (s *Server) buildReportParams(ctx context.Context, lang string, params []reportpkg.Param, values map[string]any, reports ...*reportpkg.Report) []reportParamUI {
 	out := make([]reportParamUI, 0, len(params))
+	choiceGroups := make(map[string]int)
 	for _, p := range params {
 		if p.Context != nil {
 			continue
@@ -804,6 +807,20 @@ func (s *Server) buildReportParams(ctx context.Context, lang string, params []re
 				rows, _ := s.reportInitialChoiceOptions(ctx, p, params, values, entity, reports...)
 				ui.Opts = rows
 			}
+		}
+		if label := p.FormReferenceChoice; label != "" {
+			pos, found := choiceGroups[label]
+			if !found {
+				pos = len(out)
+				choiceGroups[label] = pos
+				out = append(out, reportParamUI{Label: label, SelectedReference: p.Name})
+			}
+			group := &out[pos]
+			group.ReferenceChoices = append(group.ReferenceChoices, ui)
+			if refValueString(values[p.Name]) != "" {
+				group.SelectedReference = p.Name
+			}
+			continue
 		}
 		out = append(out, ui)
 	}

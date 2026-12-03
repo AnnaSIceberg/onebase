@@ -280,8 +280,11 @@ func (s *Server) resolveReportChoiceRequest(r *http.Request, target *metadata.En
 }
 
 func (s *Server) validateReportChoiceValues(ctx context.Context, rep *reportpkg.Report, values map[string]any) error {
+	if err := reportpkg.ValidateReferenceChoices(rep.Params, values); err != nil {
+		return err
+	}
 	for _, p := range rep.Params {
-		if len(p.ChoiceFilter) == 0 {
+		if len(p.ChoiceFilter) == 0 && p.FormReferenceChoice == "" {
 			continue
 		}
 		target := s.reg.GetEntity(strings.TrimPrefix(p.Type, "reference:"))
