@@ -5212,7 +5212,7 @@ function openItemPicker(payload, elementName, eventContext, request) {
     var hdrState = obPickerSearch.fields;
     var hdrBar = document.createElement('div');
     hdrBar.className = '_ip-head-fields';
-    hdrBar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px 14px;align-items:flex-end;margin-bottom:10px;padding:8px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:7px';
+    hdrBar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:10px;padding:8px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:7px';
     var hdrRefresh = function () { obPickerSendSearch(obPickerSearch.query); };
     headerFields.forEach(function (f) {
       // Ответ подтверждает отправленные значения, а не ввод, сделанный пока
@@ -5231,13 +5231,14 @@ function openItemPicker(payload, elementName, eventContext, request) {
           !(f.options || []).some(function (o) { return o.value === hdrState[f.name]; })) known = false;
       if (!known) hdrState[f.name] = f.type === 'bool' ? !!f.value : (f.value == null ? '' : String(f.value));
       var label = document.createElement('label');
-      label.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:13px;color:#475569';
+      label.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:13px;color:#475569;margin:0';
       var caption = document.createElement('span');
       caption.textContent = f.title || f.name;
       var ctl;
       if (f.type === 'bool') {
         ctl = document.createElement('input');
         ctl.type = 'checkbox';
+        ctl.style.margin = '0';
         ctl.checked = !!hdrState[f.name];
         ctl.addEventListener('change', function () { hdrState[f.name] = !!ctl.checked; hdrRefresh(); });
         label.appendChild(ctl);
