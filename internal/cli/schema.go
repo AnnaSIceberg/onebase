@@ -209,10 +209,11 @@ func allSchemas() map[string]map[string]any {
 			"default_if_user_card": map[string]any{
 				"type":                 "object",
 				"additionalProperties": false,
-				"required":             []string{"user_card", "reference_field", "value"},
+				"required":             []string{"user_card", "reference_field"},
 				"oneOf": []map[string]any{
-					{"required": []string{"equals"}},
-					{"required": []string{"equals_any"}},
+					{"required": []string{"value", "equals"}},
+					{"required": []string{"value", "equals_any"}},
+					{"required": []string{"copy_reference"}},
 				},
 				"properties": map[string]any{
 					"user_card":       reportScalarUserCardSchema(),
@@ -221,7 +222,8 @@ func allSchemas() map[string]map[string]any {
 					"equals_any": map[string]any{
 						"type": "array", "minItems": 1, "items": stringSchema("UUID ссылки, при котором применяется умолчание"),
 					},
-					"value": stringSchema("Умолчание для параметра даты"),
+					"value":          stringSchema("Умолчание для параметра даты"),
+					"copy_reference": boolSchema("Подставить ссылку из реквизита карточки в параметр того же типа"),
 				},
 			},
 			"options":    arrayOf(stringSchema("Значение")),
@@ -229,13 +231,14 @@ func allSchemas() map[string]map[string]any {
 			"enhanced": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
 				"date_only": boolSchema("Календарь для string или datetime вне ролей с прежним интерфейсом"),
 			}},
-			"choice_show_deleted": boolSchema("Показывать в выборе элементы, помеченные на удаление: true — показывать, false — скрывать. По умолчанию при вводе данных скрыты, в параметрах отчётов и отборах списков показаны с отметкой"),
-			"context":             reportContextSchema(),
-			"choice_label_suffix": stringSchema("Ссылочный реквизит: добавить представление в скобках к подписи выбора"),
-			"choice_filter":       arrayOf(map[string]any{"type": "object", "additionalProperties": false, "required": []string{"field", "param"}, "properties": map[string]any{"field": stringSchema("Ссылочный реквизит выбора"), "param": stringSchema("Ведущий параметр отчёта; пустой не ограничивает выбор")}}),
-			"form_hidden":         boolSchema("Скрыть редактирование на форме, сохранив типизированный параметр"),
-			"form_filter":         boolSchema("Показать типизированный параметр в разделе Отбор"),
-			"visible_when":        map[string]any{"type": "object", "additionalProperties": false, "required": []string{"param", "equals"}, "properties": map[string]any{"param": stringSchema("Другой bool-параметр отчёта"), "equals": boolSchema("Значение флажка, при котором поле видно")}},
+			"choice_show_deleted":   boolSchema("Показывать в выборе элементы, помеченные на удаление: true — показывать, false — скрывать. По умолчанию при вводе данных скрыты, в параметрах отчётов и отборах списков показаны с отметкой"),
+			"context":               reportContextSchema(),
+			"choice_label_suffix":   stringSchema("Ссылочный реквизит: добавить представление в скобках к подписи выбора"),
+			"choice_filter":         arrayOf(map[string]any{"type": "object", "additionalProperties": false, "required": []string{"field", "param"}, "properties": map[string]any{"field": stringSchema("Ссылочный реквизит выбора"), "param": stringSchema("Ведущий параметр отчёта; пустой не ограничивает выбор")}}),
+			"form_hidden":           boolSchema("Скрыть редактирование на форме, сохранив типизированный параметр"),
+			"form_reference_choice": stringSchema("Подпись общего выбора одного из нескольких ссылочных параметров"),
+			"form_filter":           boolSchema("Показать типизированный параметр в разделе Отбор"),
+			"visible_when":          map[string]any{"type": "object", "additionalProperties": false, "required": []string{"param", "equals"}, "properties": map[string]any{"param": stringSchema("Другой bool-параметр отчёта"), "equals": boolSchema("Значение флажка, при котором поле видно")}},
 		},
 	}
 	// Параметр ОБРАБОТКИ знает обязательность, параметр отчёта — нет

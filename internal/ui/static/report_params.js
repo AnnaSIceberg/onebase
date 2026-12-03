@@ -16,6 +16,20 @@
       container.hidden = control.checked !== when.equals;
     });
   }
+  function changeReferenceType(control) {
+    var group = control.closest('[data-report-reference-group]');
+    group.querySelectorAll('[data-report-reference-option]').forEach(function (option) {
+      var active = option.getAttribute('data-report-reference-option') === control.value;
+      option.disabled = !active;
+      option.hidden = !active;
+      var reference = option.querySelector('select');
+      if (!active && reference.value) {
+        reference.value = '';
+        reference.dispatchEvent(new Event('change', {bubbles: true}));
+      }
+    });
+  }
+
   var variantDefault = 'data-ob-report-variant-defaults';
   var variantDefaultSelector = '[' + variantDefault + ']';
 
@@ -55,7 +69,11 @@
       });
     }, true);
     document.addEventListener('change', function (event) {
-      if (event.target && event.target.form) update(event.target.form);
+      var control = event.target;
+      if (control && control.hasAttribute && control.hasAttribute('data-report-reference-type')) {
+        changeReferenceType(control);
+      }
+      if (control && control.form) update(control.form);
     });
   }
   if (document.readyState === 'loading') {

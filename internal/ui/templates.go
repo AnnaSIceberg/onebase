@@ -3986,6 +3986,19 @@ const tplReport = `
 {{end}}
 </main></body></html>
 {{end}}
+{{define "report-reference-param"}}
+  {{$page := .Page}}{{$p := .Input}}{{$pname := $p.Name}}{{$pval := str (index $page.ParamValues $pname)}}
+        <div style="display:flex;gap:4px;align-items:center">
+          <select name="{{$pname}}" id="rp-{{$pname}}" style="flex:1;min-width:0" data-ref-entity="{{$p.RefEntity}}" data-ref-empty-label="{{t $page.Lang "— все —"}}"{{refPickAttrs (not $p.NativeChoice) $p.ChoiceShowDeleted}}{{with $p.ChoiceContext $page.Report.Name $page.Report.Params}} data-ref-choice-context="{{.}}"{{end}}>
+            <option value="">{{t $page.Lang "— все —"}}</option>
+            {{range $p.Opts}}
+              <option value="{{index . "id"}}"{{refOptionStyle .}} {{if eq $pval (str (index . "id"))}}selected{{end}}>{{index . "_label"}}</option>
+            {{end}}
+          </select>
+          <button type="button" data-ob-ref-picker="rp-{{$pname}}" style="padding:6px 10px;border:1px solid #e2e8f0;border-radius:7px;background:#f8fafc;cursor:pointer;font-size:13px;flex-shrink:0" title="{{t $page.Lang "Выбрать из списка"}}">...</button>
+          <button type="button" data-ob-ref-current="rp-{{$pname}}" style="padding:6px 9px;border:1px solid #e2e8f0;border-radius:7px;background:#f8fafc;cursor:pointer;font-size:13px;flex-shrink:0" title="{{t $page.Lang "Открыть карточку"}}">🔍</button>
+        </div>
+{{end}}
 {{define "report-param-grid"}}
   {{$page := .Page}}
   {{if $page.ReportParams}}
@@ -4003,7 +4016,19 @@ const tplReport = `
     </div>
   {{end}}
   {{range $page.ReportParams}}{{if and (eq (and .FormFilter (not $page.LegacyEntityUI)) $.InFilters) (not (and $period (or (eq .Name $period.Start) (eq .Name $period.End))))}}{{$p := .}}{{$pname := .Name}}{{$pval := str (index $page.ParamValues .Name)}}
-    {{if $p.FormHidden}}
+    {{if $p.ReferenceChoices}}
+    <div class="form-group" data-report-reference-group style="margin-bottom:0">
+      <label>{{$p.Label}}</label>
+      <select aria-label="{{$p.Label}}" data-report-reference-type>
+        {{range $p.ReferenceChoices}}<option value="{{.Name}}"{{if eq .Name $p.SelectedReference}} selected{{end}}>{{.Label}}</option>{{end}}
+      </select>
+      {{range $p.ReferenceChoices}}
+      <fieldset data-report-reference-option="{{.Name}}" style="min-width:0;margin:4px 0 0;padding:0;border:0"{{if ne .Name $p.SelectedReference}} hidden disabled{{end}}>
+        {{template "report-reference-param" (dict "Page" $page "Input" .)}}
+      </fieldset>
+      {{end}}
+    </div>
+    {{else if $p.FormHidden}}
     <input type="hidden" name="{{$pname}}" value="{{$pval}}">
     {{else if $p.IsBool}}
     <div class="form-group" style="margin-bottom:0"{{with $p.VisibilityJSON}} data-report-param-visible="{{.}}"{{end}}{{if $p.Hidden}} hidden{{end}}>
@@ -4039,16 +4064,7 @@ const tplReport = `
           {{range $p.EnumOptions}}<option value="{{.Value}}" {{if eq .Value $pval}}selected{{end}}>{{.Label}}</option>{{end}}
         </select>
       {{else if $p.IsRef}}
-        <div style="display:flex;gap:4px;align-items:center">
-          <select name="{{$pname}}" id="rp-{{$pname}}" style="flex:1;min-width:0" data-ref-entity="{{$p.RefEntity}}" data-ref-empty-label="{{t $page.Lang "— все —"}}"{{refPickAttrs (not $p.NativeChoice) $p.ChoiceShowDeleted}}{{with $p.ChoiceContext $page.Report.Name $page.Report.Params}} data-ref-choice-context="{{.}}"{{end}}>
-            <option value="">{{t $page.Lang "— все —"}}</option>
-            {{range $p.Opts}}
-              <option value="{{index . "id"}}"{{refOptionStyle .}} {{if eq $pval (str (index . "id"))}}selected{{end}}>{{index . "_label"}}</option>
-            {{end}}
-          </select>
-          <button type="button" data-ob-ref-picker="rp-{{$pname}}" style="padding:6px 10px;border:1px solid #e2e8f0;border-radius:7px;background:#f8fafc;cursor:pointer;font-size:13px;flex-shrink:0" title="{{t $page.Lang "Выбрать из списка"}}">...</button>
-          <button type="button" data-ob-ref-current="rp-{{$pname}}" style="padding:6px 9px;border:1px solid #e2e8f0;border-radius:7px;background:#f8fafc;cursor:pointer;font-size:13px;flex-shrink:0" title="{{t $page.Lang "Открыть карточку"}}">🔍</button>
-        </div>
+        {{template "report-reference-param" (dict "Page" $page "Input" $p)}}
       {{else}}
         <input type="text" name="{{$pname}}" value="{{$pval}}">
       {{end}}

@@ -25,7 +25,24 @@ func ValidateParamChoices(rep *Report, entities []*metadata.Entity) error {
 		}
 		return nil
 	}
+	groups := make(map[string]map[string]bool)
 	for _, p := range rep.Params {
+		if p.FormReferenceChoice != "" {
+			target, isReference := strings.CutPrefix(p.Type, "reference:")
+			e := byEntity[strings.ToLower(target)]
+			if !isReference || e == nil || e.Kind != metadata.KindCatalog || p.FormHidden || p.FormFilter || p.VisibleWhen != nil || p.Context != nil || p.Default != "" || p.DefaultIfUserCard != nil {
+				return fmt.Errorf("parameter %s: form_reference_choice requires an editable catalog reference without a default", p.Name)
+			}
+			group := groups[p.FormReferenceChoice]
+			if group == nil {
+				group = make(map[string]bool)
+				groups[p.FormReferenceChoice] = group
+			}
+			if group[e.Name] {
+				return fmt.Errorf("reference choice %s: duplicate catalog %s", p.FormReferenceChoice, e.Name)
+			}
+			group[e.Name] = true
+		}
 		if len(p.ChoiceFilter) == 0 && p.ChoiceLabelSuffix == "" {
 			continue
 		}
@@ -73,6 +90,11 @@ func ValidateParamChoices(rep *Report, entities []*metadata.Entity) error {
 			}
 		}
 	}
+	for label, group := range groups {
+		if len(group) < 2 {
+			return fmt.Errorf("reference choice %s requires at least two catalog parameters", label)
+		}
+	}
 	visiting, done := map[string]bool{}, map[string]bool{}
 	var visit func(string) error
 	visit = func(name string) error {
@@ -99,6 +121,23 @@ func ValidateParamChoices(rep *Report, entities []*metadata.Entity) error {
 		if err := visit(name); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// ValidateReferenceChoices requires a single value across the alternative catalog inputs.
+func ValidateReferenceChoices(params []Param, values map[string]any) error {
+	seen := make(map[string]bool)
+	for _, p := range params {
+		group := p.FormReferenceChoice
+		value := values[p.Name]
+		if group == "" || value == nil || fmt.Sprint(value) == "" {
+			continue
+		}
+		if seen[group] {
+			return fmt.Errorf("%s: выберите значение только одного типа", group)
+		}
+		seen[group] = true
 	}
 	return nil
 }
