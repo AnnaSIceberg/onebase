@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const test = require('node:test');
 
 const source = fs.readFileSync('static/ui.js', 'utf8');
-const start = source.indexOf('  function loadServer(q) {');
+const start = source.indexOf('  function loadServer(q, parent, offset) {');
 const end = source.indexOf('  window._rpTarget = sel;', start);
 assert.ok(start >= 0 && end > start, 'срез loadServer не найден');
 
@@ -20,6 +20,8 @@ function runtime({snapshot = null} = {}) {
   const sel = {value: '', form: {}, getAttribute() { return null; }};
   const env = {
     refEntity: 'Улицы',
+    pickerView: '',
+    paintPickerView() {},
     window: {fetch, AbortController: undefined},
     fetch,
     sel,

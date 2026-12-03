@@ -1496,6 +1496,8 @@ func (s *Server) refOptionsJSON(w http.ResponseWriter, r *http.Request) {
 		strings.EqualFold(r.URL.Query().Get("form_entity"), "А_Заявка") &&
 		strings.EqualFold(r.URL.Query().Get("element"), "ПолеДомКлассификатор") && strings.TrimSpace(r.URL.Query().Get("q")) == ""
 	hasMore := false
+	pickerSearch := r.URL.Query().Get("q")
+	pickerTree := s.refPickerTree(r, ent, r.URL.Query().Get("picker_view"), r.URL.Query().Get("picker_parent"))
 	if !selectedOnly && fltOK && (choice == nil || !choice.Empty) {
 		extra := base
 		if choice != nil {
@@ -1517,7 +1519,11 @@ func (s *Server) refOptionsJSON(w http.ResponseWriter, r *http.Request) {
 		if choice == nil {
 			extra.AccountPriority = s.listFilterPriorityFromRequest(r, ent)
 		}
-		if housePreview {
+		if err := pickerTree.prepare(&extra, pickerSearch); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if housePreview && !pickerTree.active {
 			extra.Limit, extra.Offset = limit+1, offset
 			items, err = s.referenceOptionsWithParams(optCtx, ent, mode, extra)
 			hasMore = len(items) > limit
@@ -1526,7 +1532,7 @@ func (s *Server) refOptionsJSON(w http.ResponseWriter, r *http.Request) {
 			}
 			total = len(items)
 		} else {
-			items, total, err = s.referenceOptionsPageWithParams(optCtx, ent, mode, r.URL.Query().Get("q"), limit, offset, extra)
+			items, total, err = s.referenceOptionsPageWithParams(optCtx, ent, mode, pickerSearch, limit, offset, extra)
 		}
 		if errors.Is(err, errChoiceSearch) {
 			s.choiceSearchUnavailable(w, r)
@@ -1536,6 +1542,11 @@ func (s *Server) refOptionsJSON(w http.ResponseWriter, r *http.Request) {
 			s.serverError(w, r, err)
 			return
 		}
+	}
+	treeItems, err := s.refPickerTreeResponse(r.Context(), ent, pickerTree, pickerSearch, items)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
 	}
 	// Динамический preview (choice_preview_proc) обслуживается POST /page:
 	if choice != nil && choice.KPIChoice != nil {
@@ -1577,7 +1588,13 @@ func (s *Server) refOptionsJSON(w http.ResponseWriter, r *http.Request) {
 		"offset": offset,
 	}
 	response["preview"] = previewField
-	if housePreview && !selectedOnly {
+	if pickerTree.requested {
+		response["picker_hierarchy"] = pickerTree.available
+		if pickerTree.active {
+			response["picker_tree"] = treeItems
+		}
+	}
+	if housePreview && !pickerTree.active && !selectedOnly {
 		delete(response, "total")
 		response["has_more"] = hasMore
 	}
