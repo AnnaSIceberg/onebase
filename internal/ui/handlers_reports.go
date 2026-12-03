@@ -103,7 +103,7 @@ func (s *Server) reportRun(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) reportParamsForVariant(ctx context.Context, rep *reportpkg.Report, variant string) []reportpkg.Param {
-	return reportpkg.ResolveUserCardDefaults(ctx, rep, variant, s.store, s.reg)
+	return reportpkg.ResolveReportParamDefaults(ctx, rep, variant, s.store, s.reg)
 }
 
 // constantResolver — источник значений констант для подстановки

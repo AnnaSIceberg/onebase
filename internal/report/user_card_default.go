@@ -68,18 +68,49 @@ func userCardDefaultSource(p Param, lookup access.EntityLookup) (storage.UserCar
 	return desc, nil, "", fmt.Errorf("user-card default requires a catalog reference field")
 }
 
-// ResolveUserCardDefaults returns detached parameter metadata only when a
-// configured default applies. A missing or ambiguous card keeps the base date.
-func ResolveUserCardDefaults(ctx context.Context, rep *Report, variant string, db *storage.DB, lookup access.EntityLookup) []Param {
+func predefinedDefaultCatalog(p Param, lookup access.EntityLookup) (string, error) {
+	catalog, ref := strings.CutPrefix(p.Type, "reference:")
+	if !ref || lookup == nil || p.Context != nil || p.Default != "" {
+		return "", fmt.Errorf("default_predefined requires a catalog reference without another default or context")
+	}
+	entity := lookup.GetEntity(catalog)
+	if entity != nil && entity.Kind == metadata.KindCatalog {
+		for _, item := range entity.Predefined {
+			if strings.EqualFold(item.Name, p.DefaultPredefined) {
+				return entity.Name, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("unknown predefined item %s.%s", catalog, p.DefaultPredefined)
+}
+
+// ResolveReportParamDefaults prepares stored references and user-card defaults
+// before request values are applied.
+func ResolveReportParamDefaults(ctx context.Context, rep *Report, variant string, db *storage.DB, lookup access.EntityLookup) []Param {
 	params := rep.ParamsForVariant(variant)
 	actor := auth.UserFromContext(ctx)
-	if actor == nil || db == nil || rep.External {
+	if db == nil || rep.External {
 		return params
 	}
 	selected := params
 	cloned := false
 	for i, p := range params {
-		if p.DefaultIfUserCard == nil {
+		if p.DefaultPredefined != "" {
+			catalog, err := predefinedDefaultCatalog(p, lookup)
+			if err != nil {
+				continue
+			}
+			id, err := db.GetPredefinedIDStr(ctx, catalog, p.DefaultPredefined)
+			if err == nil {
+				if !cloned {
+					selected = slices.Clone(params)
+					cloned = true
+				}
+				selected[i].Default = id
+			}
+			continue
+		}
+		if actor == nil || p.DefaultIfUserCard == nil {
 			continue
 		}
 		desc, entity, field, err := userCardDefaultSource(p, lookup)
