@@ -183,6 +183,14 @@ func ValidateContextParams(rep *Report, lookup access.EntityLookup) error {
 			return fmt.Errorf("duplicate report parameter %q", p.Name)
 		}
 		seen[key] = true
+		if p.DefaultPredefined != "" {
+			if rep.External {
+				return fmt.Errorf("predefined defaults are only available to configuration reports")
+			}
+			if _, err := predefinedDefaultCatalog(p, lookup); err != nil {
+				return fmt.Errorf("parameter %s: %w", p.Name, err)
+			}
+		}
 		if p.DefaultIfUserCard != nil {
 			if rep.External {
 				return fmt.Errorf("user-card defaults are only available to configuration reports")

@@ -229,7 +229,7 @@ func choicePredicateSQL(d Dialect, entity *metadata.Entity, predicates []ChoiceP
 			args = append(args, idArg(d, id))
 			next++
 		case metadata.FormChoiceOpInHierarchy:
-			parts = append(parts, column+" IN "+choiceSubtreeSQL(field.RefEntity, d.Placeholder(next)))
+			parts = append(parts, column+" IN "+CatalogSubtreeSQL(field.RefEntity, d.Placeholder(next)))
 			args = append(args, idArg(d, id))
 			next++
 		case metadata.FormChoiceOpNotInHierarchy:
@@ -238,7 +238,7 @@ func choicePredicateSQL(d Dialect, entity *metadata.Entity, predicates []ChoiceP
 			// В самом поддереве NULL не бывает (это id), поэтому NOT IN для
 			// заполненной ссылки работает как задумано.
 			parts = append(parts, "("+choiceEmptyRefSQL(d, column)+" OR "+column+" NOT IN "+
-				choiceSubtreeSQL(field.RefEntity, d.Placeholder(next))+")")
+				CatalogSubtreeSQL(field.RefEntity, d.Placeholder(next))+")")
 			args = append(args, idArg(d, id))
 			next++
 		default:
@@ -248,10 +248,12 @@ func choicePredicateSQL(d Dialect, entity *metadata.Entity, predicates []ChoiceP
 	return "(" + strings.Join(parts, " AND ") + ")", args, next, nil
 }
 
-// choiceSubtreeSQL — подзапрос id поддерева записи placeholder (она сама
+// CatalogSubtreeSQL builds a subtree for a catalog and a preformatted SQL
+// placeholder from trusted query metadata and a typed reference argument.
+// Подзапрос id поддерева записи placeholder (она сама
 // включена) в иерархическом справочнике refEntity. UNION, а не UNION ALL:
 // цикл в иерархии, какой оставляет битая загрузка, не зацикливает обход.
-func choiceSubtreeSQL(refEntity, placeholder string) string {
+func CatalogSubtreeSQL(refEntity, placeholder string) string {
 	table := metadata.TableName(refEntity)
 	return fmt.Sprintf(`(
 				WITH RECURSIVE choice_tree(id) AS (
