@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/ivantit66/onebase/internal/access"
+	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/metadata"
 	reportpkg "github.com/ivantit66/onebase/internal/report"
 	"github.com/ivantit66/onebase/internal/storage"
@@ -18,20 +20,36 @@ func (h *handler) validateReportChoiceValues(ctx context.Context, rep *reportpkg
 	if err := reportpkg.ValidateReferenceChoices(rep.Params, values); err != nil {
 		return err
 	}
-	visible := func(entity *metadata.Entity, value any, predicates []storage.ChoicePredicate) error {
+	visible := func(entity *metadata.Entity, value any, predicates []storage.ChoicePredicate, scoped bool) error {
 		if value == nil || fmt.Sprint(value) == "" {
 			return nil
 		}
 		id, err := uuid.Parse(fmt.Sprint(value))
-		if err != nil || id == uuid.Nil || entity == nil || !canREST(ctx, string(entity.Kind), entity.Name, "read") {
+		if err != nil || id == uuid.Nil || entity == nil {
 			return fmt.Errorf("report choice is unavailable")
 		}
 		base := storage.ListParams{ExcludeFolders: true, ChoicePredicates: predicates}
-		params, err := h.applyRowFilter(ctx, entity, "read", base)
-		if err != nil {
-			return err
+		if canREST(ctx, string(entity.Kind), entity.Name, "read") {
+			base, err = h.applyRowFilter(ctx, entity, "read", base)
+			if err != nil {
+				return err
+			}
+		} else {
+			if !scoped {
+				return fmt.Errorf("report choice is unavailable")
+			}
+			decision, err := access.QuerySourceReadDecision(ctx, auth.UserFromContext(ctx), string(entity.Kind), entity.Name,
+				entity, access.RuntimeContext(h.reg, h.store))
+			if err != nil {
+				return err
+			}
+			if !decision.Allowed || decision.Unrestricted {
+				return fmt.Errorf("report choice is unavailable")
+			}
+			base.RowFilter = decision.Predicate
+			base.RowFilterEvaluated = true
 		}
-		allowed, err := h.store.ListContainsID(ctx, entity.Name, entity, id, params)
+		allowed, err := h.store.ListContainsID(ctx, entity.Name, entity, id, base)
 		if err != nil {
 			return err
 		}
@@ -73,13 +91,14 @@ func (h *handler) validateReportChoiceValues(ctx context.Context, rep *reportpkg
 			if value == nil || fmt.Sprint(value) == "" {
 				continue
 			}
-			if err := visible(source, value, nil); err != nil {
+			if err := visible(source, value, nil, false); err != nil {
 				return err
 			}
 			id, _ := uuid.Parse(fmt.Sprint(value))
 			predicates = append(predicates, storage.ChoicePredicate{Field: f.Field, Op: metadata.FormChoiceOpEqual, Value: id})
 		}
-		if err := visible(target, values[p.Name], predicates); err != nil {
+		scoped := rep.AllowsScopedDocumentChoice(auth.UserFromContext(ctx), h.reg, p, target)
+		if err := visible(target, values[p.Name], predicates, scoped); err != nil {
 			return err
 		}
 	}

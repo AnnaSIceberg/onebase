@@ -11,7 +11,6 @@ import (
 	"github.com/ivantit66/onebase/internal/access"
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/metadata"
-	"github.com/ivantit66/onebase/internal/query"
 	reportpkg "github.com/ivantit66/onebase/internal/report"
 	"github.com/ivantit66/onebase/internal/storage"
 )
@@ -22,13 +21,7 @@ type reportChoiceSourceKey struct{}
 
 func (s *Server) reportChoiceSourceContext(ctx context.Context, rep *reportpkg.Report, p reportpkg.Param, target *metadata.Entity) context.Context {
 	user := auth.UserFromContext(ctx)
-	if rep == nil || target == nil || target.Kind != metadata.KindDocument || p.FormReferenceChoice == "" ||
-		p.Type != "reference:"+target.Name || s.canCtx(ctx, string(target.Kind), target.Name, "read") ||
-		user == nil || !user.Has("report", rep.Name, "run") ||
-		!access.HasMandatoryRowPolicy(user, s.reg, string(target.Kind), target.Name, "read") {
-		return ctx
-	}
-	if rep.DeniedFixedQuerySource(user, []query.SourceRef{{Kind: string(target.Kind), Name: target.Name}}) != "" {
+	if !rep.AllowsScopedDocumentChoice(user, s.reg, p, target) || s.canCtx(ctx, string(target.Kind), target.Name, "read") {
 		return ctx
 	}
 	return context.WithValue(ctx, reportChoiceSourceKey{}, target)
