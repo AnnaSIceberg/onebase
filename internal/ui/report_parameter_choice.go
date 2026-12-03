@@ -17,8 +17,22 @@ import (
 
 const reportChoiceKind = "report"
 
+type reportChoiceSourceKey struct{}
+
+func (s *Server) reportChoiceSourceContext(ctx context.Context, rep *reportpkg.Report, p reportpkg.Param, target *metadata.Entity) context.Context {
+	user := auth.UserFromContext(ctx)
+	if !rep.AllowsScopedDocumentChoice(user, s.reg, p, target) || s.canCtx(ctx, string(target.Kind), target.Name, "read") {
+		return ctx
+	}
+	return context.WithValue(ctx, reportChoiceSourceKey{}, target)
+}
+
+func reportChoiceSourceRead(ctx context.Context, target *metadata.Entity) bool {
+	return target != nil && ctx.Value(reportChoiceSourceKey{}) == target
+}
+
 func (p reportParamUI) ChoiceContext(reportName string, allParams ...[]reportpkg.Param) string {
-	if !p.NativeChoice && len(p.Choice.ChoiceFilter) == 0 && p.Choice.ChoiceLabelSuffix == "" {
+	if !p.NativeChoice && !p.DocumentChoice && len(p.Choice.ChoiceFilter) == 0 && p.Choice.ChoiceLabelSuffix == "" {
 		return ""
 	}
 	sources := map[string]string{}
@@ -160,7 +174,7 @@ func (s *Server) reportChoiceMode(ctx context.Context, target string, showDelete
 
 func (s *Server) reportReferenceOptions(ctx context.Context, p reportpkg.Param, values map[string]any, target *metadata.Entity) ([]map[string]any, error) {
 	ctx = access.WithReportOutput(ctx)
-	if target == nil || !s.canCtx(ctx, string(target.Kind), target.Name, "read") {
+	if target == nil || (!reportChoiceSourceRead(ctx, target) && !s.canCtx(ctx, string(target.Kind), target.Name, "read")) {
 		return nil, fmt.Errorf("report choice is unavailable")
 	}
 	if err := s.validateReportReferenceChoice(ctx, p, target); err != nil {
@@ -188,7 +202,7 @@ func (s *Server) reportReferenceOptions(ctx context.Context, p reportpkg.Param, 
 			}
 		}
 	}
-	if access.ReportOutputLabelProtected(target) {
+	if access.ReportOutputLabelProtected(target) || reportChoiceSourceRead(ctx, target) {
 		for _, row := range rows {
 			row["_label"] = s.reportOutputRecordLabel(ctx, target, row)
 		}
@@ -217,7 +231,11 @@ func (s *Server) resolveReportChoiceRequest(r *http.Request, target *metadata.En
 		return nil, err
 	}
 	p := reportChoiceParam(rep, element)
-	if p == nil || p.Context != nil || !strings.EqualFold(p.Type, "reference:"+target.Name) || (!s.reportUsesNativeChoice(r.Context(), target.Name) && len(p.ChoiceFilter) == 0 && p.ChoiceLabelSuffix == "") {
+	if p == nil || p.Context != nil || !strings.EqualFold(p.Type, "reference:"+target.Name) {
+		return nil, fmt.Errorf("invalid report choice target")
+	}
+	documentChoice := target.Kind == metadata.KindDocument && p.FormReferenceChoice != ""
+	if !documentChoice && !s.reportUsesNativeChoice(r.Context(), target.Name) && len(p.ChoiceFilter) == 0 && p.ChoiceLabelSuffix == "" {
 		return nil, fmt.Errorf("invalid report choice target")
 	}
 	if _, ok := q["row_id"]; ok {
@@ -264,7 +282,9 @@ func (s *Server) resolveReportChoiceRequest(r *http.Request, target *metadata.En
 	if err != nil {
 		return nil, err
 	}
-	out := &resolvedChoiceRequest{Predicates: predicates, ReportParam: p, ShowDeleted: p.ChoiceShowDeleted}
+	sourceCtx := s.reportChoiceSourceContext(r.Context(), rep, *p, target)
+	out := &resolvedChoiceRequest{Predicates: predicates, ReportParam: p, ShowDeleted: p.ChoiceShowDeleted,
+		ReportSourceRead: reportChoiceSourceRead(sourceCtx, target)}
 	selected, err := oneQueryValue(q, "selected_id", false)
 	if err != nil {
 		return nil, err
@@ -303,7 +323,8 @@ func (s *Server) validateReportChoiceValues(ctx context.Context, rep *reportpkg.
 		if err != nil {
 			return fmt.Errorf("invalid report choice: %s", p.Name)
 		}
-		allowed, err := s.reportChoiceSelectedAllowedWithParams(ctx, target, id, storage.ListParams{ChoicePredicates: predicates})
+		choiceCtx := s.reportChoiceSourceContext(ctx, rep, p, target)
+		allowed, err := s.reportChoiceSelectedAllowedWithParams(choiceCtx, target, id, storage.ListParams{ChoicePredicates: predicates})
 		if err != nil {
 			return err
 		}
@@ -319,7 +340,7 @@ func (s *Server) validateReportChoiceValues(ctx context.Context, rep *reportpkg.
 // row access, folder exclusion and dependent predicates still apply. Marked
 // visibility controls the offered list, not an already selected historical ref.
 func (s *Server) reportChoiceSelectedAllowedWithParams(ctx context.Context, target *metadata.Entity, id uuid.UUID, params storage.ListParams) (bool, error) {
-	if target == nil || !s.canCtx(ctx, string(target.Kind), target.Name, "read") {
+	if target == nil || (!reportChoiceSourceRead(ctx, target) && !s.canCtx(ctx, string(target.Kind), target.Name, "read")) {
 		return false, fmt.Errorf("report choice is unavailable")
 	}
 	base := s.refListParamsForMode(target, refOptionsFilter)
@@ -335,6 +356,9 @@ func (s *Server) reportChoiceSelectedAllowedWithParams(ctx context.Context, targ
 // Resolve hidden leading parameters only for the picker. Do not put their values
 // into the public form defaults or accept browser values for trusted context.
 func (s *Server) reportInitialChoiceOptions(ctx context.Context, p reportpkg.Param, params []reportpkg.Param, values map[string]any, target *metadata.Entity, reports ...*reportpkg.Report) ([]map[string]any, error) {
+	if len(reports) == 1 {
+		ctx = s.reportChoiceSourceContext(ctx, reports[0], p, target)
+	}
 	needsContext := false
 	for _, f := range p.ChoiceFilter {
 		for _, source := range params {

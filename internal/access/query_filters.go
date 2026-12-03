@@ -43,15 +43,9 @@ func QueryRowFiltersWithContext(ctx context.Context, u *auth.User, entities []*m
 	}
 	out := map[query.SourceRef]*storage.Predicate{}
 	add := func(kind, name string, meta *metadata.Entity) error {
-		dec, err := DecideWithContext(ctx, u, kind, name, "read", meta, dc)
+		dec, err := QuerySourceReadDecision(ctx, u, kind, name, meta, dc)
 		if err != nil {
 			return err
-		}
-		if !dec.Allowed && HasMandatoryRowPolicy(u, dc.Lookup, kind, name, "read") {
-			dec, err = applyMandatoryRowAccess(ctx, u, kind, name, "read", meta, dc, Decision{Allowed: true, Unrestricted: true})
-			if err != nil {
-				return err
-			}
 		}
 		if dec.Allowed && !dec.Unrestricted {
 			out[query.SourceRef{Kind: kind, Name: name}] = dec.Predicate
@@ -100,6 +94,16 @@ func QueryRowFiltersWithContext(ctx context.Context, u *auth.User, entities []*m
 		return nil, nil
 	}
 	return out, nil
+}
+
+// QuerySourceReadDecision is the row scope for a source whose read access was
+// checked by the query or the report-specific reference picker.
+func QuerySourceReadDecision(ctx context.Context, u *auth.User, kind, name string, meta *metadata.Entity, dc DecisionContext) (Decision, error) {
+	dec, err := DecideWithContext(ctx, u, kind, name, "read", meta, dc)
+	if err != nil || dec.Allowed || !HasMandatoryRowPolicy(u, dc.Lookup, kind, name, "read") {
+		return dec, err
+	}
+	return applyMandatoryRowAccess(ctx, u, kind, name, "read", meta, dc, Decision{Allowed: true, Unrestricted: true})
 }
 
 type entitySliceLookup []*metadata.Entity

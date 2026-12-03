@@ -5,6 +5,7 @@ import (
 
 	"github.com/ivantit66/onebase/internal/access"
 	"github.com/ivantit66/onebase/internal/auth"
+	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/query"
 )
 
@@ -16,6 +17,18 @@ func (r *Report) DeniedFixedQuerySource(user *auth.User, sources []query.SourceR
 		return access.DeniedReadSource(user, sources)
 	}
 	return r.deniedScopedQuerySource(user, sources, r.FixedQuerySourceRead)
+}
+
+// AllowsScopedDocumentChoice checks the fixed report's document grant. The
+// caller still applies mandatory row access before accepting a selection.
+func (r *Report) AllowsScopedDocumentChoice(user *auth.User, lookup access.EntityLookup, p Param, target *metadata.Entity) bool {
+	if r == nil || r.External || user == nil || target == nil || target.Kind != metadata.KindDocument ||
+		p.FormReferenceChoice == "" || p.Type != "reference:"+target.Name ||
+		!user.Has("report", r.Name, "run") ||
+		!access.HasMandatoryRowPolicy(user, lookup, string(target.Kind), target.Name, "read") {
+		return false
+	}
+	return r.DeniedFixedQuerySource(user, []query.SourceRef{{Kind: string(target.Kind), Name: target.Name}}) == ""
 }
 
 // DeniedOutputQuerySource checks compiled, fixed sources for the screen and

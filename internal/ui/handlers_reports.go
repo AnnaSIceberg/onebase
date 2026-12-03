@@ -703,6 +703,7 @@ type reportParamUI struct {
 	// ChoiceShowDeleted — ключ choice_show_deleted параметра.
 	ChoiceShowDeleted *bool
 	NativeChoice      bool
+	DocumentChoice    bool
 	// RefEntity — имя сущности (для IsRef), используется на UI для лупы
 	// в picker'е (открытие карточки через /ui/_ref-open/<entity>/<id>).
 	RefEntity string
@@ -806,6 +807,7 @@ func (s *Server) buildReportParams(ctx context.Context, lang string, params []re
 				ui.ChoiceShowDeleted = nil
 			}
 			if entity := s.reg.GetEntity(entityName); entity != nil {
+				ui.DocumentChoice = entity.Kind == metadata.KindDocument && p.FormReferenceChoice != ""
 				rows, _ := s.reportInitialChoiceOptions(ctx, p, params, values, entity, reports...)
 				ui.Opts = rows
 			}

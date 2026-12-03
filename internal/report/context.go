@@ -28,10 +28,15 @@ type CatalogNameSource struct {
 	Catalog      string `yaml:"catalog"`
 	Name         string `yaml:"name"`
 	AllowMissing bool   `yaml:"allow_missing,omitempty"`
+	FolderCode   string `yaml:"folder_code,omitempty"`
 }
 
 type catalogNameReader interface {
 	ReadCatalogNameReference(context.Context, *metadata.Entity, string) (uuid.UUID, int, error)
+}
+
+type catalogSubtreeReader interface {
+	ReadCatalogSubtree(context.Context, *metadata.Entity, string, string) ([]any, error)
 }
 
 func (p *Param) UnmarshalYAML(n *yaml.Node) error {
@@ -66,6 +71,10 @@ func (c *ParamContext) UnmarshalYAML(n *yaml.Node) error {
 		for i := 0; i < len(source.Content); i += 2 {
 			switch field := source.Content[i].Value; field {
 			case "catalog", "name":
+			case "folder_code":
+				if source.Content[i+1].Tag != "!!str" || strings.TrimSpace(source.Content[i+1].Value) == "" {
+					return fmt.Errorf("catalog_name folder_code requires a nonempty string")
+				}
 			case "allow_missing":
 				if source.Content[i+1].Tag != "!!bool" {
 					return fmt.Errorf("catalog_name allow_missing must be a boolean")
@@ -151,6 +160,9 @@ func catalogNameDescriptor(p Param, lookup access.EntityLookup) (*metadata.Entit
 	catalog := lookup.GetEntity(source.Catalog)
 	if catalog == nil || catalog.Kind != metadata.KindCatalog || !strings.EqualFold(p.Type, "reference:"+catalog.Name) {
 		return nil, fmt.Errorf("catalog_name parameter type must reference the configured catalog")
+	}
+	if source.FolderCode != "" && !catalog.Hierarchical {
+		return nil, fmt.Errorf("catalog_name folder_code requires a hierarchical catalog")
 	}
 	for _, field := range catalog.Fields {
 		if strings.EqualFold(field.Name, "Наименование") && field.Type == metadata.FieldTypeString && field.RefEntity == "" && !field.PII && !field.ReportPII {
@@ -260,11 +272,26 @@ func ResolveContextParams(ctx context.Context, rep *Report, input map[string]any
 			}
 		case p.Context.CatalogName != nil:
 			catalog, err := catalogNameDescriptor(p, lookup)
-			catalogReader, ok := reader.(catalogNameReader)
-			if err != nil || !ok {
+			if err != nil {
 				return nil, ErrContextUnavailable
 			}
 			source := p.Context.CatalogName
+			if source.FolderCode != "" {
+				subtree, ok := reader.(catalogSubtreeReader)
+				if !ok || !u.Has("catalog", catalog.Name, "read") {
+					return nil, ErrContextUnavailable
+				}
+				ids, err := subtree.ReadCatalogSubtree(ctx, catalog, source.Name, source.FolderCode)
+				if err != nil || (len(ids) == 0 && !source.AllowMissing) {
+					return nil, ErrContextUnavailable
+				}
+				value = ids
+				break
+			}
+			catalogReader, ok := reader.(catalogNameReader)
+			if !ok {
+				return nil, ErrContextUnavailable
+			}
 			id, count, err := catalogReader.ReadCatalogNameReference(ctx, catalog, source.Name)
 			if err != nil {
 				return nil, ErrContextUnavailable
