@@ -1882,13 +1882,10 @@ function obInitReportDelegates() {
       url.search = '';
       if (loadParams.dataset.obReportLoadParams === 'variant') {
         url.searchParams.set('__variant', loadParams.value);
-        url.searchParams.set('__preset', '__standard');
       } else {
         url.searchParams.set('__preset', loadParams.value);
-        if (loadParams.value === '__standard') {
-          var activeVariant = loadParams.form.elements.namedItem('__variant');
-          if (activeVariant) url.searchParams.set('__variant', activeVariant.value);
-        }
+        var activeVariant = loadParams.form.elements.namedItem('__variant');
+        if (activeVariant) url.searchParams.set('__variant', activeVariant.value);
       }
       window.location.assign(url.href);
       return;

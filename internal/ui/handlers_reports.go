@@ -46,17 +46,19 @@ func (s *Server) reportForm(w http.ResponseWriter, r *http.Request) {
 	}
 	user := currentUserLogin(r)
 	supportsSettings := reportSupportsRuntimeSettings(rep)
+	variant := s.reportPresetSource(r, rep)
 	var presets []storage.ReportPreset
 	if supportsSettings {
-		presets = loadReportPresets(r.Context(), s.store, rep.Name, user)
+		presets = s.reportPresetsForVariant(r.Context(), rep, variant, user)
 	}
 	activePresetID, explicitPreset := requestFormValue(r, "__preset")
-	if supportsSettings && s.store != nil && activePresetID == "" && (!explicitPreset || !rep.HasSavedParams()) {
-		if p, err := s.store.GetDefaultReportPreset(r.Context(), rep.Name, user); err == nil && p != nil {
-			activePresetID = p.ID
-		}
+	if activePresetID == "" && !rep.HasSavedParams() {
+		explicitPreset = false
 	}
-	activePreset := activeReportPreset(presets, activePresetID)
+	activePreset := selectReportPreset(presets, activePresetID, explicitPreset)
+	if activePreset != nil {
+		activePresetID = activePreset.ID
+	}
 	// Если у отчёта нет ни параметров, ни вариантов компоновки, ни пользовательских
 	// пресетов — строим сразу. Варианты/пресеты требуют формы с выбором.
 	autoReport := len(rep.InputParams()) == 0 && len(rep.Variants) == 0 && len(presets) == 0
@@ -66,17 +68,9 @@ func (s *Server) reportForm(w http.ResponseWriter, r *http.Request) {
 	}
 	// Умолчания видны сразу при открытии отчёта: поле «На дату» заполнено, и его
 	// можно изменить до первого построения.
-	variant, explicitVariant := requestFormValue(r, "__variant")
 	var saved *reportpkg.UserReportSettings
 	if activePreset != nil && rep.HasSavedParams() {
 		saved, _ = reportpkg.ParseUserSettings(activePreset.SettingsJSON)
-		if saved != nil {
-			if !explicitVariant {
-				variant = saved.Variant
-			} else if variant != saved.Variant {
-				activePreset, activePresetID = nil, ""
-			}
-		}
 	}
 	params := s.reportParamsWithSavedValues(r.Context(), rep, variant, saved)
 	defaults, derr := reportParamDefaults(params, s.constantResolver(r.Context()))
@@ -127,7 +121,8 @@ func (s *Server) reportParamsWithSavedValues(ctx context.Context, rep *reportpkg
 	}
 	params = slices.Clone(params)
 	for i, p := range params {
-		if value := settings.ParamValues[p.Name]; p.SaveInPreset && value != "" && s.canUseSavedReportRef(ctx, rep, p, value) {
+		value, present := settings.ParamValues[p.Name]
+		if p.SaveInPreset && present && (value == "" || s.canUseSavedReportRef(ctx, rep, p, value)) {
 			params[i].Default = value
 		}
 	}
@@ -273,11 +268,11 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 	var opAttrs []slog.Attr
 	defer func() { finish(opStatus, opRows, opTruncated, opAttrs...) }()
 	// Выбранный вариант компоновки (параметр __variant); пусто → основной.
-	variant := r.FormValue("__variant") //nolint:gosec // G120: предел тела ставит вызывающий обработчик; gosec видит только присваивание r.Body в той же функции
+	variant := s.reportPresetSource(r, rep)
 	user := currentUserLogin(r)
 	var presets []storage.ReportPreset
 	if reportSupportsRuntimeSettings(rep) {
-		presets = loadReportPresets(opCtx, s.store, rep.Name, user)
+		presets = s.reportPresetsForVariant(opCtx, rep, variant, user)
 	}
 	rs := s.reportSettingsForRequest(r, rep)
 	if rs.Err != nil {

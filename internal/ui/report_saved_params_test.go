@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -61,6 +60,7 @@ func TestReportFormSavedBranchAndAssignedDirections(t *testing.T) {
 		f.user.Roles[0].Permissions.Reports = map[string][]string{rep.Name: {"run"}}
 
 		path := "/ui/report/assignedbranches"
+		branchField := regexp.MustCompile(`(?s)<select[^>]+id="rp-Филиал"[^>]*>(.*?)</select>`)
 		selected := regexp.MustCompile(`<option value="([0-9a-f-]{36})"[^>]* selected`)
 		assertForm := func(query, want string) {
 			t.Helper()
@@ -69,8 +69,12 @@ func TestReportFormSavedBranchAndAssignedDirections(t *testing.T) {
 			if w.Code != http.StatusOK || !strings.Contains(body, `name="__preset_action" value="save_as"`) {
 				t.Fatalf("form %s: %d, controls=%v", query, w.Code, strings.Contains(body, "save_as"))
 			}
+			field := branchField.FindStringSubmatch(body)
+			if field == nil {
+				t.Fatalf("form %s has no branch field", query)
+			}
 			var got string
-			if match := selected.FindStringSubmatch(body); match != nil {
+			if match := selected.FindStringSubmatch(field[1]); match != nil {
 				got = match[1]
 			}
 			if got != want {
@@ -94,16 +98,51 @@ func TestReportFormSavedBranchAndAssignedDirections(t *testing.T) {
 		if w.Code != http.StatusSeeOther {
 			t.Fatalf("save: %d %s", w.Code, w.Body.String())
 		}
-		preset, err := db.GetDefaultReportPreset(f.ctx, rep.Name, f.user.Login)
+		preset, err := db.GetDefaultReportPreset(f.ctx, reportPresetKey(rep, "LPC"), f.user.Login)
 		if err != nil || preset == nil {
 			t.Fatalf("default preset: %v, %v", preset, err)
 		}
-		assertForm("", own.String())
-		assertForm("?__variant=", other.String())
+		assertForm("", other.String())
+		assertForm("?__variant=LPC", own.String())
 		assertForm("?__variant=LPC&__preset=__standard", other.String())
-		if w := f.request(http.MethodGet, fmt.Sprintf("%s?__preset=%s", path, preset.ID), nil); w.Code != http.StatusOK {
-			t.Fatalf("named variant: %d", w.Code)
+		assertForm("?__variant=LPC&__preset="+preset.ID, own.String())
+
+		w = f.request(http.MethodPost, path+"/settings/save", url.Values{
+			"__preset_action": {"save_as"}, "__preset_name": {"My variant"},
+			"__preset_default": {"1"}, "__variant": {""}, "Филиал": {own.String()},
+		})
+		if w.Code != http.StatusSeeOther {
+			t.Fatalf("save default for main: %d %s", w.Code, w.Body.String())
 		}
+		assertForm("", own.String())
+		assertForm("?__variant=LPC", own.String())
+
+		w = f.request(http.MethodPost, path+"/settings/save", url.Values{
+			"__preset_action": {"save_as"}, "__preset_name": {"Cleared"},
+			"__preset_default": {"1"}, "__variant": {"LPC"}, "Филиал": {""},
+		})
+		if w.Code != http.StatusSeeOther || !strings.Contains(w.Header().Get("Location"), "__variant=LPC") {
+			t.Fatalf("save cleared variant: %d %s", w.Code, w.Body.String())
+		}
+		assertForm("", own.String())
+		cleared, err := db.GetDefaultReportPreset(f.ctx, reportPresetKey(rep, "LPC"), f.user.Login)
+		if err != nil || cleared == nil || !strings.Contains(cleared.SettingsJSON, `"Филиал":""`) {
+			t.Fatalf("cleared branch is absent in the stored variant: %v, %v", cleared, err)
+		}
+		assertForm("?__variant=LPC", "")
+		assertForm("?__variant=LPC&__run=1", "")
+		assertForm("?__variant=LPC&__preset="+preset.ID, own.String())
+		assertForm("?__variant=LPC&__preset=__standard", other.String())
+
+		legacy, err := db.SaveReportPreset(f.ctx, storage.ReportPreset{
+			Report: rep.Name, User: f.user.Login, Name: "Legacy without branch",
+			IsDefault: true, SettingsJSON: `{"variant":"LPC"}`,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertForm("?__variant=LPC&__preset="+legacy, other.String())
+		assertForm("?__preset="+legacy, other.String())
 
 		f.user.Roles[0].Permissions.RowAccess.Catalogs = map[string]auth.RowPolicies{
 			branches.Name: {"read": {Field: "id", Op: "in", Value: auth.RowValue{UserCard: &rep.Params[0].DefaultIfUserCard.UserCard}}},

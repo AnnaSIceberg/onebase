@@ -90,6 +90,9 @@ func (s *Server) reportSettingsForRequest(r *http.Request, rep *reportpkg.Report
 		return reportSettingsRequest{}
 	}
 	preset, hasPreset := requestFormValue(r, "__preset")
+	if raw == "" && reportPresetsByVariant(rep) {
+		return s.variantReportSettings(r, rep, preset, hasPreset)
+	}
 	loaded, loadErr := resultfilter.ResolveSettings(r.Context(), s.store, rep.Name, currentUserLogin(r), raw, preset, hasPreset)
 	if loadErr != nil {
 		return reportSettingsRequest{Err: loadErr}
@@ -140,6 +143,103 @@ func loadReportPresets(ctx context.Context, store *storage.DB, report, user stri
 		out = append(out, p)
 	}
 	return out
+}
+
+// Only opted-in reports that combine several source variants need distinct
+// defaults. A qualified report key keeps their presets in the existing store.
+func reportPresetsByVariant(rep *reportpkg.Report) bool {
+	return rep.HasSavedParams() && len(rep.Variants) != 0
+}
+
+func reportPresetKey(rep *reportpkg.Report, variant string) string {
+	if reportPresetsByVariant(rep) {
+		return rep.Name + "/" + variant
+	}
+	return rep.Name
+}
+
+func (s *Server) reportPresetsForVariant(ctx context.Context, rep *reportpkg.Report, variant, user string) []storage.ReportPreset {
+	presets := loadReportPresets(ctx, s.store, reportPresetKey(rep, variant), user)
+	if !reportPresetsByVariant(rep) {
+		return presets
+	}
+	// Older presets used the report key. Keep them available for the source
+	// variant recorded in their settings until the user saves a scoped copy.
+	hasDefault := slices.ContainsFunc(presets, func(p storage.ReportPreset) bool { return p.IsDefault })
+	for _, legacy := range loadReportPresets(ctx, s.store, rep.Name, user) {
+		st, err := reportpkg.ParseUserSettings(legacy.SettingsJSON)
+		if err != nil || st == nil || st.Variant != variant {
+			continue
+		}
+		if slices.ContainsFunc(presets, func(p storage.ReportPreset) bool { return strings.EqualFold(p.Name, legacy.Name) }) {
+			continue
+		}
+		legacy.IsDefault = legacy.IsDefault && !hasDefault
+		presets = append(presets, legacy)
+	}
+	return presets
+}
+
+// Older links to a named preset contain only its ID. Its saved source
+// variant continues to work for that owner even without __variant in the URL.
+func (s *Server) reportPresetSource(r *http.Request, rep *reportpkg.Report) string {
+	variant, explicit := requestFormValue(r, "__variant")
+	if explicit || !reportPresetsByVariant(rep) || s.store == nil {
+		return variant
+	}
+	id := r.FormValue("__preset")
+	if id != "" && id != standardReportPresetID {
+		if legacy, err := s.store.GetReportPreset(r.Context(), rep.Name, currentUserLogin(r), id); err == nil && legacy != nil {
+			if settings, err := reportpkg.ParseUserSettings(legacy.SettingsJSON); err == nil && settings != nil {
+				return settings.Variant
+			}
+		}
+	}
+	return variant
+}
+
+func (s *Server) variantReportSettings(r *http.Request, rep *reportpkg.Report, preset string, hasPreset bool) reportSettingsRequest {
+	variant := s.reportPresetSource(r, rep)
+	if hasPreset && (preset == "" || preset == standardReportPresetID) {
+		return reportSettingsRequest{Settings: reportSettingsWithRequestVariant(r, nil), ActivePresetID: standardReportPresetID}
+	}
+	presets := s.reportPresetsForVariant(r.Context(), rep, variant, currentUserLogin(r))
+	if selected := selectReportPreset(presets, preset, hasPreset); selected != nil {
+		settings, err := resultfilter.ParseSettings(selected.SettingsJSON)
+		return reportSettingsRequest{Settings: settings, ActivePresetID: selected.ID, Err: err}
+	}
+	if hasPreset {
+		return reportSettingsRequest{Err: fmt.Errorf("вариант отчёта недоступен")}
+	}
+	key := reportPresetKey(rep, variant)
+	if s.store != nil {
+		raw, err := s.store.GetReportUserSettings(r.Context(), key, currentUserLogin(r))
+		if err != nil {
+			return reportSettingsRequest{Err: err}
+		}
+		settings, err := resultfilter.ParseSettings(raw)
+		if err == nil && settings == nil {
+			raw, err = s.store.GetReportUserSettings(r.Context(), rep.Name, currentUserLogin(r))
+			if err == nil {
+				settings, err = resultfilter.ParseSettings(raw)
+			}
+			if settings != nil && settings.Variant != variant {
+				settings = nil
+			}
+		}
+		return reportSettingsRequest{Settings: reportSettingsWithRequestVariant(r, settings), Err: err}
+	}
+	return reportSettingsRequest{Settings: reportSettingsWithRequestVariant(r, nil)}
+}
+
+func selectReportPreset(presets []storage.ReportPreset, id string, explicit bool) *storage.ReportPreset {
+	if explicit {
+		return activeReportPreset(presets, id)
+	}
+	if i := slices.IndexFunc(presets, func(p storage.ReportPreset) bool { return p.IsDefault }); i >= 0 {
+		return &presets[i]
+	}
+	return nil
 }
 
 func activeReportPreset(presets []storage.ReportPreset, id string) *storage.ReportPreset {
@@ -566,6 +666,9 @@ func reportRunURLAfterSettingsSave(name string, params []reportpkg.Param, r *htt
 	}
 	q := u.Query()
 	q.Set("__run", "1")
+	if variant, present := requestFormValue(r, "__variant"); present {
+		q.Set("__variant", variant)
+	}
 	if inlineTabularResult(r) {
 		q.Set("__ob_inline_tabular", "1")
 	}
@@ -597,11 +700,11 @@ func (s *Server) reportParamsToSave(ctx context.Context, r *http.Request, rep *r
 		if !p.SaveInPreset || rep.External {
 			continue
 		}
-		value, _ := reportParamRequestValue(r, p)
-		if value == "" {
+		value, present := reportParamRequestValue(r, p)
+		if !present {
 			continue
 		}
-		if !s.canUseSavedReportRef(ctx, rep, p, value) {
+		if value != "" && !s.canUseSavedReportRef(ctx, rep, p, value) {
 			return nil, fmt.Errorf("недоступное значение параметра %s", p.Name)
 		}
 		out[p.Name] = value
@@ -685,6 +788,15 @@ func (s *Server) reportSettingsSave(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, s.errText(r, err), http.StatusBadRequest)
 		return
 	}
+	variant := ""
+	if st != nil {
+		variant = st.Variant
+	}
+	if reportPresetsByVariant(rep) && variant != "" && !slices.ContainsFunc(rep.Variants, func(v reportpkg.ReportVariant) bool { return v.Name == variant }) {
+		http.Error(w, "вариант отчёта недоступен", http.StatusBadRequest)
+		return
+	}
+	presetKey := reportPresetKey(rep, variant)
 	canon := ""
 	if normalized := reportSettingsPanelState(rep, st); normalized != nil {
 		if action == "save" || action == "save_as" {
@@ -708,7 +820,7 @@ func (s *Server) reportSettingsSave(w http.ResponseWriter, r *http.Request) {
 	// Обратная совместимость: старые формы без __preset_action по-прежнему
 	// сохраняют единственную настройку в _settings.
 	if action == "" {
-		if err := s.store.SaveReportUserSettings(r.Context(), rep.Name, currentUserLogin(r), canon); err != nil {
+		if err := s.store.SaveReportUserSettings(r.Context(), presetKey, currentUserLogin(r), canon); err != nil {
 			s.serverError(w, r, err)
 			return
 		}
@@ -723,12 +835,16 @@ func (s *Server) reportSettingsSave(w http.ResponseWriter, r *http.Request) {
 
 	if presetID == standardReportPresetID {
 		presetID = ""
-		_ = s.store.DeleteReportPreset(r.Context(), rep.Name, user, standardReportPresetID)
+		_ = s.store.DeleteReportPreset(r.Context(), presetKey, user, standardReportPresetID)
 	}
 	if action == "save" && presetID != "" {
-		if p, err := s.store.GetReportPreset(r.Context(), rep.Name, user, presetID); err == nil && p != nil && p.ID != standardReportPresetID {
+		presets := s.reportPresetsForVariant(r.Context(), rep, variant, user)
+		if p := activeReportPreset(presets, presetID); p != nil {
 			if name == "" {
 				name = p.Name
+			}
+			if p.Report != presetKey {
+				presetID = ""
 			}
 		} else {
 			presetID = ""
@@ -737,14 +853,14 @@ func (s *Server) reportSettingsSave(w http.ResponseWriter, r *http.Request) {
 	if action == "save_as" {
 		presetID = ""
 	}
-	name = reportPresetNameOrDefault(r.Context(), s.store, rep.Name, user, name)
+	name = reportPresetNameOrDefault(r.Context(), s.store, presetKey, user, name)
 	if name == "" {
 		http.Error(w, s.errText(r, errReportPresetNameRequired), http.StatusBadRequest)
 		return
 	}
 	id, err := s.store.SaveReportPreset(r.Context(), storage.ReportPreset{
 		ID:           presetID,
-		Report:       rep.Name,
+		Report:       presetKey,
 		User:         user,
 		Name:         name,
 		SettingsJSON: canon,
@@ -771,13 +887,16 @@ func (s *Server) reportPresetDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	presetID := r.FormValue("__preset")
-	if presetID != "" && presetID != standardReportPresetID {
-		if err := s.store.DeleteReportPreset(r.Context(), rep.Name, currentUserLogin(r), presetID); err != nil {
+	variant := r.FormValue("__variant")
+	user := currentUserLogin(r)
+	presets := s.reportPresetsForVariant(r.Context(), rep, variant, user)
+	if p := activeReportPreset(presets, presetID); p != nil {
+		if err := s.store.DeleteReportPreset(r.Context(), p.Report, user, presetID); err != nil {
 			s.serverError(w, r, err)
 			return
 		}
 	}
-	http.Redirect(w, r, reportFormURLWithPreset(rep.Name, standardReportPresetID), http.StatusSeeOther)
+	http.Redirect(w, r, reportStandardFormURL(rep, variant), http.StatusSeeOther)
 }
 
 // reportSettingsReset удаляет рантайм-настройки текущего пользователя — возврат
@@ -790,11 +909,20 @@ func (s *Server) reportSettingsReset(w http.ResponseWriter, r *http.Request) {
 	if !s.requirePerm(w, r, "report", rep.Name, "run") {
 		return
 	}
-	if err := s.store.DeleteReportUserSettings(r.Context(), rep.Name, currentUserLogin(r)); err != nil {
+	variant := r.FormValue("__variant")
+	if err := s.store.DeleteReportUserSettings(r.Context(), reportPresetKey(rep, variant), currentUserLogin(r)); err != nil {
 		s.serverError(w, r, err)
 		return
 	}
-	http.Redirect(w, r, reportFormURLWithPreset(rep.Name, standardReportPresetID), http.StatusSeeOther)
+	http.Redirect(w, r, reportStandardFormURL(rep, variant), http.StatusSeeOther)
+}
+
+func reportStandardFormURL(rep *reportpkg.Report, variant string) string {
+	path := reportFormURLWithPreset(rep.Name, standardReportPresetID)
+	if reportPresetsByVariant(rep) {
+		path += "&__variant=" + url.QueryEscape(variant)
+	}
+	return path
 }
 
 func trustedPresetMeasure(candidates []reportpkg.Measure, requested reportpkg.Measure) (reportpkg.Measure, bool) {
