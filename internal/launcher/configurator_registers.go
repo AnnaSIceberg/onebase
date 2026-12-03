@@ -205,6 +205,8 @@ func saveInfoRegToFile(dir string, reg saveInfoReg, objTitles *map[string]string
 		if yaml.Unmarshal(raw, &existing) == nil {
 			reg.Title = existing.Title
 			reg.Recorder = existing.Recorder
+			reg.Internal = existing.Internal
+			reg.SharedReportMaxDate = existing.SharedReportMaxDate
 			if objTitles == nil {
 				reg.Titles = existing.Titles
 			}
@@ -250,6 +252,8 @@ func (h *handler) saveInfoRegToDB(ctx context.Context, b *Base, reg saveInfoReg,
 			// Titles перезаписываем только если форма прислала блок переводов.
 			reg.Title = existing.Title
 			reg.Recorder = existing.Recorder
+			reg.Internal = existing.Internal
+			reg.SharedReportMaxDate = existing.SharedReportMaxDate
 			if objTitles == nil {
 				reg.Titles = existing.Titles
 			}

@@ -267,6 +267,9 @@ func carryFieldKeys(f, old saveField) saveField {
 	if !f.ReportPII {
 		f.ReportPII = old.ReportPII
 	}
+	if !f.ListHidden {
+		f.ListHidden = old.ListHidden
+	}
 	if f.ChoiceShowDeleted == nil {
 		f.ChoiceShowDeleted = old.ChoiceShowDeleted
 	}

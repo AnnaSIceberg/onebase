@@ -71,3 +71,32 @@ func TestEffectiveAccessBareInterpreterDenies(t *testing.T) {
 		t.Fatalf("bare predicate=%v err=%v", result, err)
 	}
 }
+
+func TestMandatoryRowAccessSwitchThroughDSL(t *testing.T) {
+	db, reg, ctx := constantsFixture(t)
+	vars := Common{Ctx: ctx, Store: db, Reg: reg}.Build()
+	prog, err := parser.New(lexer.New(`Функция Test()
+Возврат ОбязательныйДоступКСтрокамВключен() И MandatoryRowAccessEnabled();
+КонецФункции`, "row_scope.os")).ParseProgram()
+	if err != nil {
+		t.Fatal(err)
+	}
+	disabled := false
+	for _, state := range []struct {
+		policy *auth.MandatoryRowAccess
+		want   bool
+	}{
+		{nil, false},
+		{&auth.MandatoryRowAccess{Enabled: &disabled}, false},
+		{&auth.MandatoryRowAccess{}, true},
+	} {
+		reg.SetMandatoryRowAccess(state.policy)
+		var result any
+		if err := interpreter.New().RunWithResult(prog.Procedures[0], &interpreter.MapThis{M: map[string]any{}}, &result, vars); err != nil {
+			t.Fatal(err)
+		}
+		if result != state.want {
+			t.Fatalf("switch=%v, want %v", result, state.want)
+		}
+	}
+}

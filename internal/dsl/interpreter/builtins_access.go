@@ -6,4 +6,6 @@ func init() {
 	deny := BuiltinFunc(func(_ []any, _ string, _ int) (any, error) { return false, nil })
 	builtins["естьправодоступа"] = deny
 	builtins["hasaccessright"] = deny
+	builtins["обязательныйдоступкстрокамвключен"] = deny
+	builtins["mandatoryrowaccessenabled"] = deny
 }

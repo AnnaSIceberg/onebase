@@ -55,8 +55,9 @@ type saveField struct {
 	// конфигурацию и не виден в `onebase check` — поле просто молча
 	// открывается всем ролям, которые про него не высказались. Полноту
 	// вложенных ключей сторожит TestSaveField_CoversAllRawKeys.
-	PII       bool `yaml:"pii,omitempty"`
-	ReportPII bool `yaml:"report_pii,omitempty"`
+	PII        bool `yaml:"pii,omitempty"`
+	ReportPII  bool `yaml:"report_pii,omitempty"`
+	ListHidden bool `yaml:"list_hidden,omitempty"`
 	// ChoiceShowDeleted — choice_show_deleted ссылочного реквизита. Редактор
 	// его не показывает, ключ переносится из прежнего состояния файла.
 	ChoiceShowDeleted *bool `yaml:"choice_show_deleted,omitempty"`
@@ -239,7 +240,9 @@ type saveInfoReg struct {
 	Dimensions []saveField       `yaml:"dimensions,omitempty"`
 	Resources  []saveField       `yaml:"resources,omitempty"`
 	// Recorder форма полей не редактирует: сохраняем подчинённость регистратору.
-	Recorder bool `yaml:"recorder,omitempty"`
+	Recorder            bool   `yaml:"recorder,omitempty"`
+	Internal            bool   `yaml:"internal,omitempty"`
+	SharedReportMaxDate string `yaml:"shared_report_max_date,omitempty"`
 	// Indexes форма не редактирует: переносится из файла как есть.
 	Indexes yaml.Node `yaml:"indexes,omitempty"`
 	List    yaml.Node `yaml:"list,omitempty"`

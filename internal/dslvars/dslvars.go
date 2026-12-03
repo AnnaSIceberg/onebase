@@ -272,6 +272,14 @@ func (c Common) Build() map[string]any {
 	accessRight := c.accessRightBuiltin(ctxSource)
 	vars["ЕстьПравоДоступа"] = accessRight
 	vars["HasAccessRight"] = accessRight
+	mandatoryScopeEnabled := interpreter.BuiltinFunc(func(args []any, _ string, _ int) (any, error) {
+		if len(args) != 0 {
+			return nil, fmt.Errorf("ОбязательныйДоступКСтрокамВключен не принимает аргументы")
+		}
+		return c.Reg.MandatoryRowAccess().IsEnabled(), nil
+	})
+	vars["ОбязательныйДоступКСтрокамВключен"] = mandatoryScopeEnabled
+	vars["MandatoryRowAccessEnabled"] = mandatoryScopeEnabled
 	return vars
 }
 
