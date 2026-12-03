@@ -136,7 +136,7 @@ func TestCheckFormBackground_ButtonSupported(t *testing.T) {
 }
 
 // ПолеВвода красит сам ввод: background и border_color у него действуют,
-// у других видов border_color игнорируется, нераспознанный цвет называется.
+// ГруппаФормы красит свою рамку. Другие виды игнорируют border_color.
 func TestCheckFormBackground_FieldColors(t *testing.T) {
 	field := func(bg, border string) *metadata.FormElement {
 		return &metadata.FormElement{Kind: metadata.FormElementField, Name: "ПолеПриёмДо",
@@ -151,8 +151,13 @@ func TestCheckFormBackground_FieldColors(t *testing.T) {
 	}
 	warns = CheckFormBackground(projWithElement(&metadata.FormElement{
 		Kind: metadata.FormElementGroupBox, Name: "Группа", BorderColor: "#e0a23a"}))
+	if len(warns) != 0 {
+		t.Fatalf("допустимый цвет рамки группы не должен предупреждать: %+v", warns)
+	}
+	warns = CheckFormBackground(projWithElement(&metadata.FormElement{
+		Kind: metadata.FormElementButton, Name: "Кнопка", BorderColor: "#e0a23a"}))
 	if len(warns) != 1 || warns[0].Code != "form.background-kind" {
-		t.Fatalf("border_color у группы должен быть назван игнорируемым: %+v", warns)
+		t.Fatalf("border_color у кнопки должен быть назван игнорируемым: %+v", warns)
 	}
 }
 
