@@ -45,7 +45,7 @@ function applyValues(controls) {
     'window.obSetManagedFormDirty = function(){ formEditState.revision++; };' +
     extract('controlSubmittable') + '\n' + extract('captureFormControlState') + '\n' + extract('_obMarkDirty') + '\n' +
     extract('managedRefParts') + '\n' + extract('ensureRefOption') + '\n' + extract('applyValues') +
-      '\nreturn {apply: applyValues, snapshot: function(){return captureFormControlState(document.getElementById("main-form"));}, edit: function(inp, value){ inp.value = value; _obMarkDirty({target: inp}); }};')(document, {});
+      '\nreturn {apply: applyValues, snapshot: function(){return captureFormControlState(document.getElementById("main-form"));}, edit: function(inp, value){ if (inp.type === "checkbox") inp.checked = value; else inp.value = value; _obMarkDirty({target: inp}); }};')(document, {});
 }
 
 test('набранное за время запроса не стирается эхом отправленного', () => {
@@ -57,6 +57,19 @@ test('набранное за время запроса не стирается 
   runtime.apply({Телефон: '(937)637-32-7'}, null, sent, before);
   assert.equal(phone.value, '(937)637-32-71');
 });
+
+for (const checked of [false, true]) {
+  test('поздний ответ по другому полю сохраняет новое состояние флажка: ' + !checked, () => {
+    const flag = {...input('true'), type: 'checkbox', checked};
+    const sent = new URLSearchParams(checked ? {ПоДокументам: 'true'} : {});
+    const runtime = applyValues({ПоДокументам: flag});
+    const before = runtime.snapshot();
+    runtime.edit(flag, !checked);
+    runtime.apply({ПоДокументам: checked}, null, sent, before);
+    assert.equal(flag.checked, !checked);
+    assert.equal(flag.value, 'true');
+  });
+}
 
 test('значение, изменённое сервером, применяется', () => {
   const field = input('пользователь');
