@@ -208,12 +208,19 @@ func allSchemas() map[string]map[string]any {
 			"default_if_user_card": map[string]any{
 				"type":                 "object",
 				"additionalProperties": false,
-				"required":             []string{"user_card", "reference_field", "equals", "value"},
+				"required":             []string{"user_card", "reference_field", "value"},
+				"oneOf": []map[string]any{
+					{"required": []string{"equals"}},
+					{"required": []string{"equals_any"}},
+				},
 				"properties": map[string]any{
 					"user_card":       reportScalarUserCardSchema(),
 					"reference_field": stringSchema("Ссылочный реквизит справочника из карточки пользователя"),
 					"equals":          stringSchema("UUID ссылки, при котором применяется умолчание"),
-					"value":           stringSchema("Умолчание для параметра даты"),
+					"equals_any": map[string]any{
+						"type": "array", "minItems": 1, "items": stringSchema("UUID ссылки, при котором применяется умолчание"),
+					},
+					"value": stringSchema("Умолчание для параметра даты"),
 				},
 			},
 			"options":    arrayOf(stringSchema("Значение")),
