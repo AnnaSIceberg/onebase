@@ -334,6 +334,7 @@ type FormElement struct {
 	// numeric or reference input, or the text of a label used as a layout spacer.
 	TitleHidden bool `yaml:"title_hidden,omitempty"`
 	// TotalsCaption replaces the managed grid’s default label in its totals row.
+	GridRowHeight int    `yaml:"grid_row_height,omitempty"` // высота строки SlickGrid в пикселях для этой табличной части
 	RowNumbers    bool   `yaml:"row_numbers,omitempty"`
 	WrapHeaders   bool   `yaml:"wrap_headers,omitempty"`
 	TotalsCaption string `yaml:"totals_caption,omitempty"`

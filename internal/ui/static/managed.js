@@ -5966,6 +5966,7 @@ function obGridColumnWidths(columns) {
     dataView.setItems(items);
 
     var readOnly = div.getAttribute("data-sg-ro") === "1";
+    var configuredRowHeight = Number(div.getAttribute("data-sg-row-height"));
     var options = {
       enableCellNavigation: true,
       enableColumnReorder: false,
@@ -5974,7 +5975,7 @@ function obGridColumnWidths(columns) {
       // по Enter / двойному клику / началу ввода (а не сразу по одиночному клику).
       autoEdit: false,
       autoHeight: false,
-      rowHeight: 28,
+      rowHeight: Number.isInteger(configuredRowHeight) && configuredRowHeight >= 20 && configuredRowHeight <= 40 ? configuredRowHeight : 28,
       headerRowHeight: 30,
       syncColumnCellResize: true,
       enableTextSelectionOnCells: true,
