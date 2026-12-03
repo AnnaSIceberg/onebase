@@ -5211,6 +5211,10 @@ function openItemPicker(payload, elementName, eventContext, request) {
       obPickerSearch.filters = Object.create(null);
       obPickerSearch.fields = Object.create(null);
     }
+    if (searchResponse && cfg.resetChecks) {
+      obPickerSearch.picked = {};
+      obPickerSearch.order = [];
+    }
     // Сохраняем ввод только существующих полей. Удалённые имена не должны
     // уходить в следующий Поиск/Выбор или блокировать сверку с appliedFields.
     var currentFields = Object.create(null);
@@ -5231,7 +5235,7 @@ function openItemPicker(payload, elementName, eventContext, request) {
     var hdrState = obPickerSearch.fields;
     var hdrBar = document.createElement('div');
     hdrBar.className = '_ip-head-fields';
-    hdrBar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px 14px;align-items:flex-end;margin-bottom:10px;padding:8px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:7px';
+    hdrBar.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:10px;padding:8px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:7px';
     var hdrRefresh = function () { obPickerSendSearch(obPickerSearch.query); };
     headerFields.forEach(function (f) {
       // Ответ подтверждает отправленные значения, а не ввод, сделанный пока
@@ -5250,13 +5254,14 @@ function openItemPicker(payload, elementName, eventContext, request) {
           !(f.options || []).some(function (o) { return o.value === hdrState[f.name]; })) known = false;
       if (!known) hdrState[f.name] = f.type === 'bool' ? !!f.value : (f.value == null ? '' : String(f.value));
       var label = document.createElement('label');
-      label.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:13px;color:#475569';
+      label.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:13px;color:#475569;margin:0';
       var caption = document.createElement('span');
       caption.textContent = f.title || f.name;
       var ctl;
       if (f.type === 'bool') {
         ctl = document.createElement('input');
         ctl.type = 'checkbox';
+        ctl.style.margin = '0';
         ctl.checked = !!hdrState[f.name];
         ctl.addEventListener('change', function () { hdrState[f.name] = !!ctl.checked; hdrRefresh(); });
         label.appendChild(ctl);
@@ -5298,13 +5303,15 @@ function openItemPicker(payload, elementName, eventContext, request) {
       }
       hdrBar.appendChild(label);
     });
-    var btnRefresh = document.createElement('button');
-    btnRefresh.type = 'button';
-    btnRefresh.className = '_ip-refresh';
-    btnRefresh.textContent = 'Обновить';
-    btnRefresh.style.cssText = 'padding:5px 14px;border:1px solid #e2e8f0;border-radius:6px;background:#fff;cursor:pointer;font-size:13px';
-    btnRefresh.addEventListener('click', hdrRefresh);
-    hdrBar.appendChild(btnRefresh);
+    if (!cfg.hideRefresh) {
+      var btnRefresh = document.createElement('button');
+      btnRefresh.type = 'button';
+      btnRefresh.className = '_ip-refresh';
+      btnRefresh.textContent = 'Обновить';
+      btnRefresh.style.cssText = 'padding:5px 14px;border:1px solid #e2e8f0;border-radius:6px;background:#fff;cursor:pointer;font-size:13px';
+      btnRefresh.addEventListener('click', hdrRefresh);
+      hdrBar.appendChild(btnRefresh);
+    }
     box.appendChild(hdrBar);
   }
   // Отборы (Конфиг.Отборы): выпадающий список значений колонки над таблицей.
@@ -5343,6 +5350,27 @@ function openItemPicker(payload, elementName, eventContext, request) {
     box.appendChild(filterBar);
   }
   box.appendChild(search);
+
+  var single = !!cfg.single;
+  var bulkChecks = !!cfg.bulkChecks && !single && !noSelect;
+  if (bulkChecks) {
+    var toolbar = document.createElement('div');
+    toolbar.className = '_ip-bulk-checks';
+    toolbar.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;margin-bottom:4px';
+    [
+      { title: 'Отметить все', mark: function () { return true; } },
+      { title: 'Снять все', mark: function () { return false; } },
+      { title: 'Инвертировать', mark: function (checked) { return !checked; } }
+    ].forEach(function (action) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn btn-secondary btn-sm';
+      button.textContent = action.title;
+      button.addEventListener('click', function () { applyRowChecks(action.mark, true); });
+      toolbar.appendChild(button);
+    });
+    box.appendChild(toolbar);
+  }
   var scroll = document.createElement('div');
   scroll.style.cssText = 'overflow:auto;flex:1;min-height:120px;border:1px solid #e2e8f0;border-radius:7px';
   var table = document.createElement('table');
@@ -5350,13 +5378,12 @@ function openItemPicker(payload, elementName, eventContext, request) {
   table.style.cssText = 'width:100%;font-size:13px;margin:0';
   var thead = document.createElement('thead');
   var htr = document.createElement('tr');
-  var single = !!cfg.single;
   var thCb = document.createElement('th');
   thCb.style.width = '34px';
   var cbAll = document.createElement('input');
   cbAll.type = 'checkbox';
   // «Выбрать всё» в режиме одного выбора отмечать нечего.
-  if (!single) thCb.appendChild(cbAll);
+  if (!single && !bulkChecks) thCb.appendChild(cbAll);
   if (!noSelect) htr.appendChild(thCb);
   cols.forEach(function (c) {
     var th = document.createElement('th');
@@ -5388,7 +5415,7 @@ function openItemPicker(payload, elementName, eventContext, request) {
     cb.type = single ? 'radio' : 'checkbox';
     if (single) cb.name = '_ip-choice';
     cb.className = '_ip-cb';
-    if (cfg.checkAll && !single) cb.checked = true;
+    if (!single && (cfg.checkAll || (r.checked && (!searchResponse || cfg.resetChecks)))) cb.checked = true;
     cb.onchange = function () {
       if (serverMode) rememberRow(tr);
       updateCounter();
@@ -5527,11 +5554,11 @@ function openItemPicker(payload, elementName, eventContext, request) {
   foot.style.cssText = 'margin-top:12px;display:flex;justify-content:flex-end;gap:8px';
   var btnCancel = document.createElement('button');
   btnCancel.type = 'button';
-  btnCancel.textContent = 'Отмена';
+  btnCancel.textContent = cfg.valueList ? 'Закрыть' : 'Отмена';
   btnCancel.style.cssText = 'padding:7px 18px;border:1px solid #e2e8f0;border-radius:7px;background:#f8fafc;cursor:pointer;font-size:13px';
   var btnOk = document.createElement('button');
   btnOk.type = 'button';
-  btnOk.textContent = single ? 'Выбрать' : 'Перенести в документ';
+  btnOk.textContent = single || cfg.valueList ? 'Выбрать' : 'Перенести в документ';
   btnOk.style.cssText = 'padding:7px 18px;border:1px solid #2563eb;border-radius:7px;background:#2563eb;color:#fff;cursor:pointer;font-size:13px;font-weight:600';
   foot.appendChild(btnCancel);
   if (noSelect) btnCancel.textContent = 'Закрыть';
@@ -5541,7 +5568,7 @@ function openItemPicker(payload, elementName, eventContext, request) {
   document.body.appendChild(modal);
   function checkedRows() {
     return Array.prototype.slice.call(tbody.querySelectorAll('._ip-cb')).filter(function (cb) {
-      return cb.checked && cb.closest('tr').style.display !== 'none';
+      return cb.checked && (bulkChecks || cb.closest('tr').style.display !== 'none');
     });
   }
   // rowObject — строка в том виде, в каком она уходит обработчику события Выбор.
@@ -5755,15 +5782,18 @@ function openItemPicker(payload, elementName, eventContext, request) {
   } else if (serverMode && !serverSearch && search.value) {
     applyVisibility();
   }
-  cbAll.addEventListener('change', function () {
-    if (single) return;
+  function applyRowChecks(mark, includeHidden) {
+    if (includeHidden && serverMode && (obPickerSearch.inFlight || obPickerSearch.pending !== null)) return;
     Array.prototype.forEach.call(tbody.rows, function (tr) {
-      if (tr.style.display === 'none') return;
+      if (!includeHidden && tr.style.display === 'none') return;
       var cb = tr.querySelector('._ip-cb');
-      if (cb) cb.checked = cbAll.checked;
+      if (cb) cb.checked = mark(cb.checked);
       if (serverMode) rememberRow(tr);
     });
     updateCounter();
+  }
+  cbAll.addEventListener('change', function () {
+    if (!single) applyRowChecks(function () { return cbAll.checked; }, false);
   });
   // Esc закрывает диалог тем же путём, что «Отмена»: общий обработчик Escape
   // зовёт modal._obClose, если он есть.

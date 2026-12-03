@@ -179,7 +179,7 @@ const tplManagedForm = `
   </div>
   {{end}}
 {{else if eq (str $el.Kind) "ГруппаФормы"}}
-  <fieldset class="form-group-box{{if eq $el.Orientation "horizontal"}} managed-group-horizontal{{end}}{{if $el.ScrollX}} managed-group-scrollx{{end}}{{if elEqualColumns $ctx $el}} ob-equal-columns{{end}}{{if $el.EqualColumnsWhen}} ob-equal-columns-conditional{{end}}{{if $el.Frameless}} ob-group-plain{{end}}"{{if $el.FitWindow}} data-ob-fit-group="1"{{end}}{{if hasHandler $el "ПослеОткрытия"}} data-ob-after-open="{{$el.Name}}"{{end}} data-ob-el="{{$el.Name}}"{{with elPath $ctx $el}} data-ob-el-path="{{.}}"{{end}}{{if $el.HiddenWhen}} data-ob-hidden-group="1"{{if elHiddenStyle $ctx $el}} disabled{{end}}{{end}} style="{{elHiddenStyle $ctx $el}}{{if $el.Frameless}}border:0;padding:0;margin:0;min-width:0;{{else}}border:1px solid var(--ob-form-standard-border,#e2e8f0);border-radius:8px;padding:12px 14px;margin-bottom:14px;{{end}}{{elPanelBackground $el}}{{elLayout $el}}">
+  <fieldset class="form-group-box{{if eq $el.Orientation "horizontal"}} managed-group-horizontal{{end}}{{if $el.ScrollX}} managed-group-scrollx{{end}}{{if $el.CompactRow}} managed-group-compact-row{{end}}{{if elEqualColumns $ctx $el}} ob-equal-columns{{end}}{{if $el.EqualColumnsWhen}} ob-equal-columns-conditional{{end}}{{if $el.Frameless}} ob-group-plain{{end}}"{{if $el.FitWindow}} data-ob-fit-group="1"{{end}}{{if hasHandler $el "ПослеОткрытия"}} data-ob-after-open="{{$el.Name}}"{{end}} data-ob-el="{{$el.Name}}"{{with elPath $ctx $el}} data-ob-el-path="{{.}}"{{end}}{{if $el.HiddenWhen}} data-ob-hidden-group="1"{{if elHiddenStyle $ctx $el}} disabled{{end}}{{end}} style="{{elHiddenStyle $ctx $el}}{{if $el.Frameless}}border:0;padding:0;margin:0;min-width:0;{{else}}border:1px solid var(--ob-form-standard-border,#e2e8f0);border-radius:8px;padding:12px 14px;margin-bottom:14px;{{end}}{{elPanelBackground $el}}{{elLayout $el}}">
     {{/* frame: false — только раскладка: без рамки, отступов и заголовка. */}}
     {{if and $el.TitleMap (not $el.Frameless)}}<legend class="ob-group-title" style="{{groupTitleStyle $ctx.Form}}padding:0 6px;font-size:13px">{{fieldTitleRU $el.TitleMap $el.Name}}</legend>{{end}}
     <div class="managed-group-body">
@@ -265,7 +265,7 @@ const tplManagedForm = `
   {{$fcVars := elFieldColorVars $el}}{{if $el.HiddenWhen}}<fieldset class="form-group ob-managed-control{{if elFill $el}} ob-el-fill{{end}}{{if $el.TextBold}} ob-text-bold{{end}}{{elFieldColorClass $el}}{{if elTextColor $el}} ob-text-colored{{end}}" data-ob-el="{{$el.Name}}" data-ob-control-fieldset="1"{{with elPath $ctx $el}} data-ob-el-path="{{.}}"{{end}}{{if elHiddenStyle $ctx $el}} disabled{{end}}{{$lay := elLayoutEx $ctx $el}}{{$tc := elTextColor $el}}{{if or $lay $fcVars $tc}} style="{{$lay}}{{$fcVars}}{{$tc}}"{{end}}>{{else}}<div class="form-group{{if elFill $el}} ob-el-fill{{end}}{{if $el.TextBold}} ob-text-bold{{end}}{{elFieldColorClass $el}}{{if elTextColor $el}} ob-text-colored{{end}}" data-ob-el="{{$el.Name}}"{{with elPath $ctx $el}} data-ob-el-path="{{.}}"{{end}}{{$lay := elLayout $el}}{{$tc := elTextColor $el}}{{if or $lay $fcVars $tc}} style="{{$lay}}{{$fcVars}}{{$tc}}"{{end}}>{{end}}
     {{$numberWithoutTitle := and $el.TitleHidden $f (eq (str $f.Type) "number")}}
     {{$refWithoutTitle := and $el.TitleHidden $f (isRef (str $f.Type))}}
-    <label{{if $numberWithoutTitle}} class="ob-field-label-hidden" for="managed-number-{{$el.Name}}"{{else if $refWithoutTitle}} class="ob-field-label-hidden" for="ref-{{$fn}}"{{end}}{{with fieldLabelStyle $el}} style="{{.}}"{{end}}>{{fieldTitleRU $el.TitleMap $fn}}{{if $effectiveReq}} <span style="color:#dc2626">*</span>{{end}}{{if and $el.Hint (not $el.HintInline)}} <span class="ob-hint" title="{{$el.Hint}}" aria-label="{{$el.Hint}}">ⓘ</span>{{end}}</label>
+    <label{{if $numberWithoutTitle}} class="ob-field-label-hidden" for="managed-number-{{$el.Name}}"{{else if $refWithoutTitle}} class="ob-field-label-hidden" for="ref-{{$fn}}"{{else if $el.TitleHidden}} class="ob-field-label-hidden"{{end}}{{with fieldLabelStyle $el}} style="{{.}}"{{end}}>{{fieldTitleRU $el.TitleMap $fn}}{{if $effectiveReq}} <span style="color:#dc2626">*</span>{{end}}{{if and $el.Hint (not $el.HintInline)}} <span class="ob-hint" title="{{$el.Hint}}" aria-label="{{$el.Hint}}">ⓘ</span>{{end}}</label>
     {{if $f}}
       {{if isRef (str $f.Type)}}
         <div class="managed-control-row" style="display:flex;gap:6px;align-items:center">
@@ -546,6 +546,11 @@ const tplManagedForm = `
   {{$tpName := canonicalFormTableName $ctx.Form $ctx.Entity (dpField $el.DataPath)}}
   {{$tpMeta := tablePartByName $ctx.Entity $tpName}}
   {{$tpRows := index $ctx.TablePartRows $tpName}}
+  {{if $el.TablePayloadOnly}}
+    {{if and (not $ro) $ctx.CanWrite}}
+    <input type="hidden" name="tp_json.{{$tpName}}" id="tp-json-{{$tpName}}" value="{{if $tpRows}}{{jsJSON $tpRows}}{{else}}[]{{end}}">
+    {{end}}
+  {{else}}
   {{$tpRef := tpChoiceRefOptions $ctx $el (index (tpNewRefOptions $ctx) $tpName)}}
   {{$tpEnum := index $ctx.TPEnumLabels $tpName}}
   {{$tpCmds := tpCommandButtons $el}}
@@ -798,6 +803,7 @@ const tplManagedForm = `
   {{end}}
   {{end}}
   </div>
+  {{end}}
 {{else if eq (str $el.Kind) "ПолеДаты"}}
   {{/* Нативный выбор ДАТЫ без времени (issue #150). Браузер показывает дату
        по локали (в ru — дд.ММ.гггг). Значение круглим до YYYY-MM-DD, что
@@ -1107,6 +1113,13 @@ main>.card{max-width:none}
    (260+12+260 против 482 доступных) и флажок переносился под поле — ровно там,
    где в 1С он стоит справа от поля. */
 .managed-group-horizontal>.managed-group-body>.form-group.managed-checkbox{align-self:flex-start;margin-top:27px;flex:0 0 auto;min-width:0}
+/* Compact rows use inline labels. The density offsets for top labels
+   would push buttons and checkboxes below their neighboring fields. */
+#main-form .managed-group-compact-row>.managed-group-body{align-items:center;flex-wrap:nowrap;gap:4px;padding-block:0;overflow-x:auto}
+#main-form .managed-group-compact-row:not(.managed-group-scrollx)>.managed-group-body>.form-group:not(.managed-checkbox){flex-shrink:1!important;min-width:48px!important}
+#main-form .managed-group-compact-row>.managed-group-body>:is(.managed-checkbox,.managed-btn,.managed-btn-layout){align-self:center;margin:0}
+#main-form .managed-group-compact-row>.managed-group-body>.form-decoration{white-space:nowrap;min-width:max-content!important;margin:0;padding-block:0!important}
+#main-form fieldset.managed-group-compact-row:not(.ob-group-plain){padding-block:2px!important;margin-block:0 3px!important}
 /* Нередактируемое поле — это ЗНАЧЕНИЕ, а не ввод: убираем стрелку списка и
    гасим рамку, чтобы результат команды не читался как незаполненное поле.
    Флажок и переключатель исключены: appearance:none стирает сам квадратик,

@@ -276,13 +276,16 @@ type FormElement struct {
 	TabularProgress        string `yaml:"tabular_progress,omitempty"`          // result attribute for a processor button
 	WorkbookSavePicker     string `yaml:"workbook_save_picker,omitempty"`      // XLSX picker default for a field or an override on a save button
 	WorkbookUpdateOnAnswer bool   `yaml:"workbook_update_on_answer,omitempty"` // trusted processor button may replace workbook on its own answer
-	WorkbookSave           bool   `yaml:"workbook_save,omitempty"`             // processor button saves the returned book locally
-	SingleFlight           bool   `yaml:"single_flight,omitempty"`             // ignore a second click before the first settles
-	TabularPlainRows       bool   `yaml:"tabular_plain_rows,omitempty"`
-	TabularCompact         bool   `yaml:"tabular_compact,omitempty"`
-	TabularResultTab       bool   `yaml:"tabular_result_tab,omitempty"`
-	TabularPeriodFrom      string `yaml:"tabular_period_from,omitempty"`
-	TabularPeriodTo        string `yaml:"tabular_period_to,omitempty"`
+	// MandatoryReadExceptRoles applies only during this built-in processor
+	// button's click, search and choice handlers.
+	MandatoryReadExceptRoles []string `yaml:"mandatory_read_except_roles,omitempty"`
+	WorkbookSave             bool     `yaml:"workbook_save,omitempty"` // processor button saves the returned book locally
+	SingleFlight             bool     `yaml:"single_flight,omitempty"` // ignore a second click before the first settles
+	TabularPlainRows         bool     `yaml:"tabular_plain_rows,omitempty"`
+	TabularCompact           bool     `yaml:"tabular_compact,omitempty"`
+	TabularResultTab         bool     `yaml:"tabular_result_tab,omitempty"`
+	TabularPeriodFrom        string   `yaml:"tabular_period_from,omitempty"`
+	TabularPeriodTo          string   `yaml:"tabular_period_to,omitempty"`
 
 	Children []*FormElement `yaml:"children,omitempty"`
 	Columns  []*FormElement `yaml:"columns,omitempty"` // план 183: колонки ТЧ с отбором
@@ -306,7 +309,9 @@ type FormElement struct {
 	// а прокручивается. Нужна ряду кнопок: перенос рвёт панель действий пополам,
 	// и половина кнопок читается как отдельный блок. По умолчанию перенос, как
 	// было.
-	ScrollX    bool   `yaml:"scroll_x,omitempty"`
+	ScrollX bool `yaml:"scroll_x,omitempty"`
+	// CompactRow centers controls without reserving room for a top label.
+	CompactRow bool   `yaml:"compact_row,omitempty"`
 	Background string `yaml:"background,omitempty"` // фон: ГруппаФормы (#1547), СтраницыФормы (весь набор с полосой закладок), Кнопка, у ПолеВвода — фон самого ввода; цвет проверяет csssafe.Color
 	// BorderColor — цвет рамки ввода ПолеВвода (вместе с background выделяет
 	// поле, как в ТЗ форм колл-центра); цвет проверяет csssafe.Color.
@@ -383,9 +388,13 @@ type FormElement struct {
 	// формы или шапки объекта, строковое значение которого заменяет заголовок
 	// колонки, пока оно не пусто. Обновляется и после событий формы — аналог
 	// Колонка.ТекстШапки 1С: шапка «1 пн … 31 ср» под выбранный месяц.
-	TitleFrom     string `yaml:"title_from,omitempty"`
-	UseGrid       bool   `yaml:"use_grid,omitempty"`       // (устар.) SlickGrid теперь включён по умолчанию
-	FixedRows     bool   `yaml:"fixed_rows,omitempty"`     // запрет изменения состава строк в интерфейсе ТЧ
+	TitleFrom string `yaml:"title_from,omitempty"`
+	UseGrid   bool   `yaml:"use_grid,omitempty"`   // (устар.) SlickGrid теперь включён по умолчанию
+	FixedRows bool   `yaml:"fixed_rows,omitempty"` // запрет изменения состава строк в интерфейсе ТЧ
+
+	// TablePayloadOnly keeps a named tabular part in form submissions while a separate control edits it.
+	TablePayloadOnly bool `yaml:"table_payload_only,omitempty"`
+
 	ResizeColumns bool   `yaml:"resize_columns,omitempty"` // личные ширины колонок HTML ValueTable
 	NoGrid        bool   `yaml:"no_grid,omitempty"`        // отключить SlickGrid у ТЧ (вернуть простую таблицу)
 	AutoSum       bool   `yaml:"auto_sum,omitempty"`       // ТЧ: авто Сумма = Количество × Цена по именам колонок — opt-in (#215.1)

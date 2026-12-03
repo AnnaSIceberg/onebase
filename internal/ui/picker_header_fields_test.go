@@ -121,3 +121,32 @@ func TestPicker_HeaderFieldsReachProcessorSearchHandler(t *testing.T) {
 		t.Fatalf("ПодборПоля в обработке: messages=%v error=%q", resp.Messages, resp.Error)
 	}
 }
+
+func TestPicker_ValueListKeepsServerChecks(t *testing.T) {
+	handler := `
+Процедура ПодборНажатие()
+    Колонки = Новый Массив;
+    Колонки.Добавить(Новый Структура("Имя,Заголовок,Тип", "Имя", "Направление", "string"));
+    Данные = Новый Массив;
+    Данные.Добавить(Новый Структура("Идентификатор,Имя,Отмечен", "one", "Свое направление", Истина));
+    Данные.Добавить(Новый Структура("Идентификатор,Имя,Отмечен", "two", "Другое направление", Ложь));
+    Конфиг = Новый Структура("Заголовок,ПолеОтметки,СписокЗначений,СбрасыватьОтметки,БезКнопкиОбновить,КомандыОтметок",
+        "Форма выбора направлений", "Отмечен", Истина, Истина, Истина, Истина);
+    ПоказатьПодбор(Данные, Колонки, Конфиг);
+КонецПроцедуры
+`
+	srv, ent := setupManagedEventsServer(t, handler, nil, []*metadata.FormElement{pickerHeaderButton()})
+	body := url.Values{
+		"_element": {"КнопкаПодбор"},
+		"_event":   {string(metadata.FormEventOnClick)},
+	}
+	resp := decodeFormEventResponse(t, executeFormEvent(t, srv, ent, body).Body.Bytes())
+	data := resp.PickerData
+	if data == nil || !data.Config.ValueList || !data.Config.ResetChecks ||
+		!data.Config.HideRefresh || !data.Config.BulkChecks || len(data.Rows) != 2 {
+		t.Fatalf("picker value list: %+v, error=%q", data, resp.Error)
+	}
+	if !data.Rows[0].Checked || data.Rows[1].Checked {
+		t.Fatalf("wanted only first row checked: %+v", data.Rows)
+	}
+}
