@@ -958,3 +958,25 @@ elements:
 		}
 	}
 }
+
+func TestLintYAML_SavedPhoneMenuKeys(t *testing.T) {
+	dir := t.TempDir()
+	mkFile(t, filepath.Join(dir, "forms", "задача", "объекта.form.yaml"), `schema: onebase.form/v1
+form:
+  name: ФормаОбъекта
+  kind: object
+  entity: Задача
+  saved_phone_match:
+    source_fields: [Телефон]
+    target_document: Заявка
+    target_fields: [Телефон]
+    link_command: ЗаявкиКлиента
+    link_menu: true
+    link_menu_read_only: true
+`)
+	for _, issue := range CheckLintYAML(dir) {
+		if issue.Code == "metadata.unvalidated-key" {
+			t.Fatalf("saved_phone_match: %+v", issue)
+		}
+	}
+}
