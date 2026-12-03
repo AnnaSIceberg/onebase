@@ -101,6 +101,8 @@ type pickerConfig struct {
 	ValueList bool `json:"valueList,omitempty"`
 	// ResetChecks reapplies the server defaults when picker header fields change.
 	ResetChecks bool `json:"resetChecks,omitempty"`
+	HideRefresh bool `json:"hideRefresh,omitempty"`
+	BulkChecks  bool `json:"bulkChecks,omitempty"`
 }
 
 // pickerHeaderField — поле шапки окна подбора (Конфиг.ПоляШапки).
@@ -212,6 +214,8 @@ func newPickerBuiltin(sink **pickerPayload) interpreter.BuiltinFunc {
 			p.Config.NoSelect = pickBool(dslField(args[2], "БезВыбора", "NoSelect"))
 			p.Config.ValueList = pickBool(dslField(args[2], "СписокЗначений", "ValueList"))
 			p.Config.ResetChecks = pickBool(dslField(args[2], "СбрасыватьОтметки", "ResetChecks"))
+			p.Config.HideRefresh = pickBool(dslField(args[2], "БезКнопкиОбновить", "HideRefresh"))
+			p.Config.BulkChecks = pickBool(dslField(args[2], "КомандыОтметок", "BulkChecks"))
 		}
 		*sink = p
 		return nil, nil

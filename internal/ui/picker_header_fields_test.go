@@ -130,8 +130,8 @@ func TestPicker_ValueListKeepsServerChecks(t *testing.T) {
     Данные = Новый Массив;
     Данные.Добавить(Новый Структура("Идентификатор,Имя,Отмечен", "one", "Свое направление", Истина));
     Данные.Добавить(Новый Структура("Идентификатор,Имя,Отмечен", "two", "Другое направление", Ложь));
-    Конфиг = Новый Структура("Заголовок,ПолеОтметки,СписокЗначений,СбрасыватьОтметки",
-        "Форма выбора направлений", "Отмечен", Истина, Истина);
+    Конфиг = Новый Структура("Заголовок,ПолеОтметки,СписокЗначений,СбрасыватьОтметки,БезКнопкиОбновить,КомандыОтметок",
+        "Форма выбора направлений", "Отмечен", Истина, Истина, Истина, Истина);
     ПоказатьПодбор(Данные, Колонки, Конфиг);
 КонецПроцедуры
 `
@@ -142,7 +142,8 @@ func TestPicker_ValueListKeepsServerChecks(t *testing.T) {
 	}
 	resp := decodeFormEventResponse(t, executeFormEvent(t, srv, ent, body).Body.Bytes())
 	data := resp.PickerData
-	if data == nil || !data.Config.ValueList || !data.Config.ResetChecks || len(data.Rows) != 2 {
+	if data == nil || !data.Config.ValueList || !data.Config.ResetChecks ||
+		!data.Config.HideRefresh || !data.Config.BulkChecks || len(data.Rows) != 2 {
 		t.Fatalf("picker value list: %+v, error=%q", data, resp.Error)
 	}
 	if !data.Rows[0].Checked || data.Rows[1].Checked {

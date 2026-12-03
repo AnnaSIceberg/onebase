@@ -306,7 +306,9 @@ type FormElement struct {
 	// а прокручивается. Нужна ряду кнопок: перенос рвёт панель действий пополам,
 	// и половина кнопок читается как отдельный блок. По умолчанию перенос, как
 	// было.
-	ScrollX    bool   `yaml:"scroll_x,omitempty"`
+	ScrollX bool `yaml:"scroll_x,omitempty"`
+	// CompactRow centers controls without reserving room for a top label.
+	CompactRow bool   `yaml:"compact_row,omitempty"`
 	Background string `yaml:"background,omitempty"` // фон: ГруппаФормы (#1547), СтраницыФормы (весь набор с полосой закладок), Кнопка, у ПолеВвода — фон самого ввода; цвет проверяет csssafe.Color
 	// BorderColor — цвет рамки ввода ПолеВвода (вместе с background выделяет
 	// поле, как в ТЗ форм колл-центра); цвет проверяет csssafe.Color.
