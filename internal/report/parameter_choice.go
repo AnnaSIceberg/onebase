@@ -30,8 +30,8 @@ func ValidateParamChoices(rep *Report, entities []*metadata.Entity) error {
 		if p.FormReferenceChoice != "" {
 			target, isReference := strings.CutPrefix(p.Type, "reference:")
 			e := byEntity[strings.ToLower(target)]
-			if !isReference || e == nil || e.Kind != metadata.KindCatalog || p.FormHidden || p.FormFilter || p.VisibleWhen != nil || p.Context != nil || p.Default != "" || p.DefaultIfUserCard != nil {
-				return fmt.Errorf("parameter %s: form_reference_choice requires an editable catalog reference without a default", p.Name)
+			if !isReference || e == nil || (e.Kind != metadata.KindCatalog && e.Kind != metadata.KindDocument) || p.FormHidden || p.FormFilter || p.VisibleWhen != nil || p.Context != nil || p.Default != "" || p.DefaultIfUserCard != nil {
+				return fmt.Errorf("parameter %s: form_reference_choice requires an editable catalog or document reference without a default", p.Name)
 			}
 			group := groups[p.FormReferenceChoice]
 			if group == nil {
@@ -39,7 +39,7 @@ func ValidateParamChoices(rep *Report, entities []*metadata.Entity) error {
 				groups[p.FormReferenceChoice] = group
 			}
 			if group[e.Name] {
-				return fmt.Errorf("reference choice %s: duplicate catalog %s", p.FormReferenceChoice, e.Name)
+				return fmt.Errorf("reference choice %s: duplicate entity %s", p.FormReferenceChoice, e.Name)
 			}
 			group[e.Name] = true
 		}
@@ -92,7 +92,7 @@ func ValidateParamChoices(rep *Report, entities []*metadata.Entity) error {
 	}
 	for label, group := range groups {
 		if len(group) < 2 {
-			return fmt.Errorf("reference choice %s requires at least two catalog parameters", label)
+			return fmt.Errorf("reference choice %s requires at least two reference parameters", label)
 		}
 	}
 	visiting, done := map[string]bool{}, map[string]bool{}
@@ -125,7 +125,7 @@ func ValidateParamChoices(rep *Report, entities []*metadata.Entity) error {
 	return nil
 }
 
-// ValidateReferenceChoices requires a single value across the alternative catalog inputs.
+// ValidateReferenceChoices requires a single value across the alternative reference inputs.
 func ValidateReferenceChoices(params []Param, values map[string]any) error {
 	seen := make(map[string]bool)
 	for _, p := range params {

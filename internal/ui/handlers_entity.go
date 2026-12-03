@@ -17,6 +17,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/ivantit66/onebase/internal/access"
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
 	"github.com/ivantit66/onebase/internal/entityservice"
@@ -1411,11 +1412,20 @@ func (s *Server) refOptionsJSON(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, s.tr(s.resolveLang(r), "Сущность не найдена")+": "+name, http.StatusNotFound)
 		return
 	}
-	if !s.can(r, string(ent.Kind), ent.Name, "read") {
+	objectRead := s.can(r, string(ent.Kind), ent.Name, "read")
+	if !objectRead && r.URL.Query().Get("form_kind") != reportChoiceKind {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
 	choice, err := s.resolveChoiceRequest(r, ent)
+	if !objectRead {
+		if err != nil || choice == nil || !choice.ReportSourceRead {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		ctx := access.WithReportOutput(r.Context())
+		r = r.WithContext(context.WithValue(ctx, reportChoiceSourceKey{}, ent))
+	}
 	if err != nil {
 		http.Error(w, "invalid choice context: "+err.Error(), http.StatusBadRequest)
 		return
@@ -1446,7 +1456,11 @@ func (s *Server) refOptionsJSON(w http.ResponseWriter, r *http.Request) {
 	// справочника без владельца выдача ПУСТА — и это ответ, а не ошибка: сначала
 	// контрагент, потом договор. Связи параметров выбора (план 170) едут своим
 	// контрактом choice и в flt не попадают.
-	base, fltOK := refOptionsFilters(ent, r.URL.Query().Get("flt"), storage.ListParams{})
+	rawFilter := r.URL.Query().Get("flt")
+	if !objectRead {
+		rawFilter = ""
+	}
+	base, fltOK := refOptionsFilters(ent, rawFilter, storage.ListParams{})
 	if choice == nil && r.URL.Query().Get("report_groups") == "1" {
 		if !ent.Hierarchical || ent.Kind != metadata.KindCatalog {
 			http.Error(w, "not a hierarchical catalog", http.StatusBadRequest)
@@ -1542,6 +1556,11 @@ func (s *Server) refOptionsJSON(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if choice != nil && choice.ReportParam != nil {
+		if choice.ReportSourceRead {
+			for _, row := range items {
+				row["_label"] = s.reportOutputRecordLabel(r.Context(), ent, row)
+			}
+		}
 		s.reportChoiceLabels(r.Context(), *choice.ReportParam, ent, items)
 		// A report picker returns only its public option representation.
 		for i, row := range items {

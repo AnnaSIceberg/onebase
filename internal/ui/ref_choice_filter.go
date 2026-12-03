@@ -45,9 +45,10 @@ type resolvedChoiceRequest struct {
 	Selected   *uuid.UUID
 	// StyleParams — флаги оформления строк выбора (choice_style_params поля),
 	// вычисленные сервером из присланных значений формы.
-	StyleParams map[string]bool
-	ReportParam *reportpkg.Param
-	KPIChoice   *metadata.FormKPIChoice
+	StyleParams      map[string]bool
+	ReportParam      *reportpkg.Param
+	ReportSourceRead bool
+	KPIChoice        *metadata.FormKPIChoice
 	// Folders — элемент объявил choice_folders: группы справочника остаются в
 	// выдаче. Признак берётся из метаданных формы, а не из запроса браузера.
 	Folders bool

@@ -28,6 +28,9 @@ func (s *Server) rowDecision(ctx context.Context, entity *metadata.Entity, op st
 	if entity == nil {
 		return access.Decision{}, nil
 	}
+	if op == "read" && reportChoiceSourceRead(ctx, entity) {
+		return access.QuerySourceReadDecision(ctx, auth.UserFromContext(ctx), string(entity.Kind), entity.Name, entity, access.RuntimeContext(s.reg, s.store))
+	}
 	return s.rowDecisionFor(ctx, string(entity.Kind), entity.Name, op, entity)
 }
 
@@ -599,6 +602,14 @@ func (s *Server) rowFilterFor(ctx context.Context, entity *metadata.Entity, op s
 	params.RowFilterEvaluated = true // план 79F: строковый доступ вычислен
 	if op == "read" && (params.Search != "" || len(params.Filters) > 0) {
 		params.PrivateListFields = access.ListPrivateFields(auth.UserFromContext(ctx), entity)
+		if reportChoiceSourceRead(ctx, entity) {
+			if params.PrivateListFields == nil {
+				params.PrivateListFields = make(map[string]bool)
+			}
+			for field := range access.ReportOutputDecisions(entity) {
+				params.PrivateListFields[strings.ToLower(field)] = true
+			}
+		}
 	}
 	return params, nil
 }
