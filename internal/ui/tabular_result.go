@@ -564,8 +564,12 @@ func (s *Server) runTabularReport(w http.ResponseWriter, r *http.Request, rep *r
 	if err != nil {
 		return err
 	}
-	count := len(rows)
-	path, err := s.publishTabular(w, r, tabularScope{Kind: "report", Name: rep.Name, Period: reportPeriodCaption(rep, params), ReportRows: &count, MandatoryRowSnapshot: snapshot}, doc)
+	count := doc.ReportRows
+	if count == nil {
+		inputRows := len(rows)
+		count = &inputRows
+	}
+	path, err := s.publishTabular(w, r, tabularScope{Kind: "report", Name: rep.Name, Period: reportPeriodCaption(rep, params), ReportRows: count, MandatoryRowSnapshot: snapshot}, doc)
 	if err != nil {
 		return err
 	}

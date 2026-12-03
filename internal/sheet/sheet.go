@@ -207,6 +207,7 @@ type Document struct {
 	Cells               map[CellKey]*Cell // (row,col) -> cell
 	RowCount            int
 	ColCount            int
+	ReportRows          *int // Displayed data rows, when set by the report.
 	// ColWidths/RowHeights — размеры колонок/строк (1-based индекс → размер в px).
 	// ШиринаКолонки/ВысотаСтроки пишут сюда, НЕ материализуя ячейки; HTML-рендер
 	// накладывает их на колонку/строку целиком. PDF-рендер конвертирует px → мм.
