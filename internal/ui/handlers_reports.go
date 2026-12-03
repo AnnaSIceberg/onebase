@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -49,8 +50,8 @@ func (s *Server) reportForm(w http.ResponseWriter, r *http.Request) {
 	if supportsSettings {
 		presets = loadReportPresets(r.Context(), s.store, rep.Name, user)
 	}
-	activePresetID := r.FormValue("__preset")
-	if supportsSettings && s.store != nil && activePresetID == "" {
+	activePresetID, explicitPreset := requestFormValue(r, "__preset")
+	if supportsSettings && s.store != nil && activePresetID == "" && (!explicitPreset || !rep.HasSavedParams()) {
 		if p, err := s.store.GetDefaultReportPreset(r.Context(), rep.Name, user); err == nil && p != nil {
 			activePresetID = p.ID
 		}
@@ -65,8 +66,20 @@ func (s *Server) reportForm(w http.ResponseWriter, r *http.Request) {
 	}
 	// Умолчания видны сразу при открытии отчёта: поле «На дату» заполнено, и его
 	// можно изменить до первого построения.
-	variant := r.FormValue("__variant")
-	defaults, derr := reportParamDefaults(s.reportParamsForVariant(r.Context(), rep, variant), s.constantResolver(r.Context()))
+	variant, explicitVariant := requestFormValue(r, "__variant")
+	var saved *reportpkg.UserReportSettings
+	if activePreset != nil && rep.HasSavedParams() {
+		saved, _ = reportpkg.ParseUserSettings(activePreset.SettingsJSON)
+		if saved != nil {
+			if !explicitVariant {
+				variant = saved.Variant
+			} else if variant != saved.Variant {
+				activePreset, activePresetID = nil, ""
+			}
+		}
+	}
+	params := s.reportParamsWithSavedValues(r.Context(), rep, variant, saved)
+	defaults, derr := reportParamDefaults(params, s.constantResolver(r.Context()))
 	if derr != nil {
 		s.serverError(w, r, derr)
 		return
@@ -105,6 +118,20 @@ func (s *Server) reportRun(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) reportParamsForVariant(ctx context.Context, rep *reportpkg.Report, variant string) []reportpkg.Param {
 	return reportpkg.ResolveReportParamDefaults(ctx, rep, variant, s.store, s.reg)
+}
+
+func (s *Server) reportParamsWithSavedValues(ctx context.Context, rep *reportpkg.Report, variant string, settings *reportpkg.UserReportSettings) []reportpkg.Param {
+	params := s.reportParamsForVariant(ctx, rep, variant)
+	if !rep.HasSavedParams() || settings == nil || settings.Variant != variant || len(settings.ParamValues) == 0 {
+		return params
+	}
+	params = slices.Clone(params)
+	for i, p := range params {
+		if value := settings.ParamValues[p.Name]; p.SaveInPreset && value != "" && s.canUseSavedReportRef(ctx, rep, p, value) {
+			params[i].Default = value
+		}
+	}
+	return params
 }
 
 // constantResolver — источник значений констант для подстановки
@@ -280,7 +307,8 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 	if settings != nil {
 		variant = settings.Variant
 	}
-	paramValues, err := reportParamValuesFromRequest(r, s.reportParamsForVariant(opCtx, rep, variant), s.constantResolver(opCtx))
+	params := s.reportParamsWithSavedValues(opCtx, rep, variant, settings)
+	paramValues, err := reportParamValuesFromRequest(r, params, s.constantResolver(opCtx))
 	if err != nil {
 		opStatus = "error"
 		s.serverError(w, r, err)
@@ -891,7 +919,7 @@ func (s *Server) reportExportRows(ctx context.Context, r *http.Request, rep *rep
 	if stats != nil {
 		stats.composition = comp
 	}
-	paramValues, err := s.reportExportParamValues(ctx, r, rep, variant)
+	paramValues, err := s.reportExportParamValues(ctx, r, rep, variant, settings)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -980,8 +1008,8 @@ func (s *Server) reportExportRows(ctx context.Context, r *http.Request, rep *rep
 	return cols, flat, nil
 }
 
-func (s *Server) reportExportParamValues(ctx context.Context, r *http.Request, rep *reportpkg.Report, variant string) (map[string]any, error) {
-	params := s.reportParamsForVariant(ctx, rep, variant)
+func (s *Server) reportExportParamValues(ctx context.Context, r *http.Request, rep *reportpkg.Report, variant string, settings *reportpkg.UserReportSettings) (map[string]any, error) {
+	params := s.reportParamsWithSavedValues(ctx, rep, variant, settings)
 	paramValues := make(map[string]any, len(params))
 	// Ссылка выгрузки — снимок формы: reportParamQuery выкладывает в неё ВСЕ
 	// объявленные параметры, включая пустые. Поэтому здесь работает то же

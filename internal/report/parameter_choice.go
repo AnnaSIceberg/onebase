@@ -27,6 +27,13 @@ func ValidateParamChoices(rep *Report, entities []*metadata.Entity) error {
 	}
 	groups := make(map[string]map[string]bool)
 	for _, p := range rep.Params {
+		if p.SaveInPreset {
+			target, ref := strings.CutPrefix(p.Type, "reference:")
+			e := byEntity[strings.ToLower(target)]
+			if rep.External || !ref || e == nil || e.Kind != metadata.KindCatalog || p.FormHidden || p.Context != nil || p.FormReferenceChoice != "" {
+				return fmt.Errorf("parameter %s: save_in_preset requires an editable configuration catalog reference", p.Name)
+			}
+		}
 		if p.FormReferenceChoice != "" {
 			target, isReference := strings.CutPrefix(p.Type, "reference:")
 			e := byEntity[strings.ToLower(target)]

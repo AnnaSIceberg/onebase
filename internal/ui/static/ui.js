@@ -1876,6 +1876,23 @@ function obInitReportDelegates() {
     if (levels) levels.dataset.edited = '1';
     var measures = e.target.closest('#rs-measures');
     if (measures) measures.dataset.edited = '1';
+    var loadParams = e.target.closest('[data-ob-report-load-params]');
+    if (loadParams) {
+      var url = new URL(window.location.href);
+      url.search = '';
+      if (loadParams.dataset.obReportLoadParams === 'variant') {
+        url.searchParams.set('__variant', loadParams.value);
+        url.searchParams.set('__preset', '__standard');
+      } else {
+        url.searchParams.set('__preset', loadParams.value);
+        if (loadParams.value === '__standard') {
+          var activeVariant = loadParams.form.elements.namedItem('__variant');
+          if (activeVariant) url.searchParams.set('__variant', activeVariant.value);
+        }
+      }
+      window.location.assign(url.href);
+      return;
+    }
     var preset = e.target.closest('[data-ob-report-preset-submit]');
     if (preset) {
       obReportSubmitSelect(preset, false);
