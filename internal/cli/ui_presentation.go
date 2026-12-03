@@ -22,6 +22,7 @@ func applyAppUIPresentation(dst *ui.Config, app *project.AppConfig) {
 	}
 	dst.NavigationByType = settings.NavigationByType
 	dst.HideHomeNavigation = settings.HideHomeNavigation
+	dst.CompactHeader = settings.CompactHeader
 	dst.UIRoles = settings.Roles
 	dst.UIExceptRoles = settings.ExceptRoles
 	dst.UIFormRoles = settings.FormRoles

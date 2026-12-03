@@ -214,6 +214,7 @@ type UIConfig struct {
 
 	HideHomeNavigation      bool               `yaml:"hide_home_navigation,omitempty"`
 	NavigationByType        bool               `yaml:"navigation_by_type,omitempty"`
+	CompactHeader           bool               `yaml:"compact_header,omitempty"`
 	ReportRoles             []string           `yaml:"report_roles,omitempty"`
 	ReportExceptRoles       []string           `yaml:"report_except_roles,omitempty"`
 	ReportDensity           string             `yaml:"report_density,omitempty"`

@@ -69,6 +69,7 @@ type Config struct {
 	UIRoles             []string
 	HideHomeNavigation  bool
 	NavigationByType    bool
+	CompactHeader       bool
 	UIExceptRoles       []string
 	DefaultFormDensity  string
 	Mailer              *mailer.Mailer
