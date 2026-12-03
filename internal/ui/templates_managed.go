@@ -1115,9 +1115,10 @@ main>.card{max-width:none}
 .managed-group-horizontal>.managed-group-body>.form-group.managed-checkbox{align-self:flex-start;margin-top:27px;flex:0 0 auto;min-width:0}
 /* Compact rows use inline labels. The density offsets for top labels
    would push buttons and checkboxes below their neighboring fields. */
-#main-form .managed-group-compact-row>.managed-group-body{align-items:center;gap:4px;padding-block:0}
+#main-form .managed-group-compact-row>.managed-group-body{align-items:center;flex-wrap:nowrap;gap:4px;padding-block:0;overflow-x:auto}
+#main-form .managed-group-compact-row:not(.managed-group-scrollx)>.managed-group-body>.form-group:not(.managed-checkbox){flex-shrink:1!important;min-width:48px!important}
 #main-form .managed-group-compact-row>.managed-group-body>:is(.managed-checkbox,.managed-btn,.managed-btn-layout){align-self:center;margin:0}
-#main-form .managed-group-compact-row>.managed-group-body>.form-decoration{white-space:nowrap;margin:0;padding-block:0!important}
+#main-form .managed-group-compact-row>.managed-group-body>.form-decoration{white-space:nowrap;min-width:max-content!important;margin:0;padding-block:0!important}
 #main-form fieldset.managed-group-compact-row:not(.ob-group-plain){padding-block:2px!important;margin-block:0 3px!important}
 /* Нередактируемое поле — это ЗНАЧЕНИЕ, а не ввод: убираем стрелку списка и
    гасим рамку, чтобы результат команды не читался как незаполненное поле.
