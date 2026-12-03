@@ -538,6 +538,7 @@ window.obManagedApplyHints = obManagedApplyHints;
     Array.prototype.forEach.call(form.querySelectorAll('[name]'), function(inp){
       state.set(inp, {
         value: inp.value,
+        checked: inp.checked,
         revision: controlEditRevisions.get(inp) || 0,
         editable: controlSubmittable(inp) && !inp.readOnly && inp.type !== 'hidden'
       });
@@ -569,13 +570,17 @@ window.obManagedApplyHints = obManagedApplyHints;
       // отправляла старое значение обратно (#1759).
       const controls = Array.prototype.slice.call(form.querySelectorAll('[name="' + key + '"]'));
       var newerInput = null;
+      var newerCheckbox = null;
       if (sent && controlState) {
         controls.forEach(function(inp){
           var before = controlState.get(inp);
           var revision = controlEditRevisions.get(inp) || 0;
-          if (before && before.editable && inp.type !== 'radio' && inp.type !== 'checkbox' &&
-              revision > before.revision && inp.value !== before.value &&
-              (!newerInput || revision > newerInput.revision)) {
+          if (!before || !before.editable || revision <= before.revision || inp.type === 'radio') return;
+          if (inp.type === 'checkbox') {
+            if (inp.checked !== before.checked && (!newerCheckbox || revision > newerCheckbox.revision)) {
+              newerCheckbox = {checked: inp.checked, revision: revision};
+            }
+          } else if (inp.value !== before.value && (!newerInput || revision > newerInput.revision)) {
             newerInput = {value: inp.value, revision: revision};
           }
         });
@@ -587,7 +592,9 @@ window.obManagedApplyHints = obManagedApplyHints;
         // него ломала бы переключатель. Отметку выставил applyRadioValue.
         if (inp.type === 'radio') return;
         if (inp.type === 'checkbox') {
-          inp.checked = v === true || v === 'true' || v === 1;
+          var checked = v === true || v === 'true' || v === 1;
+          // An unchecked checkbox has no entry in FormData.
+          inp.checked = newerCheckbox && checked === (sent.get(k) === 'true') ? newerCheckbox.checked : checked;
           return;
         }
         var ref = managedRefParts(v);
