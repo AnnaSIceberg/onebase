@@ -143,6 +143,17 @@ func TestReportFormSavedBranchAndAssignedDirections(t *testing.T) {
 		}
 		assertForm("?__variant=LPC&__preset="+legacy, other.String())
 		assertForm("?__preset="+legacy, other.String())
+		assertForm("?__preset="+legacy+"&__run=1", other.String())
+
+		w = f.request(http.MethodPost, path+"/settings/save", url.Values{
+			"__preset_action": {"save"}, "__preset": {legacy}, "__variant": {"LPC"}, "Филиал": {own.String()},
+		})
+		if w.Code != http.StatusSeeOther || !strings.Contains(w.Header().Get("Location"), "__preset="+legacy) {
+			t.Fatalf("edit legacy variant: %d %s", w.Code, w.Body.String())
+		}
+		assertForm("?__preset="+legacy, own.String())
+		assertForm("?__preset="+legacy+"&__run=1", own.String())
+		assertForm("?__variant=LPC", "")
 
 		f.user.Roles[0].Permissions.RowAccess.Catalogs = map[string]auth.RowPolicies{
 			branches.Name: {"read": {Field: "id", Op: "in", Value: auth.RowValue{UserCard: &rep.Params[0].DefaultIfUserCard.UserCard}}},
