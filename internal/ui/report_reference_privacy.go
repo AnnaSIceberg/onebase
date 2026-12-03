@@ -206,6 +206,10 @@ func (s *Server) validateReportReferenceChoice(ctx context.Context, p reportpkg.
 		return !ok || !decision.Masked()
 	}
 	for _, filter := range p.ChoiceFilter {
+		if filter.ExcludeIfReferencedBy != "" {
+			// Incoming references are validated by reportChoicePredicates.
+			continue
+		}
 		field, ok := entityFieldByName(target, filter.Field)
 		if !ok || field.RefEntity == "" || !allowed(field.Name) {
 			return fmt.Errorf("report reference filter is unavailable")
