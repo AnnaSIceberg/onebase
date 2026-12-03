@@ -6424,6 +6424,12 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 			tr.activateSelect(scopeID)
 		}
 		upper := upperFast(t.val)
+		if t.kind == tIdent && upper == "В" && tr.keywordAt(tr.pos+1, "ИЕРАРХИИ") {
+			if err := tr.emitCatalogHierarchy(); err != nil {
+				return Result{}, err
+			}
+			continue
+		}
 
 		// Source type: TypeName.EntityName[.VirtualTable(args)] → table or subquery
 		if t.kind == tIdent && isSourceType(upper) &&
