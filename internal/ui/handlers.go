@@ -1160,7 +1160,7 @@ func (s *Server) allFunctions(w http.ResponseWriter, r *http.Request) {
 		"Catalogs":      catalogs,
 		"Documents":     documents,
 		"Registers":     s.reg.Registers(),
-		"InfoRegisters": s.reg.InfoRegisters(),
+		"InfoRegisters": s.reg.PublicInfoRegisters(),
 		"Enums":         s.reg.Enums(),
 		"Reports":       s.reg.Reports(),
 		"Processors":    s.reg.Processors(),

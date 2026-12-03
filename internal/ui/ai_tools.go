@@ -115,7 +115,7 @@ func (s *Server) aiSchemaText(ctx context.Context) string {
 		}
 	}
 	iregs := make([]*metadata.InfoRegister, 0)
-	for _, ir := range s.reg.InfoRegisters() {
+	for _, ir := range s.reg.PublicInfoRegisters() {
 		if allow("inforeg", ir.Name) {
 			iregs = append(iregs, ir)
 		}

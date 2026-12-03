@@ -70,6 +70,7 @@ func (s *Server) newEntityService(hooks *webhook.Dispatcher) *entityservice.Serv
 // BuildJobDSLVars — общее DSL-окружение обработок вне HTTP и регламентных заданий.
 // Вместе с картой возвращается TxState, который закрывает вызывающий код.
 func (s *Server) BuildJobDSLVars(ctx context.Context, mc *runtime.MovementsCollector, messages *[]string) (map[string]any, *interpreter.TxState) {
+	ctx = context.WithValue(ctx, jobInternalInfoRegisterContextKey{}, true)
 	vars, tx := s.buildDSLVarsWithMessagesTx(ctx, mc, messages)
 	vars["СформироватьОтчетXLSX"] = s.reportWorkbookBuiltin(tx)
 	vars["BuildReportXLSX"] = vars["СформироватьОтчетXLSX"]

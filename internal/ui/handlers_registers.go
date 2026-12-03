@@ -368,6 +368,11 @@ func (s *Server) getInfoReg(w http.ResponseWriter, r *http.Request) *metadata.In
 	ir := s.reg.GetInfoRegister(name)
 	if ir == nil {
 		http.Error(w, "unknown info register: "+name, 404)
+		return nil
+	}
+	if ir.Internal {
+		s.renderForbidden(w, r)
+		return nil
 	}
 	return ir
 }

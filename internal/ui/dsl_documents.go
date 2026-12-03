@@ -284,6 +284,27 @@ func (p *docProxy) CallMethod(method string, args []any) any {
 			interpreter.RaiseUserError("ПроверитьСовпадениеПоРеквизиту(" + p.entity.Name + "): имя реквизита должно быть строкой")
 		}
 		return p.matchByField(field, args[1])
+	case "попытатьсязаблокироватьдлязаписи", "trylockforwrite":
+		if len(args) != 1 {
+			interpreter.RaiseUserError("ПопытатьсяЗаблокироватьДляЗаписи: нужна ссылка на документ")
+		}
+		ref, ok := args[0].(*interpreter.Ref)
+		if !ok || ref == nil || ref.Kind != metadata.KindDocument || !strings.EqualFold(ref.Type, p.entity.Name) {
+			interpreter.RaiseUserError("ПопытатьсяЗаблокироватьДляЗаписи: нужна ссылка на документ " + p.entity.Name)
+		}
+		id, err := uuid.Parse(ref.UUID)
+		if err != nil || id == uuid.Nil {
+			interpreter.RaiseUserError("ПопытатьсяЗаблокироватьДляЗаписи: пустая ссылка")
+		}
+		if err := p.s.checkDSLRowAccess(p.ctx(), p.entity, "write", id, nil); err != nil {
+			interpreter.RaiseUserErrorWrap("ПопытатьсяЗаблокироватьДляЗаписи: "+err.Error(), err)
+		}
+		locked, err := p.s.store.TryLockRowForWrite(p.ctx(), p.entity.Name, id)
+		if err != nil {
+			interpreter.RaiseUserErrorWrap("ПопытатьсяЗаблокироватьДляЗаписи: "+err.Error(), err)
+		}
+		return locked
+
 	case "удалить", "delete":
 		if len(args) == 0 {
 			interpreter.RaiseUserError("Удалить(" + p.entity.Name + "): не передана ссылка")

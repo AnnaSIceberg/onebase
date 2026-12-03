@@ -660,18 +660,20 @@ func (s *Server) queryCompileOptionsWithAccess(ctx context.Context, text string,
 func (s *Server) compileDSLQueryWithRowAccess(ctx context.Context, text string, params map[string]any) (query.Result, error) {
 	if isTrustedDSLContext(ctx) && !savedPhoneMatchRequested(ctx, text) {
 		return query.Compile(text, query.CompileOpts{
-			Entities:    s.reg.Entities(),
-			Params:      params,
-			Registers:   s.reg.Registers(),
-			InfoRegs:    s.reg.InfoRegisters(),
-			AccountRegs: s.reg.AccountRegisters(),
-			Dialect:     s.store.Dialect(),
+			Entities:                   s.reg.Entities(),
+			Params:                     params,
+			Registers:                  s.reg.Registers(),
+			InfoRegs:                   s.reg.InfoRegisters(),
+			AllowInternalInfoRegisters: true,
+			AccountRegs:                s.reg.AccountRegisters(),
+			Dialect:                    s.store.Dialect(),
 		})
 	}
 	opts, err := s.queryCompileOptionsWithAccess(ctx, text, params)
 	if err != nil {
 		return query.Result{}, err
 	}
+	opts.AllowInternalInfoRegisters = canUseInternalInfoRegistersDSL(ctx)
 	allowed := entityservice.WriteHookReadSources(ctx)
 	canReadInHook := func(source query.SourceRef) bool {
 		for _, name := range allowed {

@@ -835,6 +835,18 @@ func (r *Registry) InfoRegisters() []*metadata.InfoRegister {
 	return out
 }
 
+// PublicInfoRegisters lists information registers exposed by user interfaces.
+func (r *Registry) PublicInfoRegisters() []*metadata.InfoRegister {
+	registers := r.InfoRegisters()
+	public := registers[:0]
+	for _, reg := range registers {
+		if !reg.Internal {
+			public = append(public, reg)
+		}
+	}
+	return public
+}
+
 func (r *Registry) GetEnum(name string) *metadata.Enum {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
