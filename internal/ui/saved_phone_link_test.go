@@ -53,6 +53,13 @@ func testSavedPhoneLinkThroughManagedForm(t *testing.T, db *storage.DB) {
 		ПоказатьСсылкуНайденнойЗаявки(Результат.Ссылка, Результат.Метка);
 	КонецЕсли;
 КонецПроцедуры
+Процедура ПоказатьМеню()
+	Результат = Найти();
+	ПоказатьСсылкуНайденнойЗаявки(Неопределено, "");
+	Если Результат <> Неопределено Тогда
+		ПоказатьСсылкуНайденнойЗаявки(Результат.Ссылка, Новый Структура("Номер", "0001"));
+	КонецЕсли;
+КонецПроцедуры
 Процедура Перейти()
 	Результат = Найти();
 	Если Результат = Неопределено Тогда
@@ -157,7 +164,11 @@ func testSavedPhoneLinkThroughManagedForm(t *testing.T, db *storage.DB) {
 				page := send(http.MethodGet, "/ui/document/"+task.Name+"/"+id.String(), "", "", nil)
 				require.Equal(t, http.StatusOK, page.Code)
 				body := page.Body.String()
-				require.Contains(t, body, `data-ob-saved-phone-link data-ob-fire-click="Claim" hidden`)
+				if sourceForm.SavedPhoneMatch.LinkMenu {
+					require.Contains(t, body, `data-ob-saved-phone-menu="Claim"`)
+				} else {
+					require.Contains(t, body, `data-ob-saved-phone-link data-ob-fire-click="Claim" hidden`)
+				}
 				require.NotContains(t, body, "У клиента есть незакрытая заявка")
 				if role == "ОператорМессенджера" {
 					require.Contains(t, body, "ob-density-compact")
@@ -225,6 +236,42 @@ func testSavedPhoneLinkThroughManagedForm(t *testing.T, db *storage.DB) {
 			require.NotNil(t, updated.SavedPhoneLink)
 			saveClaim("other", "Недоступная заявка")
 			require.Nil(t, click(token, updated.SavedPhoneLink.Proof, "Claim").Navigation)
+
+			saveClaim("own", label)
+			clickable := open(token, taskID)
+			require.NotNil(t, clickable.SavedPhoneLink)
+			proof = clickable.SavedPhoneLink.Proof
+			require.NotNil(t, click(token, proof, "Claim").Navigation)
+
+			match := sourceForm.SavedPhoneMatch
+			loadLink := sourceForm.Elements[2].Handlers
+			match.LinkMenu = true
+			match.LinkMenuReadOnly = true
+			loadLink[metadata.FormEventAfterOpen] = "ПоказатьМеню"
+			t.Cleanup(func() {
+				match.LinkMenu = false
+				match.LinkMenuReadOnly = false
+				loadLink[metadata.FormEventAfterOpen] = "ПоказатьСсылку"
+			})
+
+			readOnlyToken := taskPage(taskID)
+			readOnlyMenu := open(readOnlyToken, taskID)
+			require.True(t, readOnlyMenu.OK, readOnlyMenu.Error)
+			require.NotNil(t, readOnlyMenu.SavedPhoneLink)
+			require.NotNil(t, readOnlyMenu.SavedPhoneLink.Rows)
+			require.Len(t, *readOnlyMenu.SavedPhoneLink.Rows, 1)
+			row := (*readOnlyMenu.SavedPhoneLink.Rows)[0]
+			require.Equal(t, "0001", row.Cells[1])
+			require.Empty(t, row.Proof)
+			require.Nil(t, click(token, proof, "Claim").Navigation)
+			require.Nil(t, click(readOnlyToken, "", "Claim").Navigation)
+
+			saveClaim("other", "Недоступная заявка")
+			empty := open(readOnlyToken, taskID)
+			require.True(t, empty.OK, empty.Error)
+			require.NotNil(t, empty.SavedPhoneLink)
+			require.NotNil(t, empty.SavedPhoneLink.Rows)
+			require.Empty(t, *empty.SavedPhoneLink.Rows)
 		})
 	}
 }

@@ -1831,20 +1831,23 @@ window.obManagedApplyHints = obManagedApplyHints;
       entry.cells.forEach(function (value, column) {
         var cell = document.createElement('td');
         cell.title = value;
-        if (column === 1) {
+        if (column === 1 && entry.proof) {
           var link = document.createElement('button');
           link.type = 'button';
           link.textContent = value || '—';
           cell.appendChild(link);
         } else {
-          cell.textContent = value;
+          cell.textContent = column === 1 ? value || '—' : value;
         }
         row.appendChild(cell);
       });
-      row.addEventListener('click', function () {
-        menu._obClose(true);
-        fireFormEvent(toggle.getAttribute('data-ob-saved-phone-menu'), 'Нажатие', {_saved_phone_proof: entry.proof});
-      });
+      if (entry.proof) {
+        row.classList.add('ob-saved-phone-menu-link-row');
+        row.addEventListener('click', function () {
+          menu._obClose(true);
+          fireFormEvent(toggle.getAttribute('data-ob-saved-phone-menu'), 'Нажатие', {_saved_phone_proof: entry.proof});
+        });
+      }
       body.appendChild(row);
     });
     toggle.hidden = !rows.length;

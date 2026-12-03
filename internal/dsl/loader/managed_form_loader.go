@@ -362,7 +362,13 @@ func (mfl *ManagedFormLoader) parseYAML(data []byte, entityNameFallback string) 
 	})
 	if match := form.SavedPhoneMatch; match != nil {
 		match.LinkCommand = strings.TrimSpace(match.LinkCommand)
+		if match.LinkMenuReadOnly && (!match.LinkMenu || match.LinkCommand == "") {
+			return nil, i18nerr.Errorf("form.saved_phone_match.link_menu_read_only требует link_menu и link_command")
+		}
 		if match.LinkCommand != "" && !form.IsSavedPhoneLink(form.GetElementByName(match.LinkCommand)) {
+			if match.LinkMenuReadOnly {
+				return nil, i18nerr.Errorf("form.saved_phone_match.link_command %q требует кнопку header_end", match.LinkCommand)
+			}
 			return nil, i18nerr.Errorf("form.saved_phone_match.link_command %q требует кнопку header_end с событием Нажатие", match.LinkCommand)
 		}
 	}

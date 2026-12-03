@@ -25,7 +25,7 @@ type savedPhoneLinkPayload struct {
 
 type savedPhoneMenuRow struct {
 	Cells [5]string `json:"cells"`
-	Proof string    `json:"proof"`
+	Proof string    `json:"proof,omitempty"`
 }
 
 type savedPhoneLinkEvent struct {
@@ -35,6 +35,7 @@ type savedPhoneLinkEvent struct {
 	issuedID string
 	publish  bool
 	menu     bool
+	readOnly bool
 	target   string
 }
 
@@ -44,6 +45,9 @@ func (s *Server) bindSavedPhoneLinkEvent(r *http.Request, ctx context.Context, e
 	afterOpen := event == string(metadata.FormEventAfterOpen)
 	configuredClick := event == string(metadata.FormEventOnClick) && form.IsSavedPhoneLink(element)
 	legacyOpen := spec.LinkCommand == "" && event == string(metadata.FormEventOnOpen)
+	if configuredClick && spec.LinkMenuReadOnly {
+		return ctx, savedPhoneLinkEvent{}
+	}
 	if !afterOpen && !configuredClick && !legacyOpen {
 		return ctx, savedPhoneLinkEvent{}
 	}
@@ -52,7 +56,7 @@ func (s *Server) bindSavedPhoneLinkEvent(r *http.Request, ctx context.Context, e
 	if nonce == "" {
 		return ctx, savedPhoneLinkEvent{}
 	}
-	link := savedPhoneLinkEvent{sourceID: scope, schema: schema, nonce: nonce, publish: afterOpen && spec.LinkCommand != "", menu: spec.LinkMenu, target: spec.TargetDocument}
+	link := savedPhoneLinkEvent{sourceID: scope, schema: schema, nonce: nonce, publish: afterOpen && spec.LinkCommand != "", menu: spec.LinkMenu, readOnly: spec.LinkMenuReadOnly, target: spec.TargetDocument}
 	if configuredClick {
 		proofs := r.Header.Values(savedPhoneLinkHeader)
 		if len(proofs) != 1 || len(proofs[0]) > 124 {
@@ -153,8 +157,10 @@ func (link savedPhoneLinkEvent) appendMenuRow(s *Server, r *http.Request, ctx co
 			row.Cells[4] = enum.ValueTitle(row.Cells[4], s.resolveLangCtx(ctx))
 		}
 	}
-	identity := savedPhoneLinkIdentity(id, version)
-	row.Proof = identity + "." + link.signature(s, r, identity)
+	if !link.readOnly {
+		identity := savedPhoneLinkIdentity(id, version)
+		row.Proof = identity + "." + link.signature(s, r, identity)
+	}
 	*payload.Rows = append(*payload.Rows, row)
 }
 

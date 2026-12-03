@@ -1023,8 +1023,8 @@ input.ob-deadline-over,.form-group input.ob-deadline-over[readonly]{background:#
 .ob-saved-phone-menu table{border-collapse:collapse;min-width:100%}
 .ob-saved-phone-menu th,.ob-saved-phone-menu td{padding:7px 10px;text-align:left;border-bottom:1px solid #e2e8f0;white-space:nowrap}
 .ob-saved-phone-menu th{position:sticky;top:0;background:#f8fafc;font-weight:600}
-.ob-saved-phone-menu tbody tr{cursor:pointer}
-.ob-saved-phone-menu tbody tr:hover,.ob-saved-phone-menu tbody tr:focus-within{background:#fce7f0}
+.ob-saved-phone-menu-link-row{cursor:pointer}
+.ob-saved-phone-menu-link-row:hover,.ob-saved-phone-menu-link-row:focus-within{background:#fce7f0}
 .ob-saved-phone-menu td button{border:0;padding:0;background:none;color:#164274;font:inherit;text-decoration:underline;cursor:pointer}
 .ob-saved-phone-menu td:nth-child(3),.ob-saved-phone-menu td:nth-child(4){max-width:24ch;overflow:hidden;text-overflow:ellipsis}
 .ob-header-field{display:inline-flex;align-items:baseline;gap:4px;min-width:0;max-width:420px;font-size:13px;color:#64748b;white-space:nowrap}
