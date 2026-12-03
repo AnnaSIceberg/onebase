@@ -623,6 +623,7 @@ type rawInfoRegister struct {
 	Indexes             []rawIndex        `yaml:"indexes"`
 	List                *InfoRegisterList `yaml:"list"`
 	SharedReportMaxDate string            `yaml:"shared_report_max_date"`
+	Internal            bool              `yaml:"internal"`
 }
 
 func LoadInfoRegisterFile(path string) (*InfoRegister, error) {
@@ -639,7 +640,7 @@ func LoadInfoRegisterFile(path string) (*InfoRegister, error) {
 	}
 	ir := &InfoRegister{Name: raw.Name, Title: raw.Title, Titles: raw.Titles,
 		Periodic: raw.Periodic, Recorder: raw.Recorder, List: raw.List,
-		SharedReportMaxDate: strings.TrimSpace(raw.SharedReportMaxDate)}
+		SharedReportMaxDate: strings.TrimSpace(raw.SharedReportMaxDate), Internal: raw.Internal}
 	for _, rf := range raw.Dimensions {
 		ir.Dimensions = append(ir.Dimensions, parseField(rf))
 	}

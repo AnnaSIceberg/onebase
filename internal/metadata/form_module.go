@@ -926,6 +926,8 @@ type FormModule struct {
 	InstanceContext bool `yaml:"instance_context,omitempty"`
 	// RetainInstanceOnReload keeps the verified identity on reload of the same entry.
 	RetainInstanceOnReload bool `yaml:"retain_instance_on_reload,omitempty"`
+	// EditPresenceRegister binds form lifecycle events to a server-only register.
+	EditPresenceRegister string `yaml:"edit_presence_register,omitempty"`
 
 	SavedPhoneMatch *SavedPhoneMatchSpec `yaml:"saved_phone_match,omitempty"`
 

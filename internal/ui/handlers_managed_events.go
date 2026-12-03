@@ -1365,6 +1365,10 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 	instanceSchema := func() string { return entityFormCloseSchema(entity, form) }
 	instanceFn := s.managedFormInstanceBuiltin(r, form, existingFormID, instanceSchema)
 	vars["ИдЭкземпляраФормы"], vars["ManagedFormInstanceID"] = instanceFn, instanceFn
+	if form.EditPresenceRegister != "" {
+		presence := s.formEditPresenceBuiltin(dslCtx, r, entity, form, existingFormID, eventName, instanceSchema, closeInv != nil)
+		vars["ОбновитьОтметкуРедактированияФормы"], vars["UpdateFormEditingPresence"] = presence, presence
+	}
 	if closeInv == nil && eventName == string(metadata.FormEventOnAnswer) {
 		revealFn := s.managedFormDisclosureBuiltin(r, entity, form)
 		vars["РаскрытьПоляТекущейКарточки"], vars["DiscloseCurrentFormFields"] = revealFn, revealFn

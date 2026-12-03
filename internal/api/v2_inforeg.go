@@ -37,7 +37,7 @@ func (h *handler) listInfoRegV2() http.HandlerFunc {
 			writeError(w, http.StatusNotFound, "unknown info register: "+name, "", 0)
 			return
 		}
-		if !canREST(r.Context(), "inforeg", ir.Name, "read") {
+		if ir.Internal || !canREST(r.Context(), "inforeg", ir.Name, "read") {
 			writeError(w, http.StatusForbidden, "forbidden", "", 0)
 			return
 		}
