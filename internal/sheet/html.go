@@ -35,6 +35,7 @@ type HTMLOptions struct {
 	Embedded              bool
 	PlainRows             bool
 	Compact               bool
+	CompactToolbar        bool
 	ParentDrilldown       bool
 	DoubleClickReferences bool
 	DrilldownURL          func(row, col int) string
@@ -94,6 +95,11 @@ td:has(a[data-sheet-reference]):hover{cursor:pointer;box-shadow:inset 0 0 0 100v
 	if opts.Compact {
 		sb.WriteString(".doc-toolbar{padding:3px 6px;gap:4px;font-size:12px}\n.doc-toolbar button,.doc-toolbar a.btn{padding:2px 7px;font-size:12px}\n.doc-content{padding:4px}\n")
 	}
+	if opts.CompactToolbar {
+		sb.WriteString(`.doc-toolbar-compact{padding:3px 8px;gap:5px;flex-wrap:wrap;font-size:12px}
+.doc-toolbar.doc-toolbar-compact button,.doc-toolbar-compact a.btn{padding:2px 8px;font-size:12px;line-height:18px;white-space:nowrap}
+`)
+	}
 	sb.WriteString(`@media print{.doc-toolbar{display:none}.doc-content{padding:0}}`)
 	// richtext-CSS (план 65, этап 3) добавляется ТОЛЬКО когда в документе есть
 	// ячейка с RichHTML — иначе вывод бит-в-бит совпадает с прежним (golden).
@@ -104,7 +110,11 @@ td:has(a[data-sheet-reference]):hover{cursor:pointer;box-shadow:inset 0 0 0 100v
 </style>
 </head>
 <body>
-<div class="doc-toolbar">
+<div class="doc-toolbar`)
+	if opts.CompactToolbar {
+		sb.WriteString(" doc-toolbar-compact")
+	}
+	sb.WriteString(`">
 `)
 	// Кнопка «Назад»: ссылка на документ если задан BackURL, иначе history.back().
 	if opts.Embedded {

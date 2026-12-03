@@ -33,6 +33,13 @@ func (s *Server) uiConfigForRequest(r *http.Request, supplied ...Config) Config 
 		cfg.HideAttachments = false
 		cfg.DefaultFormDensity = ""
 	}
+	if !cfg.reportUIAllowed(r) {
+		cfg.DefaultReportDensity = ""
+	}
+	return cfg
+}
+
+func (cfg Config) reportUIAllowed(r *http.Request) bool {
 	reportRoles, reportExcept := cfg.UIRoles, cfg.UIExceptRoles
 	if cfg.UIReportRoles != nil {
 		reportRoles = cfg.UIReportRoles
@@ -40,10 +47,7 @@ func (s *Server) uiConfigForRequest(r *http.Request, supplied ...Config) Config 
 	if cfg.UIReportExceptRoles != nil {
 		reportExcept = cfg.UIReportExceptRoles
 	}
-	if !auth.RoleScopeMatches(auth.UserFromContext(r.Context()), reportRoles, reportExcept, len(reportRoles) > 0) {
-		cfg.DefaultReportDensity = ""
-	}
-	return cfg
+	return auth.RoleScopeMatches(auth.UserFromContext(r.Context()), reportRoles, reportExcept, len(reportRoles) > 0)
 }
 
 // All business list templates share scoped compact controls; administrative

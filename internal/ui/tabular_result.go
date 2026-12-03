@@ -376,7 +376,7 @@ func (s *Server) tabularView(w http.ResponseWriter, r *http.Request) {
 		if flow && v.scope.ReportRows != nil {
 			rows = s.resultRowCountLabel(r, *v.scope.ReportRows)
 		}
-		_, _ = w.Write([]byte(v.doc.HTML(sheet.HTMLOptions{Title: title, RowCountLabel: rows, CellTextFlow: flow, DoubleClickReferences: flow && (v.scope.Kind == "report" || v.scope.Kind == "processor"), PDFURL: base + "/pdf", PrintURL: printURL, XLSXURL: base + "/xlsx", Embedded: v.scope.Form != "" || (v.scope.Kind == "report" && r.URL.Query().Get("embedded") == "1"), PlainRows: v.scope.PlainRows, Compact: v.scope.Compact, ParentDrilldown: v.scope.CustomDrilldown, DrilldownURL: func(row, col int) string {
+		_, _ = w.Write([]byte(v.doc.HTML(sheet.HTMLOptions{Title: title, RowCountLabel: rows, CellTextFlow: flow, DoubleClickReferences: flow && (v.scope.Kind == "report" || v.scope.Kind == "processor"), PDFURL: base + "/pdf", PrintURL: printURL, XLSXURL: base + "/xlsx", Embedded: v.scope.Form != "" || (v.scope.Kind == "report" && r.URL.Query().Get("embedded") == "1"), PlainRows: v.scope.PlainRows, Compact: v.scope.Compact, CompactToolbar: flow && v.scope.Kind == "report" && s.cfg.reportUIAllowed(r), ParentDrilldown: v.scope.CustomDrilldown, DrilldownURL: func(row, col int) string {
 			return base + "/cell?row=" + strconv.Itoa(row) + "&col=" + strconv.Itoa(col)
 		}})))
 	}

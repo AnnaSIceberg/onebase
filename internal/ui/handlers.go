@@ -1013,6 +1013,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, dat
 	}
 	s.addHelpContext(r, data)
 	if name == "page-report" {
+		data["ReportResultFill"] = !legacyEntityUI && effectiveCfg.reportUIAllowed(r)
 		s.addReportResultFilterData(r, data)
 	}
 	// Параметры текущего запроса — из них шаблоны строят ссылки «то же самое,
