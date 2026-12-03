@@ -9,6 +9,29 @@ import (
 	"github.com/ivantit66/onebase/internal/storage"
 )
 
+type mandatoryReadExceptionKey struct{}
+
+// WithMandatoryReadException applies a trusted configuration entry point's
+// exception to the current actor. Ordinary ACL and row rules still apply.
+func WithMandatoryReadException(ctx context.Context, roles []string) context.Context {
+	user := auth.UserFromContext(ctx)
+	if user == nil || user.IsAdmin || user.ID == "" || !user.HasAnyRole(roles) {
+		if ctx.Value(mandatoryReadExceptionKey{}) != nil {
+			return context.WithValue(ctx, mandatoryReadExceptionKey{}, "")
+		}
+		return ctx
+	}
+	return context.WithValue(ctx, mandatoryReadExceptionKey{}, user.ID)
+}
+
+func mandatoryReadExcepted(ctx context.Context, u *auth.User) bool {
+	if ctx == nil || u == nil {
+		return false
+	}
+	id, _ := ctx.Value(mandatoryReadExceptionKey{}).(string)
+	return id != "" && id == u.ID
+}
+
 func mandatoryRowAccess(lookup EntityLookup) *auth.MandatoryRowAccess {
 	if provider, ok := lookup.(interface {
 		MandatoryRowAccess() *auth.MandatoryRowAccess
@@ -26,6 +49,9 @@ func HasMandatoryRowPolicy(u *auth.User, lookup EntityLookup, kind, entity, op s
 // MandatoryRowAccessApplies reports whether the actor is subject to the
 // configured mandatory scope, including the live service-card exception.
 func MandatoryRowAccessApplies(ctx context.Context, u *auth.User, dc DecisionContext) (bool, error) {
+	if mandatoryReadExcepted(ctx, u) {
+		return false, nil
+	}
 	return mandatoryRowAccessApplies(ctx, u, mandatoryRowAccess(dc.Lookup), dc)
 }
 
@@ -60,6 +86,11 @@ func serviceAccount(ctx context.Context, u *auth.User, src *auth.UserCardSource,
 }
 
 func applyMandatoryRowAccess(ctx context.Context, u *auth.User, kind, entity, op string, meta *metadata.Entity, dc DecisionContext, base Decision) (Decision, error) {
+	// Query guards can call this helper for a source without ordinary read
+	// permission. Keep the mandatory predicate for those sources.
+	if op == "read" && mandatoryReadExcepted(ctx, u) && u.Has(kind, entity, op) {
+		return base, nil
+	}
 	config := mandatoryRowAccess(dc.Lookup)
 	if config == nil {
 		return base, nil

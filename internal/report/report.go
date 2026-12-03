@@ -70,6 +70,8 @@ type Report struct {
 	Query       string            `yaml:"query"`
 	ChartProc   string            `yaml:"chart_proc"`
 	ResultProc  string            `yaml:"result_proc,omitempty"`
+	// MandatoryReadExceptRoles applies only in this built-in report.
+	MandatoryReadExceptRoles []string `yaml:"mandatory_read_except_roles,omitempty"`
 	// SourceRead permits a built-in result procedure to query its listed sources
 	// for the named roles. It grants no direct object permission.
 	SourceRead map[string][]string `yaml:"source_read,omitempty"`

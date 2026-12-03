@@ -88,6 +88,64 @@ func TestMandatoryRowAccessSurvivesUnrestrictedRole(t *testing.T) {
 	}
 }
 
+func TestMandatoryReadExceptionKeepsOrdinaryPermissions(t *testing.T) {
+	job := &metadata.Entity{Name: "Job", Kind: metadata.KindDocument, Fields: []metadata.Field{
+		{Name: "Direction", Type: metadata.FieldTypeString},
+	}}
+	policy := auth.RowPolicy{Field: "Direction", Op: "eq", Value: auth.RowValue{Literal: "assigned"}}
+	lookup := scopedLookup{
+		entities: map[string]*metadata.Entity{job.Name: job},
+		scope: &auth.MandatoryRowAccess{Rules: auth.RowAccess{Documents: map[string]auth.RowPolicies{
+			job.Name: {"read": policy, "write": policy},
+		}}},
+	}
+	dc := DecisionContext{Lookup: lookup}
+	finance := &auth.Role{Name: "Finance", Permissions: auth.Permission{Documents: map[string][]string{
+		job.Name: {"read", "write"},
+	}}}
+	cashier := &auth.Role{Name: "Cashier", Permissions: finance.Permissions}
+	financeUser := &auth.User{ID: "finance", Roles: []*auth.Role{finance}}
+	cashierUser := &auth.User{ID: "cashier", Roles: []*auth.Role{cashier}}
+	withoutRead := &auth.User{ID: "no-read", Roles: []*auth.Role{{Name: finance.Name}}}
+	roleRestricted := *finance
+	roleRestricted.Permissions.RowAccess = auth.RowAccess{Documents: map[string]auth.RowPolicies{
+		job.Name: {"read": {Field: "Direction", Op: "eq", Value: auth.RowValue{Literal: "explicit"}}},
+	}}
+	restrictedUser := &auth.User{ID: "restricted", Roles: []*auth.Role{&roleRestricted}}
+	ctx := context.Background()
+	scoped := func(u *auth.User) context.Context {
+		return WithMandatoryReadException(auth.ContextWithUser(ctx, u), []string{finance.Name})
+	}
+	for _, tc := range []struct {
+		name         string
+		ctx          context.Context
+		user         *auth.User
+		op           string
+		allowed      bool
+		unrestricted bool
+	}{
+		{"ordinary finance read", ctx, financeUser, "read", true, false},
+		{"scoped finance read", scoped(financeUser), financeUser, "read", true, true},
+		{"another entry point clears scope", WithMandatoryReadException(scoped(financeUser), nil), financeUser, "read", true, false},
+		{"scoped finance write", scoped(financeUser), financeUser, "write", true, false},
+		{"cashier still scoped", scoped(cashierUser), cashierUser, "read", true, false},
+		{"context cannot widen another actor", scoped(financeUser), restrictedUser, "read", true, false},
+		{"explicit role restriction retained", scoped(restrictedUser), restrictedUser, "read", true, false},
+		{"ordinary read grant still required", scoped(withoutRead), withoutRead, "read", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := DecideWithContext(tc.ctx, tc.user, "document", job.Name, tc.op, job, dc)
+			if err != nil || got.Allowed != tc.allowed || got.Unrestricted != tc.unrestricted {
+				t.Fatalf("got %+v, %v", got, err)
+			}
+		})
+	}
+	filters, err := QueryRowFiltersWithContext(scoped(withoutRead), withoutRead, []*metadata.Entity{job}, nil, nil, nil, dc)
+	if err != nil || len(filters) != 1 {
+		t.Fatalf("report source without ordinary read permission lost its filter: %v, %v", filters, err)
+	}
+}
+
 func TestProjectedUserCardReferenceFallback(t *testing.T) {
 	branch := &metadata.Entity{Name: "Branch", Kind: metadata.KindCatalog, Fields: []metadata.Field{
 		{Name: "Classifier", RefEntity: "Branch", Type: metadata.FieldType("reference:Branch")},

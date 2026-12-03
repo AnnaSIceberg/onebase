@@ -3210,6 +3210,12 @@ func (s *Server) handleProcessorFormEventMode(w http.ResponseWriter, r *http.Req
 		if eventName == string(metadata.FormEventOnSearch) || deferredFormEvent(eventName) {
 			dslCtx = storage.ReadOnlyContext(dslCtx)
 		}
+		if !proc.External && eventTarget.element != nil && eventTarget.element.Kind == metadata.FormElementButton {
+			switch metadata.FormEventType(eventName) {
+			case metadata.FormEventOnClick, metadata.FormEventOnSearch, metadata.FormEventOnChoice:
+				dslCtx = access.WithMandatoryReadException(dslCtx, eventTarget.element.MandatoryReadExceptRoles)
+			}
+		}
 		vars, txState := s.buildDSLVarsWithMessagesTx(dslCtx, mc, &msgs)
 
 		if closeInv == nil && eventName == string(metadata.FormEventOnClick) && eventTarget.element != nil && (eventTarget.element.TabularProgress != "" || (!proc.External && eventTarget.element.Kind == metadata.FormElementButton && eventTarget.element.WorkbookSave)) {
