@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -457,6 +458,9 @@ func (s *Server) loadRefOptionsWithMode(ctx context.Context, entity *metadata.En
 			continue
 		}
 		rows, err := s.initialReferenceOptions(ctx, refEntity, mode, nil)
+		if errors.Is(err, errRowAccessForbidden) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -502,6 +506,9 @@ func (s *Server) loadInitialRefOptions(ctx context.Context, entity *metadata.Ent
 			}
 		}
 		rows, err := s.initialReferenceOptionsOwned(ctx, refEntity, refOptionsChoice.withMarked(f.ChoiceShowDeleted), []string{values[f.Name]}, owner, asked)
+		if errors.Is(err, errRowAccessForbidden) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -579,6 +586,9 @@ func (s *Server) loadInitialRefFilterOptions(ctx context.Context, entity *metada
 		rows, err := s.referenceOptionsWithParams(ctx, refEntity, mode, storage.ListParams{
 			Limit: refPickerDefaultLimit, AccountPriority: priority,
 		})
+		if errors.Is(err, errRowAccessForbidden) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
