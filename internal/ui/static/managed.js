@@ -1859,6 +1859,9 @@ window.obManagedApplyHints = obManagedApplyHints;
     var elementName = snapshot.elementName;
 	var extraParams = snapshot.extraParams;
     var responseKnown = false;
+    var closeSource;
+    var closeSourceEntry;
+    var issuedCloseCommand = false;
 	function fenceUnknownResult(){
 	  formEventWriteUnknown = true;
 	  setManagedFormDirty(true);
@@ -1867,8 +1870,9 @@ window.obManagedApplyHints = obManagedApplyHints;
 	// диалог уже не тот — ответ некуда применять.
 	if (snapshot.pickerRequest && snapshot.pickerRequest.search && !window.obPickerRequestCurrent(snapshot.pickerRequest)) return;
     try {
-      var closeSource = freshCloseIntentID();
-      programmaticCloseSource = {token: closeSource, revision: snapshot.editRevision};
+      closeSource = freshCloseIntentID();
+      closeSourceEntry = {revision: snapshot.editRevision};
+      programmaticCloseSources.set(closeSource, closeSourceEntry);
       var headers = { 'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8', 'X-OneBase-Conceal-Context': form && form.getAttribute ? form.getAttribute('data-ob-conceal-context') || '' : '', 'X-OneBase-UI-Commands': '1', 'X-OneBase-Shell': (typeof window.obShellId === 'function' ? window.obShellId() : ''), 'X-OneBase-Form-Close-Source': closeSource, 'X-OneBase-Source-Tab': window.__obEmbedded ? window.name : '' };
       var instance = form && form.getAttribute && form.getAttribute('data-ob-form-instance');
       if (instance) headers['X-OneBase-Form-Instance'] = instance;
@@ -1900,6 +1904,10 @@ window.obManagedApplyHints = obManagedApplyHints;
       if (!data || typeof data !== 'object' || typeof data.ok !== 'boolean') {
 		throw new Error('invalid form-event response');
 	  }
+      issuedCloseCommand = res.ok && data.ok && Array.isArray(data.uiCommands) &&
+        data.uiCommands.some(function(command) {
+          return command && command.name === 'ui.закрытьФорму' && command.closeSource === closeSource;
+        });
       data = mergeConcurrentFormResponse(data, snapshot);
       responseKnown = true;
       if (window.obAudioFilterResponse) window.obAudioFilterResponse(data, snapshot);
@@ -2197,6 +2205,16 @@ window.obManagedApplyHints = obManagedApplyHints;
       // A partial renderer must never leave a disclosed control submittable.
       if (window.obApplyConcealed) window.obApplyConcealed([], form, {});
       flash('Сетевая ошибка: ' + (e && e.message ? e.message : e), 'err');
+    } finally {
+      if (!issuedCloseCommand) {
+        programmaticCloseSources.delete(closeSource);
+      } else if (programmaticCloseSources.has(closeSource)) {
+        // The reply can follow SSE and the next form event can start before
+        // the shell handles the close. Keep the source until used or expired.
+        closeSourceEntry.expiry = setTimeout(function() {
+          programmaticCloseSources.delete(closeSource);
+        }, CLOSE_TIMEOUT_MS);
+      }
     }
   }
 
@@ -2387,13 +2405,11 @@ window.obManagedApplyHints = obManagedApplyHints;
   // this whole concurrency domain. obFire is defined above but only invoked
   // after this IIFE has initialized every shared state variable.
   var formEventQueue = Promise.resolve();
-  var programmaticCloseSource = null;
-  // SSE can arrive before its form-event response. Wait only for our exact
-  // snapshot. The controller rechecks and consumes it in the child document.
+  var programmaticCloseSources = new Map();
+  // SSE can arrive before its form-event response. The controller rechecks
+  // and consumes the matching snapshot even if later events have run.
   window.obPrepareProgrammaticClose = function(source){
-    var snapshot = programmaticCloseSource;
-    if (!source || !snapshot || snapshot.token !== source) return Promise.resolve('');
-    return formEventQueue;
+    return programmaticCloseSources.has(source) ? formEventQueue : Promise.resolve('');
   };
   var formEventPendingCount = 0;
   var deferredPendingCount = 0;
@@ -2827,11 +2843,12 @@ window.obManagedApplyHints = obManagedApplyHints;
       }
       // Recheck after the asynchronous shell bridge: input may have changed
       // since preparation, and another copy has its own independent token.
-      var sourceSnapshot = programmaticCloseSource;
-      var ownSource = reason === 'programmatic' && options.closeSource && sourceSnapshot &&
-        sourceSnapshot.token === options.closeSource;
-      if (ownSource) programmaticCloseSource = null;
-      var automaticDiscard = !options.mode && ownSource && sourceSnapshot.revision === formEditState.revision;
+      var sourceSnapshot = reason === 'programmatic' ? programmaticCloseSources.get(options.closeSource) : undefined;
+      if (sourceSnapshot) {
+        programmaticCloseSources.delete(options.closeSource);
+        clearTimeout(sourceSnapshot.expiry);
+      }
+      var automaticDiscard = !options.mode && sourceSnapshot && sourceSnapshot.revision === formEditState.revision;
       // With an explicit form opt-in the server handler owns confirmation.
       // The ordinary discard intent still runs ПередЗакрытием and its question.
       var skipSaveChoice = automaticDiscard || cfg.handlerCloseConfirmation === true || obManagedWriteActionsReadOnly(form);
