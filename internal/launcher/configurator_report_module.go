@@ -52,6 +52,7 @@ func (h *handler) configuratorSaveReport(w http.ResponseWriter, r *http.Request)
 		VisibleWhen       *report.ParamVisibility    `yaml:"visible_when,omitempty"`
 		FormHidden        bool                       `yaml:"form_hidden,omitempty"`
 		FormFilter        bool                       `yaml:"form_filter,omitempty"`
+		DefaultPredefined string                     `yaml:"default_predefined,omitempty"`
 		DefaultIfUserCard *report.UserCardDefault    `yaml:"default_if_user_card,omitempty"`
 	}
 	type saveReport struct {
@@ -157,6 +158,7 @@ func (h *handler) configuratorSaveReport(w http.ResponseWriter, r *http.Request)
 			params[i].FormHidden = previous.FormHidden
 			params[i].FormFilter = previous.FormFilter
 			params[i].DefaultIfUserCard = previous.DefaultIfUserCard
+			params[i].DefaultPredefined = previous.DefaultPredefined
 		}
 		if err := setYAMLMapField(doc, "query", query); err != nil {
 			return nil, err

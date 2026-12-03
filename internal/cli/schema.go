@@ -200,11 +200,12 @@ func allSchemas() map[string]map[string]any {
 		"additionalProperties": false,
 		"required":             []string{"name", "type"},
 		"properties": map[string]any{
-			"name":    stringSchema("Имя параметра"),
-			"type":    stringSchema("Тип параметра"),
-			"label":   stringSchema("Подпись"),
-			"labels":  stringMapSchema(),
-			"default": stringSchema("Значение параметра по умолчанию"),
+			"name":               stringSchema("Имя параметра"),
+			"type":               stringSchema("Тип параметра"),
+			"label":              stringSchema("Подпись"),
+			"labels":             stringMapSchema(),
+			"default":            stringSchema("Значение параметра по умолчанию"),
+			"default_predefined": stringSchema("Имя предопределённого элемента справочника для ссылочного параметра"),
 			"default_if_user_card": map[string]any{
 				"type":                 "object",
 				"additionalProperties": false,
@@ -542,6 +543,12 @@ func allSchemas() map[string]map[string]any {
 				"fixed_query_source_read": map[string]any{
 					"type": "object", "additionalProperties": arrayOf(stringSchema("kind:Объект или kind:Объект.ТабличнаяЧасть")),
 					"description": "Источники встроенного запроса, разрешённые для указанных ролей только внутри отчёта",
+				},
+				"form_period": map[string]any{
+					"type": "object", "additionalProperties": false, "required": []string{"label", "start", "end"},
+					"properties": map[string]any{
+						"label": stringSchema("Подпись периода"), "start": stringSchema("Параметр начала"), "end": stringSchema("Параметр конца"),
+					},
 				},
 				"drilldowns": reportDrilldownSchema(), "name": stringSchema("Имя"), "title": stringSchema("Синоним"), "params": arrayOf(param), "query": stringSchema("Текст запроса"), "chart_proc": stringSchema("Процедура диаграммы"), "result_proc": stringSchema("Функция результата ТабличныйДокумент"), "compare_phone_field": stringSchema("Поле документа для сопоставления телефонов в result_proc"), "compare_request_phones": boolSchema("Серверное сравнение телефонов для встроенного отчёта по заявкам"), "composition": map[string]any{"type": "object"}, "variants": arrayOf(map[string]any{
 					"type": "object", "required": []string{"name"}, "properties": map[string]any{
