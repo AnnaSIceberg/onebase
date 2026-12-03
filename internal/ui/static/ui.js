@@ -6198,6 +6198,28 @@ function obQuestionPeriod(box, period) {
   return { Начало: start, Конец: end };
 }
 window.obOpenQuestion = obOpenQuestion;
+document.addEventListener('click', function (event) {
+  var button = event.target.closest('[data-ob-report-period-button]');
+  if (!button) return;
+  var group = button.closest('[data-ob-report-period]');
+  var start = group.querySelector('[data-ob-report-period-start]');
+  var end = group.querySelector('[data-ob-report-period-end]');
+  obOpenQuestion({
+    title: 'Выбор периода',
+    text: 'Укажите начало и конец периода',
+    variants: ['ОК', 'Отмена'],
+    period: { start: start.value, end: end.value }
+  }, '', {
+    onAnswer: function (answer, extra) {
+      if (answer !== 'ОК') return;
+      var dates = JSON.parse(extra._question_fields);
+      start.value = dates.Начало;
+      end.value = dates.Конец;
+      button.querySelector('span').textContent = start.value + ' — ' + end.value;
+      button.focus();
+    }
+  });
+});
 // END onebase-question-modal
 
 /* Live refresh for managed-form choice_filter controls (plan 170/C).

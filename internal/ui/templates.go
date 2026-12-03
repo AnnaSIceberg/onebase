@@ -3990,7 +3990,19 @@ const tplReport = `
   {{$page := .Page}}
   {{if $page.ReportParams}}
   <div{{if $page.CompactReport}} class="ob-report-param-grid"{{end}} style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-bottom:16px">
-  {{range $page.ReportParams}}{{if eq (and .FormFilter (not $page.LegacyEntityUI)) $.InFilters}}{{$p := .}}{{$pname := .Name}}{{$pval := str (index $page.ParamValues .Name)}}
+  {{$period := $page.Report.FormPeriod}}
+  {{if and $period (not .InFilters)}}
+    {{$start := str (index $page.ParamValues $period.Start)}}{{$end := str (index $page.ParamValues $period.End)}}
+    <div class="form-group" style="margin-bottom:0" data-ob-report-period>
+      <label id="ob-report-period-label">{{$period.Label}}</label>
+      <input type="hidden" name="{{$period.Start}}" value="{{$start}}" data-ob-report-period-start>
+      <input type="hidden" name="{{$period.End}}" value="{{$end}}" data-ob-report-period-end>
+      <button type="button" class="btn btn-sm" aria-labelledby="ob-report-period-label ob-report-period-value" data-ob-report-period-button>
+        <span id="ob-report-period-value">{{if and $start $end}}{{$start}} — {{$end}}{{else}}{{t $page.Lang "Выбор периода"}}{{end}}</span>
+      </button>
+    </div>
+  {{end}}
+  {{range $page.ReportParams}}{{if and (eq (and .FormFilter (not $page.LegacyEntityUI)) $.InFilters) (not (and $period (or (eq .Name $period.Start) (eq .Name $period.End))))}}{{$p := .}}{{$pname := .Name}}{{$pval := str (index $page.ParamValues .Name)}}
     {{if $p.FormHidden}}
     <input type="hidden" name="{{$pname}}" value="{{$pval}}">
     {{else if $p.IsBool}}

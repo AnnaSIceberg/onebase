@@ -34,7 +34,9 @@ type Param struct {
 	// момент со временем суток (2006-01-02T15:04:05), `date` и все прочие типы —
 	// дату. Поэтому `{{now | minus_hours:6}}` у `datetime` отличается от
 	// `{{now}}`, а у `date` усечение до даты — правило типа, а не потеря (#1204).
-	Default           string           `yaml:"default"`
+	Default string `yaml:"default"`
+	// DefaultPredefined resolves an item by its metadata name in the parameter catalog.
+	DefaultPredefined string           `yaml:"default_predefined,omitempty"`
 	DefaultIfUserCard *UserCardDefault `yaml:"default_if_user_card,omitempty"`
 	// PeriodEnd — значение календарной даты берётся концом дня (23:59:59),
 	// как КонецПериода(…, День) в 1С. Нужен параметру «По»: документы и движения
@@ -69,7 +71,15 @@ type ParamChoiceFilter struct {
 	ExcludeIfReferencedBy string `yaml:"exclude_if_referenced_by,omitempty"`
 }
 
+// FormPeriod groups two date parameters in the report's period chooser.
+type FormPeriod struct {
+	Label string `yaml:"label"`
+	Start string `yaml:"start"`
+	End   string `yaml:"end"`
+}
+
 type Report struct {
+	FormPeriod  *FormPeriod       `yaml:"form_period,omitempty"`
 	FormActions *FormActions      `yaml:"form_actions,omitempty"`
 	Name        string            `yaml:"name"`
 	Title       string            `yaml:"title"`
@@ -151,6 +161,7 @@ func (r *Report) ParamsForVariant(name string) []Param {
 			if value, ok := variant.ParamDefaults[params[i].Name]; ok {
 				params[i].Default = value
 				params[i].DefaultIfUserCard = nil
+				params[i].DefaultPredefined = ""
 			}
 		}
 		return params
