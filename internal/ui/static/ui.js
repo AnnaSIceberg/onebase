@@ -6718,6 +6718,7 @@ function openRefPicker(selOrId) {
   }
   inner += '</div>';
   if (pickerView) {
+    inner += '<style>#_rp-list [data-rp-leaf]:hover,#_rp-list [data-rp-leaf][data-rp-keyboard-active]{outline:1px solid #94a3b8;outline-offset:-1px}</style>';
     inner += '<div id="_rp-views" role="group" aria-label="Вид справочника" style="display:flex;gap:6px;margin-bottom:8px">' +
       '<button class="btn btn-sm" type="button" id="_rp-tree" disabled>Иерархический вид</button>' +
       '<button class="btn btn-sm" type="button" id="_rp-flat" aria-pressed="true">Список</button></div>';
@@ -6784,6 +6785,7 @@ function openRefPicker(selOrId) {
   // клавиатуры целиком: ищем в поле, ↑/↓ ведут по найденному, Enter выбирает.
   // Раньше выбрать пункт можно было только мышью.
   var rpActive = -1;
+  var rpKeyboardActive = false;
   function rpItems() { return list ? list.querySelectorAll('._rp-item') : []; }
   function rpActiveId() {
     var items = rpItems();
@@ -6833,8 +6835,13 @@ function openRefPicker(selOrId) {
     // У активной строки свой фон, у остальных сохраняется оформление справочника.
     for (var i = 0; i < items.length; i++) {
       var item = items[i];
-      var background = item.getAttribute('data-ob-bg') || item.getAttribute('data-rp-group-bg') || '';
-      item.style.background = i === rpActive ? '#eef2ff' : background;
+      if (item.hasAttribute('data-rp-leaf')) {
+        item.style.background = '';
+        item.toggleAttribute('data-rp-keyboard-active', i === rpActive && rpKeyboardActive);
+      } else {
+        var background = item.getAttribute('data-ob-bg') || item.getAttribute('data-rp-group-bg') || '';
+        item.style.background = i === rpActive ? '#eef2ff' : background;
+      }
     }
     if (rpActive >= 0 && items[rpActive] && items[rpActive].scrollIntoView) {
       items[rpActive].scrollIntoView({ block: 'nearest' });
@@ -6845,8 +6852,10 @@ function openRefPicker(selOrId) {
   // перестраивается ответом серверного поиска, а не действием пользователя.
   function renderItems(opts, keepId) {
     if (!list) return;
+    var keepKeyboardFocus = rpKeyboardActive && keepId === rpActiveId();
     list.innerHTML = '';
     rpActive = -1;
+    rpKeyboardActive = false;
     if (!opts || opts.length === 0) {
       var empty = document.createElement('div');
       empty.style.cssText = 'padding:16px;color:#94a3b8;font-size:13px;text-align:center';
@@ -6866,7 +6875,7 @@ function openRefPicker(selOrId) {
         continue;
       }
       var item = document.createElement('div');
-      var groupStyle = pickerHierarchical && pickerView === 'tree' && opts[i].folder;
+      var isTree = pickerHierarchical && pickerView === 'tree';
       item.className = '_rp-item';
       item.setAttribute('data-id', opts[i].id);
       item.setAttribute('data-label', opts[i].label);
@@ -6874,10 +6883,12 @@ function openRefPicker(selOrId) {
       if (opts[i].preview) item.setAttribute('data-preview', opts[i].preview);
       item.style.cssText = 'padding:9px 14px;cursor:pointer;border-bottom:1px solid #f1f5f9;font-size:14px;color:#1e293b' + (opts[i].style ? ';' + opts[i].style : '');
       if (opts[i].bg) item.setAttribute('data-ob-bg', opts[i].bg);
-      if (groupStyle) {
+      if (isTree && opts[i].folder) {
         var groupDepth = opts[i].depth != null ? opts[i].depth : (opts[i].path || []).length;
         item.setAttribute('data-rp-group-bg', rpGroupColors[groupDepth % rpGroupColors.length]);
         item.style.fontWeight = '600';
+      } else if (isTree) {
+        item.setAttribute('data-rp-leaf', '');
       }
       // choice_row_style disabled: строка видна (архивная реклама), но не выбирается.
       if (opts[i].disabled) { item.setAttribute('data-ob-ref-disabled', '1'); item.style.cursor = 'not-allowed'; item.style.opacity = '0.7'; }
@@ -6906,7 +6917,11 @@ function openRefPicker(selOrId) {
       }
       if (opts[i].pick === false && (!opts[i].folder || opts[i].depth == null)) item.setAttribute('data-ob-ref-disabled', '1');
       (function (idx) {
-        item.addEventListener('mouseenter', function () { rpActive = idx; rpPaint(); });
+        item.addEventListener('mouseenter', function () {
+          rpActive = idx;
+          rpKeyboardActive = false;
+          rpPaint();
+        });
       })(rowIndex++);
       list.appendChild(item);
     }
@@ -6914,7 +6929,11 @@ function openRefPicker(selOrId) {
     if (keepId) {
       var visible = rpItems();
       for (var k = 0; k < visible.length; k++) {
-        if (visible[k].getAttribute('data-id') === String(keepId)) { rpActive = k; break; }
+        if (visible[k].getAttribute('data-id') === String(keepId)) {
+          rpActive = k;
+          rpKeyboardActive = keepKeyboardFocus;
+          break;
+        }
       }
     }
     rpPaint();
@@ -7184,6 +7203,7 @@ function openRefPicker(selOrId) {
       if (next < 0) next = items.length - 1;
       if (next >= items.length) next = 0;
       rpActive = next;
+      rpKeyboardActive = true;
       rpPaint();
       return;
     }
