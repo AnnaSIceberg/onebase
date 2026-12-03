@@ -974,6 +974,8 @@ main.ob-object-form:has(#main-form[data-ob-compact-labels]){
   flex:none;align-self:flex-start;max-height:100%
 }
 main.ob-object-form:has(#main-form[data-ob-compact-labels])>.ob-object-form-card{flex:0 0 auto}
+.ob-density-dense main.ob-object-form:has(#main-form[data-ob-compact-labels]){padding-bottom:2px}
+.ob-object-form-card:has(>#main-form[data-ob-compact-labels]) .ob-object-form-footer{padding-top:2px}
 .form-group>label.ob-field-label-hidden~input[inputmode=decimal]{text-align:right}
 #main-form[data-ob-compact-labels] .ob-view-text{display:flex;align-items:baseline;gap:5px;margin:0;min-width:0}
 #main-form[data-ob-compact-labels] .ob-view-text-label{margin:0}
