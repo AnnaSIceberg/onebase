@@ -34,6 +34,7 @@ func (s *Server) reportForm(w http.ResponseWriter, r *http.Request) {
 	if !s.requirePerm(w, r, "report", rep.Name, "run") {
 		return
 	}
+	r = r.WithContext(reportMandatoryReadContext(r.Context(), rep))
 	if r.URL.Query().Get("__run") == "1" {
 		if err := r.ParseForm(); err != nil {
 			http.Error(w, s.errText(r, err), 400)
@@ -228,6 +229,7 @@ func reportSettingsForTabularResult(rep *reportpkg.Report) bool {
 }
 
 func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpkg.Report) {
+	r = r.WithContext(reportMandatoryReadContext(r.Context(), rep))
 	opCtx, finish, ok := s.beginOperation(r, opReportRun, rep.Name)
 	if !ok {
 		http.Error(w, "слишком много одновременно выполняемых отчётов, повторите позже", http.StatusTooManyRequests)

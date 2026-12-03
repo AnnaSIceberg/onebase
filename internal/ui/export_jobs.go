@@ -416,7 +416,7 @@ func (s *Server) buildReportExportFile(ctx context.Context, r *http.Request, rep
 	if stats == nil {
 		stats = &reportExportStats{}
 	}
-	ctx = access.WithReportOutput(ctx)
+	ctx = access.WithReportOutput(reportMandatoryReadContext(ctx, rep))
 	r = r.WithContext(ctx)
 	rs := s.reportSettingsForRequest(r, rep)
 	if rs.Err != nil {
