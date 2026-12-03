@@ -42,6 +42,17 @@ func ValidateParamVisibility(rep *Report) error {
 	for _, p := range rep.Params {
 		byName[p.Name] = append(byName[p.Name], p)
 	}
+	if period := rep.FormPeriod; period != nil {
+		if period.Label == "" || period.Start == period.End {
+			return fmt.Errorf("form_period requires a label and two distinct date parameters")
+		}
+		for _, name := range []string{period.Start, period.End} {
+			params := byName[name]
+			if len(params) != 1 || params[0].Type != "date" || params[0].Context != nil || params[0].FormHidden || params[0].FormFilter || params[0].VisibleWhen != nil {
+				return fmt.Errorf("form_period: %s must be a visible date parameter", name)
+			}
+		}
+	}
 	for _, p := range rep.Params {
 		when := p.VisibleWhen
 		if when == nil {
