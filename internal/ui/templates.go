@@ -877,7 +877,8 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 		"reportDateOnly": func(p reportpkg.Param) bool {
 			return p.ShowDateOnly()
 		},
-		"elPanelBackground": formPanelBackground,
+		"elPanelBackground":  formPanelBackground,
+		"elGroupBorderColor": formGroupBorderColor,
 		"elBackground": func(el *metadata.FormElement) template.CSS {
 			return template.CSS(metadata.FormElementBackgroundCSS(el)) //nolint:gosec // G203: значение прошло csssafe.Color, иначе пустая строка
 		},
