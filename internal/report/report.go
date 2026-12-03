@@ -38,6 +38,8 @@ type Param struct {
 	// DefaultPredefined resolves an item by its metadata name in the parameter catalog.
 	DefaultPredefined string           `yaml:"default_predefined,omitempty"`
 	DefaultIfUserCard *UserCardDefault `yaml:"default_if_user_card,omitempty"`
+	// SaveInPreset opts an editable reference into a named variant's parameter values.
+	SaveInPreset bool `yaml:"save_in_preset,omitempty"`
 	// PeriodEnd — значение календарной даты берётся концом дня (23:59:59),
 	// как КонецПериода(…, День) в 1С. Нужен параметру «По»: документы и движения
 	// хранят время суток, и «Дата <= &По» с полночью теряло всё, что было в этот
@@ -405,4 +407,8 @@ func ParseBytes(data []byte) (*Report, error) {
 		}
 	}
 	return &r, nil
+}
+
+func (r *Report) HasSavedParams() bool {
+	return !r.External && slices.ContainsFunc(r.Params, func(p Param) bool { return p.SaveInPreset })
 }

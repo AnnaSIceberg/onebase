@@ -206,17 +206,28 @@ func allSchemas() map[string]map[string]any {
 			"labels":             stringMapSchema(),
 			"default":            stringSchema("Значение параметра по умолчанию"),
 			"default_predefined": stringSchema("Имя предопределённого элемента справочника для ссылочного параметра"),
+			"save_in_preset":     boolSchema("Сохранять значение ссылочного параметра в именованном варианте"),
 			"default_if_user_card": map[string]any{
 				"type":                 "object",
 				"additionalProperties": false,
-				"required":             []string{"user_card", "reference_field"},
+				"required":             []string{"user_card"},
 				"oneOf": []map[string]any{
 					{"required": []string{"value", "equals"}},
 					{"required": []string{"value", "equals_any"}},
 					{"required": []string{"copy_reference"}},
 				},
 				"properties": map[string]any{
-					"user_card":       reportScalarUserCardSchema(),
+					"user_card": map[string]any{"anyOf": []any{reportScalarUserCardSchema(), map[string]any{
+						"type": "object", "additionalProperties": false,
+						"required": []string{"catalog", "account_field", "table_part", "column", "complete_set"},
+						"properties": map[string]any{
+							"catalog":       stringSchema("Справочник карточки пользователя"),
+							"account_field": stringSchema("Реквизит reference:_users"),
+							"table_part":    stringSchema("Табличная часть"),
+							"column":        stringSchema("Путь к ссылочному реквизиту"),
+							"complete_set":  boolSchema("Читать все различные ссылки"),
+						},
+					}}},
 					"reference_field": stringSchema("Ссылочный реквизит справочника из карточки пользователя"),
 					"equals":          stringSchema("UUID ссылки, при котором применяется умолчание"),
 					"equals_any": map[string]any{

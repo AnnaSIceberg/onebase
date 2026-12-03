@@ -17,7 +17,7 @@ import (
 // the authenticated user's card. It does not change request values or access.
 type UserCardDefault struct {
 	UserCard       auth.UserCardSource `yaml:"user_card"`
-	ReferenceField string              `yaml:"reference_field"`
+	ReferenceField string              `yaml:"reference_field,omitempty"`
 	Equals         string              `yaml:"equals,omitempty"`
 	EqualsAny      []string            `yaml:"equals_any,omitempty"`
 	CopyReference  bool                `yaml:"copy_reference,omitempty"`
@@ -50,8 +50,16 @@ func userCardDefaultSource(p Param, lookup access.EntityLookup) (storage.UserCar
 		return storage.UserCardDescriptor{}, nil, "", fmt.Errorf("user-card default requires an editable input")
 	}
 	if rule.CopyReference {
-		if !strings.HasPrefix(p.Type, "reference:") || rule.Equals != "" || rule.EqualsAny != nil || rule.Value != "" {
+		catalog, isReference := strings.CutPrefix(p.Type, "reference:")
+		if !isReference || rule.Equals != "" || rule.EqualsAny != nil || rule.Value != "" {
 			return storage.UserCardDescriptor{}, nil, "", fmt.Errorf("copy_reference requires a matching reference input without a comparison or value")
+		}
+		if rule.UserCard.TablePart != "" {
+			if rule.ReferenceField != "" || lookup == nil {
+				return storage.UserCardDescriptor{}, nil, "", fmt.Errorf("copy_reference from a table part uses its column path")
+			}
+			desc, err := access.UserCardReferenceSetDescriptor(&rule.UserCard, lookup.GetEntity(catalog), lookup)
+			return desc, nil, "", err
 		}
 	} else {
 		if p.Type != "date" || strings.TrimSpace(rule.Value) == "" {
@@ -123,7 +131,7 @@ func ResolveReportParamDefaults(ctx context.Context, rep *Report, variant string
 			}
 			continue
 		}
-		if actor == nil || p.DefaultIfUserCard == nil {
+		if actor == nil || p.DefaultIfUserCard == nil || (p.DefaultIfUserCard.UserCard.TablePart != "" && p.Default != "") {
 			continue
 		}
 		desc, entity, field, err := userCardDefaultSource(p, lookup)
@@ -134,31 +142,9 @@ func ResolveReportParamDefaults(ctx context.Context, rep *Report, variant string
 		if err != nil || !card.Available {
 			continue
 		}
-		id, err := uuid.Parse(fmt.Sprint(card.Value))
-		if err != nil || id == uuid.Nil {
+		resolved := resolveUserCardDefault(ctx, p, db, desc, card, entity, field)
+		if resolved == "" {
 			continue
-		}
-		record, err := db.GetByID(ctx, entity.Name, id, entity)
-		if err != nil {
-			continue
-		}
-		marked := fmt.Sprint(record["deletion_mark"])
-		folder := fmt.Sprint(record["is_folder"])
-		if marked == "true" || marked == "1" || folder == "true" || folder == "1" {
-			continue
-		}
-		value, err := uuid.Parse(fmt.Sprint(record[field]))
-		if err != nil || value == uuid.Nil {
-			continue
-		}
-		resolved := p.DefaultIfUserCard.Value
-		if p.DefaultIfUserCard.CopyReference {
-			resolved = value.String()
-		} else {
-			want, _ := p.DefaultIfUserCard.referenceIDs()
-			if !slices.Contains(want, value) {
-				continue
-			}
 		}
 		if !cloned {
 			selected = slices.Clone(params)
@@ -167,4 +153,40 @@ func ResolveReportParamDefaults(ctx context.Context, rep *Report, variant string
 		selected[i].Default = resolved
 	}
 	return selected
+}
+
+func resolveUserCardDefault(ctx context.Context, p Param, db *storage.DB, desc storage.UserCardDescriptor, card storage.UserCardValue, entity *metadata.Entity, field string) string {
+	if desc.TablePart != nil {
+		if len(card.Values) == 1 {
+			return fmt.Sprint(card.Values[0])
+		}
+		return ""
+	}
+	id, err := uuid.Parse(fmt.Sprint(card.Value))
+	if err != nil || id == uuid.Nil {
+		return ""
+	}
+	record, err := db.GetByID(ctx, entity.Name, id, entity)
+	if err != nil {
+		return ""
+	}
+	marked := fmt.Sprint(record["deletion_mark"])
+	folder := fmt.Sprint(record["is_folder"])
+	if marked == "true" || marked == "1" || folder == "true" || folder == "1" {
+		return ""
+	}
+	value, err := uuid.Parse(fmt.Sprint(record[field]))
+	if err != nil || value == uuid.Nil {
+		return ""
+	}
+	resolved := p.DefaultIfUserCard.Value
+	if p.DefaultIfUserCard.CopyReference {
+		resolved = value.String()
+	} else {
+		want, _ := p.DefaultIfUserCard.referenceIDs()
+		if !slices.Contains(want, value) {
+			return ""
+		}
+	}
+	return resolved
 }

@@ -4081,6 +4081,7 @@ const tplReport = `
 {{$reportTitlebar := or .CompactReport $headerActions}}
 {{$hasReportParams := or .ReportParams .Report.Variants .ReportPresets .Report.FormActions}}
 {{$hasReportSettings := and .ReportCols .ReportSettingsJSON}}
+{{$hasSavedParams := and (not .ReportResultOnly) .Report.HasSavedParams}}
 {{$hasParamFilters := false}}
 {{if not .LegacyEntityUI}}{{range .ReportParams}}{{if .FormFilter}}{{$hasParamFilters = true}}{{end}}{{end}}{{end}}
 {{$showReportParams := and $hasReportParams (not .ReportResultOnly)}}
@@ -4119,7 +4120,7 @@ const tplReport = `
 <details class="card report-block" data-block="params" open style="margin-bottom:16px">
 <summary>{{t $.Lang "Параметры"}}</summary>
 <div class="ob-report-block-body">
-  {{if and .ReportPresets (not $hasReportSettings)}}
+  {{if and .ReportPresets (not (or $hasReportSettings $hasSavedParams))}}
   <div class="form-group" style="margin-bottom:16px;max-width:360px">
     <label>{{t $.Lang "Вариант пользователя"}}</label>
     <select name="__preset" data-ob-report-preset-submit>
@@ -4131,7 +4132,7 @@ const tplReport = `
   {{if .Report.Variants}}
   <div class="form-group" style="margin-bottom:16px;max-width:320px">
     <label>{{t $.Lang "Вариант"}}</label>
-    <select name="__variant" data-ob-report-variant-submit>
+    <select name="__variant" {{if $hasSavedParams}}data-ob-report-load-params="variant"{{else}}data-ob-report-variant-submit{{end}}>
       <option value="" {{if not $.ActiveVariant}}selected{{end}}>{{t $.Lang "Основной"}}</option>
       {{range .Report.Variants}}<option value="{{.Name}}" {{if eq .Name $.ActiveVariant}}selected{{end}}>{{.Name}}</option>{{end}}
     </select>
@@ -4145,7 +4146,7 @@ const tplReport = `
 </div>
 </details>
 {{end}}
-{{if $hasReportSettings}}
+{{if or $hasReportSettings $hasSavedParams}}
 <details class="card report-block" data-block="settings" style="margin-bottom:16px">
 <summary>{{t $.Lang "Настройка отчёта"}}{{if .UserSettings}} <span style="background:#fef3c7;color:#92400e;border-radius:6px;padding:1px 8px;font-size:12px;font-weight:600">{{t $.Lang "изменено"}}</span>{{end}}</summary>
 <div class="ob-report-block-body">
@@ -4153,7 +4154,7 @@ const tplReport = `
   <div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-bottom:12px">
     <div class="form-group" style="margin-bottom:0;min-width:220px">
       <label>{{t $.Lang "Вариант пользователя"}}</label>
-      <select name="__preset" data-ob-rs-choose-preset>
+      <select name="__preset" {{if $hasSavedParams}}data-ob-report-load-params="preset"{{else}}data-ob-rs-choose-preset{{end}}>
         <option value="__standard" {{if eq $.ActivePresetID "__standard"}}selected{{end}}>{{t $.Lang "Стандартные настройки"}}</option>
         {{range .ReportPresets}}<option value="{{.ID}}" {{if eq .ID $.ActivePresetID}}selected{{end}}>{{.Name}}{{if .IsDefault}} *{{end}}</option>{{end}}
       </select>
@@ -4164,6 +4165,7 @@ const tplReport = `
     </div>
     <label style="display:flex;gap:6px;align-items:center;padding-bottom:8px"><input type="checkbox" name="__preset_default" value="1" {{if .ActivePreset}}{{if .ActivePreset.IsDefault}}checked{{end}}{{end}}> {{t $.Lang "по умолчанию"}}</label>
   </div>
+  {{if $hasReportSettings}}
   <script type="application/json" id="report-result-filter-fields">{{jsJSON .ReportFilterFields}}</script>
   <script src="/static/report-result-filter.js" defer></script>
   {{if .ReportGroupingOptions}}
@@ -4242,12 +4244,13 @@ const tplReport = `
     <template id="rs-sort-tpl">{{template "report-sort-row" (dict "Fields" .ReportSortFields "Key" nil "Lang" $.Lang)}}</template>
   </div>
   {{end}}
+  {{end}}
   <div style="display:flex;gap:8px;flex-wrap:wrap">
-    <button class="btn btn-primary" type="submit">{{t $.Lang "Применить"}}</button>
+    {{if $hasReportSettings}}<button class="btn btn-primary" type="submit">{{t $.Lang "Применить"}}</button>{{end}}
     <button class="btn" type="submit" name="__preset_action" value="save" formaction="/ui/report/{{lower .Report.Name}}/settings/save">{{t $.Lang "Сохранить вариант"}}</button>
     <button class="btn" type="submit" name="__preset_action" value="save_as" formaction="/ui/report/{{lower .Report.Name}}/settings/save">{{t $.Lang "Сохранить как"}}</button>
     <button class="btn" type="submit" formaction="/ui/report/{{lower .Report.Name}}/settings/delete"{{if not .ActivePreset}} disabled{{end}}>{{t $.Lang "Удалить вариант"}}</button>
-    <button class="btn" type="submit" formaction="/ui/report/{{lower .Report.Name}}/settings/reset"{{if not .UserSettings}} disabled{{end}}>{{t $.Lang "Стандартные настройки"}}</button>
+    {{if $hasReportSettings}}<button class="btn" type="submit" formaction="/ui/report/{{lower .Report.Name}}/settings/reset"{{if not .UserSettings}} disabled{{end}}>{{t $.Lang "Стандартные настройки"}}</button>{{end}}
   </div>
 </div>
 </details>

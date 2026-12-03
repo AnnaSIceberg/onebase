@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/auth"
 	reportpkg "github.com/ivantit66/onebase/internal/report"
 	"github.com/ivantit66/onebase/internal/report/resultfilter"
@@ -53,6 +54,9 @@ func reportSettingsWithRequestVariant(r *http.Request, s *reportpkg.UserReportSe
 		s = &reportpkg.UserReportSettings{}
 	} else {
 		cp := *s
+		if cp.Variant != variant {
+			cp.ParamValues = nil
+		}
 		s = &cp
 	}
 	s.Variant = variant
@@ -103,7 +107,7 @@ func reportSupportsRuntimeSettings(rep *reportpkg.Report) bool {
 	if rep == nil {
 		return false
 	}
-	if strings.TrimSpace(rep.Query) != "" {
+	if rep.HasSavedParams() || strings.TrimSpace(rep.Query) != "" {
 		return true
 	}
 	if rep.Composition != nil {
@@ -242,7 +246,7 @@ func reportSettingsPanelState(rep *reportpkg.Report, s *reportpkg.UserReportSett
 	if comp != nil {
 		out.Composition = panelComposition(comp)
 	}
-	if strings.TrimSpace(rep.Query) == "" && out.Variant == "" && out.Composition == nil && len(out.Filters) == 0 && len(out.Sort) == 0 {
+	if !rep.HasSavedParams() && strings.TrimSpace(rep.Query) == "" && out.Variant == "" && out.Composition == nil && len(out.Filters) == 0 && len(out.Sort) == 0 {
 		return nil
 	}
 	return out
@@ -585,6 +589,40 @@ func reportRunURLAfterSettingsSave(name string, params []reportpkg.Param, r *htt
 	return u.String()
 }
 
+// reportParamsToSave takes the editable values from the same form that builds
+// the report. Values in the incoming settings JSON cannot select saved inputs.
+func (s *Server) reportParamsToSave(ctx context.Context, r *http.Request, rep *reportpkg.Report) (map[string]string, error) {
+	out := make(map[string]string)
+	for _, p := range rep.Params {
+		if !p.SaveInPreset || rep.External {
+			continue
+		}
+		value, _ := reportParamRequestValue(r, p)
+		if value == "" {
+			continue
+		}
+		if !s.canUseSavedReportRef(ctx, rep, p, value) {
+			return nil, fmt.Errorf("недоступное значение параметра %s", p.Name)
+		}
+		out[p.Name] = value
+	}
+	return out, nil
+}
+
+func (s *Server) canUseSavedReportRef(ctx context.Context, rep *reportpkg.Report, p reportpkg.Param, value string) bool {
+	id, err := uuid.Parse(value)
+	if err != nil || id == uuid.Nil {
+		return false
+	}
+	target := s.reg.GetEntity(strings.TrimPrefix(p.Type, "reference:"))
+	if target == nil {
+		return false
+	}
+	scope := s.reportChoiceSourceContext(ctx, rep, p, target)
+	allowed, err := s.reportChoiceSelectedAllowedWithParams(scope, target, id, storage.ListParams{})
+	return err == nil && allowed
+}
+
 func reportPresetNameOrDefault(ctx context.Context, store *storage.DB, report, user, name string) string {
 	name = strings.TrimSpace(name)
 	if name != "" {
@@ -649,6 +687,14 @@ func (s *Server) reportSettingsSave(w http.ResponseWriter, r *http.Request) {
 	}
 	canon := ""
 	if normalized := reportSettingsPanelState(rep, st); normalized != nil {
+		if action == "save" || action == "save_as" {
+			ctx := reportMandatoryReadContext(r.Context(), rep)
+			normalized.ParamValues, err = s.reportParamsToSave(ctx, r, rep)
+			if err != nil {
+				http.Error(w, s.errText(r, err), http.StatusBadRequest)
+				return
+			}
+		}
 		if canon, err = normalized.JSON(); err != nil {
 			http.Error(w, s.errText(r, err), http.StatusBadRequest)
 			return
