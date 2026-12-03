@@ -490,9 +490,9 @@ const tplManagedForm = `
   {{if savedPhoneLinkElement $ctx.Form $el}}
   {{if and (not $ro) (not $ctx.IsNew) (not $ctx.IsPopup) (not (elHidden $ctx $el))}}
   {{if $ctx.Form.SavedPhoneMatch.LinkMenu}}
-  <button type="button" id="ob-saved-phone-link" class="btn ob-saved-phone-menu-button" data-ob-saved-phone-menu="{{$el.Name}}" popovertarget="ob-saved-phone-menu" hidden>{{fieldTitleRU $el.TitleMap $el.Name}}</button>
+  <button type="button" id="ob-saved-phone-link" class="btn ob-saved-phone-menu-button" data-ob-saved-phone-menu="{{$el.Name}}" aria-controls="ob-saved-phone-menu" popovertarget="ob-saved-phone-menu" hidden>{{fieldTitleRU $el.TitleMap $el.Name}}</button>
   <span id="ob-saved-phone-empty" class="ob-saved-phone-empty" hidden>{{t $ctx.Lang "Заявок у клиента нет"}}</span>
-  <div id="ob-saved-phone-menu" class="ob-saved-phone-menu" popover="auto" aria-label="{{fieldTitleRU $el.TitleMap $el.Name}}">
+  <div id="ob-saved-phone-menu" class="ob-saved-phone-menu" popover="auto" aria-label="{{fieldTitleRU $el.TitleMap $el.Name}}" hidden>
     <table aria-label="{{fieldTitleRU $el.TitleMap $el.Name}}">
       <thead><tr>
         <th scope="col">{{t $ctx.Lang "Дата приёма"}}</th>
@@ -1025,6 +1025,7 @@ input.ob-deadline-over,.form-group input.ob-deadline-over[readonly]{background:#
 .ob-header-commands .ob-saved-phone-menu-button:hover{background:#e8a9c2}
 .ob-saved-phone-empty{color:#14532d;font-size:13px;font-weight:700;white-space:nowrap}
 .ob-saved-phone-menu{position:fixed;inset:auto;margin:0;box-sizing:border-box;width:max-content;max-width:calc(100vw - 24px);max-height:min(50vh,320px);overflow:auto;padding:0;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#1f2937;font-size:13px;box-shadow:0 8px 26px #0f172a30}
+.ob-saved-phone-menu:not([popover]){z-index:90}
 .ob-saved-phone-menu table{border-collapse:collapse;min-width:100%}
 .ob-saved-phone-menu th,.ob-saved-phone-menu td{padding:7px 10px;text-align:left;border-bottom:1px solid #e2e8f0;white-space:nowrap}
 .ob-saved-phone-menu th{position:sticky;top:0;background:#f8fafc;font-weight:600}
