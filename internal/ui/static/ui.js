@@ -6228,6 +6228,8 @@ function obQuestionPeriod(box, period) {
   return { Начало: start, Конец: end };
 }
 window.obOpenQuestion = obOpenQuestion;
+// END onebase-question-modal
+
 document.addEventListener('click', function (event) {
   var button = event.target.closest('[data-ob-report-period-button]');
   if (!button) return;
@@ -6250,7 +6252,6 @@ document.addEventListener('click', function (event) {
     }
   });
 });
-// END onebase-question-modal
 
 /* Live refresh for managed-form choice_filter controls (plan 170/C).
    The server remains authoritative: the browser only snapshots declared

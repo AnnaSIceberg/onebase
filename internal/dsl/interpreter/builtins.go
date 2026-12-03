@@ -686,6 +686,8 @@ func KnownBuiltinNames() map[string]struct{} {
 		// обработчик ожидания управляемой формы (internal/ui/form_idle.go)
 		"подключитьобработчикожидания", "attachidlehandler",
 		"отключитьобработчикожидания", "detachidlehandler",
+		// Отметка редактирования из событий управляемой формы (internal/ui/form_edit_presence.go).
+		"обновитьотметкуредактированияформы", "updateformeditingpresence",
 	} {
 		names[k] = struct{}{}
 	}
