@@ -236,12 +236,9 @@ func prepareServerProject(ctx context.Context, db *storage.DB, cfg serverLaunchC
 		}
 	}
 	mandatory := appCfg.MandatoryRowAccess
-	if !mandatory.IsEnabled() {
-		mandatory = nil
-	}
 	if os.Getenv("ONEBASE_STRICT_RLS") != "" {
 		guarded := access.GuardedEntitiesFromRoles(roles)
-		if mandatory != nil {
+		if mandatory.IsEnabled() {
 			for name := range mandatory.Rules.Catalogs {
 				guarded[strings.ToLower(name)] = true
 			}
