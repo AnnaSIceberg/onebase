@@ -36,7 +36,7 @@ func credentialsTooLong(login, password string) bool {
 
 var loginTmpl = template.Must(template.New("login").Parse(`<!DOCTYPE html>
 <html lang="ru">
-<head><meta charset="utf-8"><title>Вход — onebase</title>
+<head><meta charset="utf-8"><title>Вход — {{if .InstanceTitle}}{{.InstanceTitle}}{{else}}onebase{{end}}</title>
 <script>
 // Logout redirects here; JSON/SSO/bootstrap logins are also isolated by the
 // session scope in the app shell. Leave unrelated sessionStorage keys intact.
@@ -69,7 +69,7 @@ input:focus,select:focus{border-color:#1a5fa8;box-shadow:0 0 0 2px rgba(26,95,16
 </style></head>
 <body>
 <div class="box">
-  <h2>⚡ onebase — Вход</h2>
+  <h2>⚡ {{if .InstanceTitle}}{{.InstanceTitle}}{{else}}onebase{{end}} — Вход</h2>
   {{if .Error}}<div class="err">{{.Error}}</div>{{end}}
   {{if .PasswordLogin}}
   <form method="POST">
@@ -115,6 +115,8 @@ type Handlers struct {
 	OIDC *OIDCClient
 	// AppName — имя базы в приложении-аутентификаторе и в otpauth-ссылке.
 	AppName string
+	// InstanceTitle задаёт отображаемое имя только на странице входа.
+	InstanceTitle string
 	// BaseURL — внешний адрес базы для redirect_uri провайдера
 	// (https://erp.example.com). Пусто → адрес собирается из запроса.
 	BaseURL string
@@ -195,6 +197,7 @@ func (h *Handlers) loginPageData(r *http.Request, errMsg string) map[string]any 
 	}
 	return map[string]any{
 		"Error":         errMsg,
+		"InstanceTitle": h.InstanceTitle,
 		"Users":         users,
 		"Providers":     providers,
 		"PasswordLogin": passwordLogin,

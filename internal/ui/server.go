@@ -43,6 +43,7 @@ type Config struct {
 	UIFormExceptRoles       []string
 	FormColorContrastByRole map[string]float64
 	AppName                 string
+	InstanceTitle           string
 	AppVersion              string
 	AppAuthor               string // автор конфигурации (app.yaml: author)
 	AppCopyright            string // правообладатель конфигурации (app.yaml: copyright)

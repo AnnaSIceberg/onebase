@@ -106,7 +106,8 @@ func New(reg *runtime.Registry, store *storage.DB, interp *interpreter.Interpret
 		LoginLimit: loginLimit,
 		// Имя базы попадает в otpauth-ссылку — в аутентификаторе рядом с кодом
 		// видно, к какой базе он относится (план 84).
-		AppName: cfg.AppName,
+		AppName:       cfg.AppName,
+		InstanceTitle: cfg.InstanceTitle,
 		// Внешний адрес для redirect_uri провайдера SSO: за обратным прокси
 		// Host запроса не совпадает с публичным адресом.
 		BaseURL: publicURL,

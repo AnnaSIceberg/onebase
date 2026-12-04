@@ -8820,7 +8820,8 @@ window.obApplyFormTitle = function(title) {
   if (label) label.textContent = title;
   var meta = document.querySelector('meta[name="ob-tab-title"]');
   if (meta) meta.setAttribute('content', title);
-  document.title = title;
+  var instance = window.parent === window && document.querySelector('meta[name="ob-instance-title"]');
+  document.title = instance ? instance.content + (title ? ' — ' + title : '') : title;
   if (window.parent && window.parent !== window) window.parent.postMessage({source:'obSetTitle',title:title,url:window.location.href,documentToken:window.obFrameCloseDocumentToken},window.location.origin);
 };
 

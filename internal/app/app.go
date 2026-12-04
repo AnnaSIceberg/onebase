@@ -78,6 +78,7 @@ func Build(ctx context.Context, cfg Config) (*Application, error) {
 	}
 	server := api.New(cfg.Registry, cfg.Store, cfg.Interpreter, cfg.AuthRepo, cfg.Host, cfg.Port, api.Config{
 		AppName:       cfg.UI.AppName,
+		InstanceTitle: cfg.UI.InstanceTitle,
 		MaxFileSizeMB: cfg.UI.MaxFileSizeMB,
 		AllowedTypes:  cfg.UI.AllowedTypes,
 		Webhooks:      cfg.UI.Webhooks,

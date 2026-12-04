@@ -62,6 +62,7 @@ type Frontend interface {
 // constructing authentication, debug and REST routes.
 type Config struct {
 	AppName       string
+	InstanceTitle string
 	MaxFileSizeMB int
 	AllowedTypes  []string
 	Webhooks      *webhook.Dispatcher

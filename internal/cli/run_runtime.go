@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -41,7 +42,8 @@ func prepareServerRuntime(ctx context.Context, cmd *cobra.Command, db *storage.D
 		return nil, err
 	}
 	uiCfg := ui.Config{
-		DSN: launch.dsn, DatabaseType: runtimeDatabaseType(launch.dbType),
+		InstanceTitle: strings.TrimSpace(os.Getenv("ONEBASE_INSTANCE_TITLE")),
+		DSN:           launch.dsn, DatabaseType: runtimeDatabaseType(launch.dbType),
 		DatabaseLocation: runtimeDatabaseLocation(launch.dbType, launch.dsn, launch.sqlitePath),
 		ConfigSource:     launch.configSource,
 		ConfigLocation:   runtimeConfigLocation(launch.configSource, launch.dir, launch.dbType, launch.dsn, launch.sqlitePath),

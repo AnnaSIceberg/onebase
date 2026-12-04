@@ -1982,7 +1982,8 @@ const tplHead = `
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="onebase">
-<title>{{if .Cfg.AppName}}{{.Cfg.AppName}}{{else}}onebase{{end}}</title>
+<title>{{if .Cfg.InstanceTitle}}{{.Cfg.InstanceTitle}}{{else if .Cfg.AppName}}{{.Cfg.AppName}}{{else}}onebase{{end}}</title>
+{{if .Cfg.InstanceTitle}}<meta name="ob-instance-title" content="{{.Cfg.InstanceTitle}}">{{end}}
 {{with $.Lang}}<script>window.OB_I18N = {"Ничего не найдено": {{t . "Ничего не найдено"}}};</script>{{end}}
 <script type="application/json" id="ob-ui-messages">{{jsJSON (dict
   "closeNotConfirmed" (t (or $.Lang "ru") "Форма не закрыта: сервер не подтвердил закрытие.")
@@ -2535,7 +2536,7 @@ const tplNav = `
 <header class="topbar{{if .Cfg.CompactHeader}} topbar-compact{{end}}">
   <button class="nav-toggle" type="button" aria-label="{{t $.Lang "Меню"}}" title="{{t $.Lang "Меню"}}" aria-controls="ob-nav" aria-expanded="false" data-ob-nav-toggle>&#9776;</button>
   {{if .Cfg.CompactHeader}}<div class="topbar-brand">{{end}}
-  <a href="/ui/" class="topbar-title" style="text-decoration:none;color:inherit" title="{{t $.Lang "Главная"}}">{{if .Cfg.Logo}}<img src="/ui/logo" alt="" style="height:22px;max-width:90px;vertical-align:middle;margin-right:6px;border-radius:2px">{{end}}⚡ {{if .Cfg.AppName}}{{.Cfg.AppName}}{{else}}onebase{{end}}</a>
+  <a href="/ui/" class="topbar-title" style="text-decoration:none;color:inherit" title="{{t $.Lang "Главная"}}">{{if .Cfg.Logo}}<img src="/ui/logo" alt="" style="height:22px;max-width:90px;vertical-align:middle;margin-right:6px;border-radius:2px">{{end}}⚡ {{if .Cfg.InstanceTitle}}{{.Cfg.InstanceTitle}}{{else if .Cfg.AppName}}{{.Cfg.AppName}}{{else}}onebase{{end}}</a>
   {{if .Cfg.CompactHeader}}
     {{with .HeaderUserName}}<span class="topbar-user-name" title="{{.}}">{{.}}</span>{{end}}
   </div>{{end}}
