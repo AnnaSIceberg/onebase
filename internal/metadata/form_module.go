@@ -1021,6 +1021,8 @@ type FormModule struct {
 
 	// CompactLabels places labels alongside short controls in a managed form.
 	CompactLabels bool `yaml:"compact_labels,omitempty"`
+	// CompactWidth is an optional width in pixels for a compact object form.
+	CompactWidth int `yaml:"compact_width,omitempty"`
 
 	// TabSkipReadonly — нередактируемые поля и ячейки таблиц не входят в порядок
 	// Tab: оператор переходит только по тому, что можно ввести.
