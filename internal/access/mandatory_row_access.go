@@ -3,6 +3,7 @@ package access
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/metadata"
@@ -43,7 +44,24 @@ func mandatoryRowAccess(lookup EntityLookup) *auth.MandatoryRowAccess {
 
 func HasMandatoryRowPolicy(u *auth.User, lookup EntityLookup, kind, entity, op string) bool {
 	config := mandatoryRowAccess(lookup)
-	return config.AppliesTo(u) && config.Rules.HasPolicy(kind, entity, op)
+	if !config.AppliesTo(u) {
+		return false
+	}
+	_, ok := configuredMandatoryPolicy(config, u, kind, entity, op)
+	return ok
+}
+
+func configuredMandatoryPolicy(config *auth.MandatoryRowAccess, u *auth.User, kind, entity, op string) (auth.RowPolicy, bool) {
+	if kind == "catalog" && op == "read" && u != nil {
+		for _, name := range config.CatalogReadExceptRoles[entity] {
+			for _, role := range u.Roles {
+				if role != nil && strings.EqualFold(role.Name, name) && auth.PermissionHas(role.Permissions, kind, entity, op) {
+					return auth.RowPolicy{}, false
+				}
+			}
+		}
+	}
+	return config.Rules.Policy(kind, entity, op)
 }
 
 // MandatoryRowAccessApplies reports whether the actor is subject to the
@@ -95,7 +113,7 @@ func applyMandatoryRowAccess(ctx context.Context, u *auth.User, kind, entity, op
 	if config == nil {
 		return base, nil
 	}
-	policy, ok := config.Rules.Policy(kind, entity, op)
+	policy, ok := configuredMandatoryPolicy(config, u, kind, entity, op)
 	if !ok {
 		return base, nil
 	}

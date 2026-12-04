@@ -22,6 +22,74 @@ type cardValueResolver struct {
 	directions []any
 }
 
+func TestMandatoryCatalogReadException(t *testing.T) {
+	item := &metadata.Entity{Name: "Item", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+		{Name: "Direction", Type: metadata.FieldTypeString},
+	}}
+	warehouse := &metadata.Entity{Name: "Warehouse", Kind: metadata.KindCatalog, Fields: item.Fields}
+	doc := &metadata.Entity{Name: "Shipment", Kind: metadata.KindDocument, Fields: item.Fields}
+	policy := auth.RowPolicy{Field: "Direction", Op: "eq", Value: auth.RowValue{Literal: "assigned"}}
+	lookup := scopedLookup{
+		entities: map[string]*metadata.Entity{item.Name: item, warehouse.Name: warehouse, doc.Name: doc},
+		scope: &auth.MandatoryRowAccess{
+			CatalogReadExceptRoles: map[string][]string{item.Name: {"Keeper", "WarehouseLead"}},
+			Rules: auth.RowAccess{
+				Catalogs: map[string]auth.RowPolicies{
+					item.Name:      {"read": policy, "write": policy},
+					warehouse.Name: {"read": policy},
+				},
+				Documents: map[string]auth.RowPolicies{doc.Name: {"read": policy}},
+			},
+		},
+	}
+	grants := auth.Permission{
+		Catalogs:  map[string][]string{item.Name: {"read", "write"}, warehouse.Name: {"read"}},
+		Documents: map[string][]string{doc.Name: {"read"}},
+	}
+	keeper := &auth.Role{Name: "keeper", Permissions: grants}
+	lead := &auth.Role{Name: "WarehouseLead", Permissions: grants}
+	ordinary := &auth.Role{Name: "Ordinary", Permissions: grants}
+	withoutRead := &auth.Role{Name: keeper.Name}
+	roleRestricted := *keeper
+	roleRestricted.Permissions.RowAccess = auth.RowAccess{Catalogs: map[string]auth.RowPolicies{
+		item.Name: {"read": {Field: "Direction", Op: "eq", Value: auth.RowValue{Literal: "role restriction"}}},
+	}}
+	ctx := context.Background()
+	dc := DecisionContext{Lookup: lookup}
+	for _, tc := range []struct {
+		name         string
+		roles        []*auth.Role
+		entity       *metadata.Entity
+		op           string
+		allowed      bool
+		unrestricted bool
+		mandatory    bool
+	}{
+		{"keeper reads catalog", []*auth.Role{keeper}, item, "read", true, true, false},
+		{"lead reads catalog", []*auth.Role{lead}, item, "read", true, true, false},
+		{"keeper combined with another role", []*auth.Role{keeper, ordinary}, item, "read", true, true, false},
+		{"ordinary role still scoped", []*auth.Role{ordinary}, item, "read", true, false, true},
+		{"read exception cannot grant access", []*auth.Role{withoutRead}, item, "read", false, false, true},
+		{"grant must come from an exempt role", []*auth.Role{withoutRead, ordinary}, item, "read", true, false, true},
+		{"role restriction remains", []*auth.Role{&roleRestricted}, item, "read", true, false, false},
+		{"keeper write remains scoped", []*auth.Role{keeper}, item, "write", true, false, true},
+		{"warehouse remains scoped", []*auth.Role{keeper}, warehouse, "read", true, false, true},
+		{"document remains scoped", []*auth.Role{keeper}, doc, "read", true, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			u := &auth.User{ID: "staff", Roles: tc.roles}
+			kind := string(tc.entity.Kind)
+			got, err := DecideWithContext(ctx, u, kind, tc.entity.Name, tc.op, tc.entity, dc)
+			if err != nil || got.Allowed != tc.allowed || got.Unrestricted != tc.unrestricted {
+				t.Fatalf("got %+v, %v", got, err)
+			}
+			if mandatory := HasMandatoryRowPolicy(u, lookup, kind, tc.entity.Name, tc.op); mandatory != tc.mandatory {
+				t.Fatalf("mandatory policy present = %t, want %t", mandatory, tc.mandatory)
+			}
+		})
+	}
+}
+
 func (r cardValueResolver) ReadUserCardSource(_ context.Context, desc storage.UserCardDescriptor, _ string) (storage.UserCardValue, error) {
 	if desc.TablePart != nil {
 		return storage.UserCardValue{Available: len(r.directions) > 0, Values: r.directions}, nil

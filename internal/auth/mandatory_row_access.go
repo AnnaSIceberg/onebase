@@ -10,6 +10,9 @@ type MandatoryRowAccess struct {
 	ServiceFlag *UserCardSource `yaml:"service_flag,omitempty"`
 	Rules       RowAccess       `yaml:"rules"`
 	Login       *CardLoginRule  `yaml:"login,omitempty"`
+	// CatalogReadExceptRoles skips the project scope for the specified catalog
+	// reads. The named role must grant read access in its ordinary permissions.
+	CatalogReadExceptRoles map[string][]string `yaml:"catalog_read_except_roles,omitempty"`
 }
 
 // IsEnabled preserves the active policy for configurations that omit the switch.
