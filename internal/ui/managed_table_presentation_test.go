@@ -24,7 +24,7 @@ func TestManagedTablePresentationHTTP(t *testing.T) {
 			form.Elements = append(form.Elements,
 				&metadata.FormElement{
 					Kind: metadata.FormElementTablePart, Name: "Lines", DataPath: "Object.Lines",
-					NoGrid: true, Enhanced: &metadata.FormPresentation{FitWindow: true},
+					NoGrid: true, MaxHeight: 354, Enhanced: &metadata.FormPresentation{FitWindow: true},
 				},
 				&metadata.FormElement{
 					Kind: metadata.FormElementTablePart, Name: "Values", DataPath: "Form.Values",
@@ -62,6 +62,7 @@ func TestManagedTablePresentationHTTP(t *testing.T) {
 			for _, marker := range []string{
 				`rows="2"`, `class="ob-object-inline-header"`,
 				`data-ob-fit-grid="1"`, `src="/static/managed-table-paper.js"`,
+				`max-height:354px;min-height:0;overflow:auto`,
 			} {
 				if strings.Contains(body, marker) != want {
 					t.Errorf("%s presence must be %t", marker, want)

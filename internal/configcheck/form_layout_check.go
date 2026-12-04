@@ -98,6 +98,7 @@ func layoutDiagnostics(el *metadata.FormElement) []layoutDiagnostic {
 	}
 	out = append(out, layoutSizeDiagnostic("width", el.Width)...)
 	out = append(out, layoutSizeDiagnostic("height", el.Height)...)
+	out = append(out, layoutSizeDiagnostic("max_height", el.MaxHeight)...)
 	if el.Enhanced != nil {
 		out = append(out, layoutSizeDiagnostic("enhanced.height", el.Enhanced.Height)...)
 		if el.Enhanced.Height != 0 && el.Kind != metadata.FormElementTablePart {
