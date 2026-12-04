@@ -247,8 +247,11 @@ func (s *Server) choicePredicates(ctx context.Context, owner *metadata.Entity, f
 	for _, condition := range element.ChoiceFilter {
 		if condition.SkipWhenEmpty {
 			source, ok := condition.OptionalChoiceSource()
-			if !ok || tpName == "" {
-				return nil, false, fmt.Errorf("skip_when_empty requires a table-part column with a direct object reference")
+			proc, _ := ctx.Value(kpiChoiceOwnerKey{}).(*processorpkg.Processor)
+			processorField := proc != nil && !proc.External && proc.Name == owner.Name &&
+				form.IsManaged() && element.Kind == metadata.FormElementField
+			if !ok || (tpName == "" && !processorField) {
+				return nil, false, fmt.Errorf("skip_when_empty requires a table-part column or a managed processor field with a direct object reference")
 			}
 			field, found := entityFieldByName(owner, source.Field)
 			if !found || field.RefEntity == "" || choiceAttrMasked(s.fieldDecisions(ctx, owner), field.Name) {
