@@ -222,6 +222,7 @@ type formYAMLDoc struct {
 
 		WriteActionsReadOnlyWhen string `yaml:"write_actions_readonly_when"`
 		CompactLabels            bool   `yaml:"compact_labels"`
+		CompactWidth             int    `yaml:"compact_width"`
 	} `yaml:"form"`
 	Attributes            []*metadata.FormAttribute       `yaml:"attributes"`
 	Commands              []*metadata.FormCommand         `yaml:"commands"`
@@ -304,6 +305,11 @@ func (mfl *ManagedFormLoader) parseYAML(data []byte, entityNameFallback string) 
 
 		WriteActionsReadOnlyWhen: strings.TrimSpace(doc.Form.WriteActionsReadOnlyWhen),
 		CompactLabels:            doc.Form.CompactLabels,
+		CompactWidth:             doc.Form.CompactWidth,
+	}
+
+	if form.CompactWidth < 0 || form.CompactWidth > 4000 {
+		return nil, i18nerr.New("form.compact_width должна быть от 0 до 4000 пикселей")
 	}
 
 	if match := form.SavedPhoneMatch; match != nil {
