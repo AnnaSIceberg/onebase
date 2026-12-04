@@ -582,7 +582,9 @@ body.ob-side-dragging iframe{pointer-events:none}
     if(typeof window.obRequestFrameClose!=='function')return Promise.resolve(false);
     t.closePromise=Promise.resolve(window.obRequestFrameClose(t.frame,'close','')).then(function(decision){
       if(!decision||!decision.allowed||!finalizeTabClose(t,decision))return false;
-      t.panel.remove();resultFrames.splice(resultFrames.indexOf(t),1);releaseResult(t.token);return true;
+      t.panel.remove();resultFrames.splice(resultFrames.indexOf(t),1);releaseResult(t.token);
+      if(t.origin&&t.origin.resultPending===t.token)t.origin.resultPending=null;
+      return true;
     }).catch(function(){return false;}).finally(function(){t.closePromise=null;});
     return t.closePromise;
   }
@@ -629,7 +631,7 @@ body.ob-side-dragging iframe{pointer-events:none}
       }
     }catch(_){}
   }
-  function showResultFrame(payload,url){
+  function showResultFrame(payload,url,origin){
     var overlay=document.createElement('div');overlay.className='ob-result-overlay';
     overlay.style.cssText='position:fixed;inset:0;z-index:9000;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box';
     var panel=document.createElement('section');panel.className='ob-result-form';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');
@@ -639,7 +641,7 @@ body.ob-side-dragging iframe{pointer-events:none}
     var cross=document.createElement('button');cross.type='button';cross.textContent='×';cross.setAttribute('aria-label','Close');cross.style.cssText='font-size:22px;line-height:1;color:#94a3b8;border:0;background:transparent;cursor:pointer;padding:2px 8px;border-radius:5px';head.appendChild(cross);
     var frame=document.createElement('iframe');frame.src=url;frame.name='ob-result-'+payload.token;frame.style.cssText='display:block;width:100%;height:160px;min-height:0;flex:0 1 auto;border:0';
     panel.setAttribute('aria-labelledby',(label.id='ob-result-title-'+payload.token));
-    var t={panel:overlay,frame:frame,label:label,btn:cross,token:payload.token};resultFrames.push(t);
+    var t={panel:overlay,frame:frame,label:label,btn:cross,token:payload.token,origin:origin};resultFrames.push(t);
     cross.addEventListener('click',function(){closeResultFrame(t);});
     overlay.addEventListener('keydown',function(ev){if(ev.key==='Escape'){ev.preventDefault();closeResultFrame(t);}});
     frame.addEventListener('load',function(){
@@ -664,8 +666,16 @@ body.ob-side-dragging iframe{pointer-events:none}
     }
     if(d.source!=='obFormResult')return false;
     var origin=tabByWindow(ev.source);var payload=d.result||{};var url=resultURL(payload);
-    if(!origin||!url||!frameShows(origin,String(d.sourceURL||''),d.documentToken)||origin.resultPending)return true;
+    if(!origin||!url||!frameShows(origin,String(d.sourceURL||''),d.documentToken))return true;
+    if(origin.resultPending){
+      if(origin.resultPending!==payload.token)releaseResult(payload.token);
+      return true;
+    }
     origin.resultPending=payload.token;
+    if(payload.keepSource===true){
+      showResultFrame(payload,url,origin);
+      return true;
+    }
     Promise.resolve(closeTab(origin,'close','', '',payload.token)).then(function(closed){
       origin.resultPending=null;
       if(closed)showResultFrame(payload,url);else releaseResult(payload.token);

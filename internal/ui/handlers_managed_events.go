@@ -1759,14 +1759,19 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 			resp.OK = false
 			resp.Error = "форма результата несовместима с вопросом или навигацией в том же ответе"
 		} else {
-			handoffReason := s.managedCloseStateDirtyReason(liveCtx, entity, resultHandoffForm(entity, form), obj, fieldsBefore, tpBefore, nil)
+			var handoffReason string
+			if !requestedResult.keepSource {
+				handoffReason = s.managedCloseStateDirtyReason(liveCtx, entity, resultHandoffForm(entity, form), obj, fieldsBefore, tpBefore, nil)
+			}
 			payload, resultErr := s.prepareResultForm(r, requestedResult, thisObj, handoffReason != "", handoffReason)
 			if resultErr != nil {
 				resp.OK = false
 				resp.Error = resultErr.Error()
 			} else {
 				resp.ResultForm = payload
-				resp.Dirty = boolPtr(false) // explicit handoff consumed only transient scalar view state
+				if !payload.KeepSource {
+					resp.Dirty = boolPtr(false) // explicit handoff consumed only transient scalar view state
+				}
 			}
 		}
 	}

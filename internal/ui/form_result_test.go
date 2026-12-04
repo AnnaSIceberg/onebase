@@ -146,6 +146,36 @@ func TestResultFormSavedIdentityAndOwnCommands(t *testing.T) {
 	}
 }
 
+func TestResultFormCanKeepDirtySourceOpen(t *testing.T) {
+	s, ent, proc := resultTestServer(t)
+	ent.Forms[0].ProgramAST = mustParse(t, `
+Процедура Завершить()
+  ОткрытьФормуРезультата("Результат", Объект.Ссылка, "Документ", Истина);
+КонецПроцедуры
+`)
+	id := uuid.New()
+	if err := s.store.Upsert(context.Background(), ent.Name, id, map[string]any{"Наименование": "saved name"}, ent); err != nil {
+		t.Fatal(err)
+	}
+	resp := resultSourceEvent(t, s, ent, url.Values{
+		"_event": {"Нажатие"}, "_element": {"Завершить"}, "_id": {id.String()},
+		"Наименование": {"unsaved edit"},
+	})
+	if !resp.OK || resp.ResultForm == nil || !resp.ResultForm.KeepSource || resp.Dirty == nil || !*resp.Dirty {
+		t.Fatalf("no retained result for dirty source: %+v", resp)
+	}
+	mini := resultProcessorEvent(t, s, proc, resp.ResultForm, "Номер", nil)
+	if !mini.OK || strings.Join(mini.Messages, "") != "saved name" {
+		t.Fatalf("result did not read the saved record: %+v", mini)
+	}
+	newCard := resultSourceEvent(t, s, ent, url.Values{
+		"_event": {"Нажатие"}, "_element": {"Завершить"}, "Наименование": {"not persisted"},
+	})
+	if newCard.OK || newCard.ResultForm != nil {
+		t.Fatalf("unsaved card received a result context: %+v", newCard)
+	}
+}
+
 func TestResultFormFailureDoesNotPublish(t *testing.T) {
 	for _, tail := range []string{`ВызватьИсключение "failed";`, `Объект.Наименование = "not saved";`} {
 		s, e, _ := resultTestServer(t)
