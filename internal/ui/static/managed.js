@@ -1988,13 +1988,14 @@ window.obManagedApplyHints = obManagedApplyHints;
         flash('Книга XLSX не сформирована.', 'err');
       }
       var idleSnapshot = !snapshot.elementName && snapshot.eventName === 'ОбработкаОжидания';
+      var keepResultSource = !!(data.resultForm && data.resultForm.keepSource === true);
       var idleResultToken = idleSnapshot && data.resultForm && window.parent && window.parent !== window
         ? data.resultForm.token : '';
       // Keep the receipt poll running until the shell actually closes this
       // source. A newer edit can veto the handoff after the server prepared it.
       if (data.idle && typeof window.obManagedApplyIdle === 'function') {
         var idleCommands = data.idle;
-        if (idleResultToken && extraParams && extraParams._idle_proc) {
+        if (idleResultToken && !keepResultSource && extraParams && extraParams._idle_proc) {
           var idleProcedure = String(extraParams._idle_proc).toLowerCase();
           idleCommands = idleCommands.filter(function(command) {
             return !command.off || String(command.proc).toLowerCase() !== idleProcedure;
@@ -2008,12 +2009,20 @@ window.obManagedApplyHints = obManagedApplyHints;
             {method:'POST', credentials:'same-origin'}).catch(function(){});
         }
       }
+      function showRetainedResult() {
+        if (!keepResultSource || !data.ok || data.error || data.cancel || !window.parent || window.parent === window) return false;
+        // The result reads the saved record. Showing it cannot discard a newer edit.
+        var message = {source:'obFormResult',result:data.resultForm,sourceURL:window.location.href,
+          documentToken:window.obFrameCloseDocumentToken};
+        setTimeout(function(){window.parent.postMessage(message,window.location.origin);},0);
+        return true;
+      }
       // An active grid editor may not have emitted onCellChange yet. Commit
       // it before checking the edit clock or applying an older tick response.
       // A veto leaves the current editor and its input intact.
       if (idleSnapshot && window.obGridSync && window.obGridSync() === false) {
         setManagedFormDirty(true);
-        releaseUnusedIdleResult();
+        if (!showRetainedResult()) releaseUnusedIdleResult();
         return;
       }
       if (typeof data.formTitle === "string" && formEditState.revision === snapshot.editRevision && window.obApplyFormTitle) window.obApplyFormTitle(data.formTitle);
@@ -2124,6 +2133,7 @@ window.obManagedApplyHints = obManagedApplyHints;
         var mergeBody = await closeSnapshotBody('', '');
         if (!mergeBody || formEditState.revision !== mergeRevision) {
           setManagedFormDirty(true);
+          if (!showRetainedResult()) releaseUnusedIdleResult();
           return;
         }
         applyCloseResponse(data, snapshot.body, mergeBody);
@@ -2171,6 +2181,7 @@ window.obManagedApplyHints = obManagedApplyHints;
         obManagedActivatePage(form, data.activePage, snapshot.eventName === 'ПослеОткрытия');
       }
       if (navigationBlocked) flash(closeMessage('navigationDirty', 'Форма содержит несохранённые изменения — переход не выполнен'), 'err');
+      if (showRetainedResult()) return;
       // Apply the response, including disclosed values, before opening a
       // question. Dismissing it must leave the same valid form as no question.
       // Handoff is deferred until this event leaves the queue. The shell owns
