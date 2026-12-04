@@ -69,19 +69,21 @@ func sheetDateSpan(f *excelize.File, name string) (workbookDateSpan, error) {
 	return existing, nil
 }
 
-func checkAppendMonthCoverage(f *excelize.File, names []string, target string, incoming workbookDateSpan) error {
+func appendMonthAnchor(f *excelize.File, names []string, target string, incoming workbookDateSpan) (string, error) {
+	var anchor string
+	var anchorDate time.Time
 	lastMonth := time.Date(incoming.last.Year(), incoming.last.Month(), 1, 0, 0, 0, 0, time.UTC)
 	for _, name := range names {
 		existing, err := sheetDateSpan(f, name)
 		if err != nil {
-			return err
+			return "", err
 		}
 		if existing.first.IsZero() {
 			continue
 		}
 		if name == target {
 			if existing.first.Before(incoming.first) || existing.last.After(incoming.last) {
-				return fmt.Errorf("лист %q уже содержит дни %s–%s, а данные дописывания покрывают %s–%s. Книга сохранена без изменений",
+				return "", fmt.Errorf("лист %q уже содержит дни %s–%s, а данные дописывания покрывают %s–%s. Книга сохранена без изменений",
 					name, existing.first.Format(appendMonthDateFormat), existing.last.Format(appendMonthDateFormat),
 					incoming.first.Format(appendMonthDateFormat), incoming.last.Format(appendMonthDateFormat))
 			}
@@ -89,11 +91,17 @@ func checkAppendMonthCoverage(f *excelize.File, names []string, target string, i
 		}
 		// Updating an earlier month would recalculate the year from only a
 		// prefix of the existing months even when the target daily tab is full.
-		if existing.first.Year() == existing.last.Year() && existing.first.Month() == existing.last.Month() &&
-			existing.first.After(lastMonth.AddDate(0, 1, -1)) {
-			return fmt.Errorf("книга уже содержит более поздний месяц %s (лист %q). Дописывайте последний месяц книги. Книга сохранена без изменений",
+		if existing.first.Year() != existing.last.Year() || existing.first.Month() != existing.last.Month() {
+			continue
+		}
+		month := time.Date(existing.first.Year(), existing.first.Month(), 1, 0, 0, 0, 0, time.UTC)
+		if month.After(lastMonth) {
+			return "", fmt.Errorf("книга уже содержит более поздний месяц %s (лист %q). Дописывайте последний месяц книги. Книга сохранена без изменений",
 				existing.first.Format("01.2006"), name)
 		}
+		if month.Before(lastMonth) && (anchorDate.IsZero() || month.After(anchorDate)) {
+			anchor, anchorDate = name, month
+		}
 	}
-	return nil
+	return anchor, nil
 }

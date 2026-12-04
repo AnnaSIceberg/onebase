@@ -20,7 +20,8 @@ const workbookRels = "xl/_rels/workbook.xml.rels"
 const emptyWorksheet = `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetData/></worksheet>`
 
 // ReplaceXLSX renders snapshots into the existing workbook's style and string
-// tables. Existing tabs keep their identity, position, names and visibility.
+// tables. Existing tabs keep their identity, names and visibility. A report month
+// can be moved next to the preceding month without shifting the other tabs relative to each other.
 func (b *Workbook) ReplaceXLSX(src io.Reader) (data []byte, err error) {
 	if len(b.sheets) == 0 {
 		return nil, fmt.Errorf("добавьте в книгу хотя бы один лист")
@@ -92,11 +93,19 @@ func (b *Workbook) ReplaceXLSX(src io.Reader) (data []byte, err error) {
 	if err != nil {
 		return nil, err
 	}
+	order := f.GetSheetList()
 	for _, sh := range b.sheets {
-		if sh.month != nil {
-			if err := checkAppendMonthCoverage(f, names, sh.name, *sh.month); err != nil {
-				return nil, err
-			}
+		if sh.month == nil {
+			continue
+		}
+		anchor, err := appendMonthAnchor(f, names, sh.name, *sh.month)
+		if err != nil {
+			return nil, err
+		}
+		if anchor != "" {
+			index := slices.Index(order, sh.name)
+			order = slices.Delete(order, index, index+1)
+			order = slices.Insert(order, slices.Index(order, anchor)+1, sh.name)
 		}
 	}
 	outlines := map[string]xlsxSheetOutline{}
@@ -135,7 +144,7 @@ func (b *Workbook) ReplaceXLSX(src io.Reader) (data []byte, err error) {
 			outlines[p] = xlsxSheetOutline{collapsed: collapsed, level: level}
 		}
 	}
-	updatedMetadata, err := preserveWorkbookMetadata(workbookXML.([]byte), f, names, b)
+	updatedMetadata, err := preserveWorkbookMetadata(workbookXML.([]byte), f, names, order, b)
 	if err != nil {
 		return nil, err
 	}
