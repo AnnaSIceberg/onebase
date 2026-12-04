@@ -1239,7 +1239,7 @@ main:has(#main-form .ob-equal-columns.ob-equal-columns-conditional)>.card,
 {{end}}
 {{if .FormConditionalCSS}}<style>{{.FormConditionalCSS}}</style>{{end}}
 {{template "object-form-layout" .}}
-<main{{if .ObjectFormLayout}} class="ob-object-form"{{end}}>
+<main{{if .ObjectFormLayout}} class="ob-object-form"{{if and .Form .Form.CompactLabels .Form.CompactWidth}} style="width:{{.Form.CompactWidth}}px"{{end}}{{end}}>
 {{$dockedHeader := and .ObjectFormLayout .Form.HeaderInline (not .IsResultForm)}}
 {{if $dockedHeader}}<div class="ob-object-inline-header">{{end}}
 {{/* В окне формы результата заголовок и крестик рисует оболочка (tabs.go):
