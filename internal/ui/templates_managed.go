@@ -158,7 +158,7 @@ const tplManagedForm = `
   {{if and $ctx.IsProcessor (not $.HeaderPass) (not $.FooterPass) (not $.TableName) (not $ro) (not (elHidden $ctx $el))}}
     {{with processorHiddenParamName $ctx.Processor $ctx.Form $el}}<input type="hidden" name="{{.}}" value="{{index $ctx.Values .}}">{{end}}
   {{end}}
-{{else if and $ctx.IsProcessor (not $ctx.LegacyEntityUI) (eq (str $el.Kind) "Кнопка") (ownFormCloseButton $el.Name (fieldTitleRU $el.TitleMap $el.Name))}}
+{{else if and $ctx.IsProcessor (not $ctx.IsResultForm) (not $ctx.LegacyEntityUI) (eq (str $el.Kind) "Кнопка") (ownFormCloseButton $el.Name (fieldTitleRU $el.TitleMap $el.Name))}}
 {{else if and $ctx.IsProcessor $el.FooterButton (not $.FooterPass)}}
 {{else if and $.HeaderPass (ne (str $el.Kind) "Кнопка") (ne (str $el.Kind) "Аудиоплеер")}}
   {{/* Поле в строке команд — только чтение, «Подпись: значение» одной строкой.
@@ -1417,7 +1417,7 @@ main:has(#main-form .ob-equal-columns.ob-equal-columns-conditional)>.card,
 {{if and .FormCommands (not $commandBarHidden)}}
 <div class="managed-command-bar"{{if $commandBarElement}} data-ob-el="{{$commandBarElement.Name}}" data-ob-el-path="{{elPath $ctx $commandBarElement}}"{{end}} style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px;padding-bottom:12px;border-bottom:1px solid #e2e8f0">
   {{range .FormCommands}}
-  {{if not (and $ctx.IsProcessor (not $ctx.LegacyEntityUI) (ownFormCloseButton .Name (fieldTitleRU .Title .Name)))}}
+  {{if not (and $ctx.IsProcessor (not $ctx.IsResultForm) (not $ctx.LegacyEntityUI) (ownFormCloseButton .Name (fieldTitleRU .Title .Name)))}}
   <button type="button" class="btn {{appFormButtonClass .Name (fieldTitleRU .Title .Name) false $ctx.LegacyEntityUI}}" style="margin:0" data-ob-fire-click="{{.Name}}"{{if $commandBarReadOnly}} disabled{{end}}>{{fieldTitleRU .Title .Name}}</button>
   {{end}}
   {{end}}
@@ -1434,7 +1434,7 @@ main:has(#main-form .ob-equal-columns.ob-equal-columns-conditional)>.card,
   {{else if .IsProcessor}}
   {{$page := .}}
   {{range formFooterButtons .Form}}{{template "managed-element" (dict "El" . "Ctx" $page "FooterPass" true)}}{{end}}
-  {{if or (formActionVisible .Form "cancel") (and (not .LegacyEntityUI) (hasOwnFormCloseButton .Form))}}
+  {{if or (formActionVisible .Form "cancel") (and (not .IsResultForm) (not .LegacyEntityUI) (hasOwnFormCloseButton .Form))}}
   <a href="/ui/" data-ob-close-tab data-ob-close-reason="close" class="btn btn-cancel"{{if not .LegacyEntityUI}} data-ob-form-footer-close{{end}}>{{if .LegacyEntityUI}}Отмена{{else}}{{t $.Lang "Закрыть"}}{{end}}</a>
   {{end}}
   {{else}}
