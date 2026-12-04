@@ -658,7 +658,7 @@ const tplManagedForm = `
      и удалив их все, браузер шлёт то же самое, что и форма, где таблицы вовсе
      не было (скрыта hidden_when). Различает эти случаи только маркер. */}}
 {{if not $tpReadOnly}}<input type="hidden" name="tp_present.{{$tpName}}" value="1">{{end}}
-{{if or $ctx.ObjectFormLayout (not $ctx.LegacyEntityUI)}}<div class="ob-object-table-scroll{{if not $ctx.LegacyEntityUI}} ob-table-rows{{end}}"{{if and (not $ctx.LegacyEntityUI) $tableLayout.FitWindow}} data-ob-fit-grid="1"{{end}}{{if and (not $ctx.LegacyEntityUI) (gt $tableLayout.Height 0)}} style="height:{{$tableLayout.Height}}px"{{end}}>{{end}}
+{{if or $ctx.ObjectFormLayout (not $ctx.LegacyEntityUI)}}<div class="ob-object-table-scroll{{if not $ctx.LegacyEntityUI}} ob-table-rows{{end}}"{{if and (not $ctx.LegacyEntityUI) $tableLayout.FitWindow}} data-ob-fit-grid="1"{{end}}{{if and (not $ctx.LegacyEntityUI) (gt $tableLayout.Height 0)}} style="height:{{$tableLayout.Height}}px;overflow:auto"{{end}}>{{end}}
 <table class="tp-table{{tableHeaderClass $el}}" data-tp="{{$tpName}}" data-ob-dom-table="{{$tpName}}"{{if $el.FixedRows}} data-ob-fixed-rows="1"{{end}} data-ob-readonly="{{if $tpReadOnly}}1{{else}}0{{end}}"{{$thLay := elLayout $el}}{{$thVars := tableHeaderVars $el}}{{if or $thLay $thVars}} style="{{$thLay}}{{$thVars}}"{{end}}
   data-ob-element="{{$el.Name}}"{{if and $rowActions (not $tpReadOnly) (hasHandler $el "ПриДобавленииСтроки")}} data-ob-rowadd="1"{{end}}{{if and $rowActions (not $tpReadOnly) (hasHandler $el "ПриУдаленииСтроки")}} data-ob-rowdel="1"{{end}}
   {{if and $rowActions (not $tpReadOnly)}}title="Insert; F9; Delete; Ctrl+↑/↓" aria-keyshortcuts="Insert F9 Delete Control+ArrowUp Control+ArrowDown"{{end}}>
