@@ -136,10 +136,10 @@ func OpenWindow(url, title string, done <-chan struct{}, cc CloseCoordinator) er
 // базы по ключам, которые сервер назвал пользователю после входа. Ответ —
 // сообщения об ошибках запуска для показа в окне.
 func OpenEnterpriseWindow(url, title, baseID string) error {
-	var setup func(webview.WebView)
-	if baseID != "" {
-		launcher := newCompanionLauncher(systemCompanionRuntime)
-		setup = func(w webview.WebView) {
+	setup := func(w webview.WebView) {
+		installEnterpriseLogout(w, url)
+		if baseID != "" {
+			launcher := newCompanionLauncher(systemCompanionRuntime)
 			err := w.Bind("obLauncherCompanions", func(keys []string) []string {
 				store, err := NewStore()
 				if err != nil {
