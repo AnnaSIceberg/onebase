@@ -189,7 +189,8 @@ func patchPeriodSummary(f *excelize.File, sh workbookSheet) error {
 	for _, row := range original {
 		lastOriginalCol = max(lastOriginalCol, len(row))
 	}
-	if periodCol == 0 {
+	newPeriod := periodCol == 0
+	if newPeriod {
 		periodCol = lastOriginalCol + 1
 		if totalCol != 0 {
 			periodCol = totalCol
@@ -239,6 +240,13 @@ func patchPeriodSummary(f *excelize.File, sh workbookSheet) error {
 		}
 		declaredRow += insertedRows
 		existingKeys = summaryKeysForRows(original, p.GroupMarker)
+	}
+	if newPeriod && periodCol > 3 {
+		// InsertCols shifts the totals but leaves the new cells without their
+		// report borders, leaving a visible gap even on a month with no data.
+		if err := copySummaryColumnStyles(f, sh.name, periodCol-1, periodCol, len(original)); err != nil {
+			return err
+		}
 	}
 	oldRows := make(map[summaryMetricKey][]int)
 	for i, key := range existingKeys {
@@ -351,6 +359,27 @@ func patchPeriodSummary(f *excelize.File, sh workbookSheet) error {
 		return err
 	}
 	return f.SetSheetDimension(sh.name, "A1:"+end)
+}
+
+func copySummaryColumnStyles(f *excelize.File, name string, from, to, rows int) error {
+	for row := 1; row <= rows; row++ {
+		source, err := excelize.CoordinatesToCellName(from, row)
+		if err != nil {
+			return err
+		}
+		target, err := excelize.CoordinatesToCellName(to, row)
+		if err != nil {
+			return err
+		}
+		style, err := f.GetCellStyle(name, source)
+		if err != nil {
+			return err
+		}
+		if err := f.SetCellStyle(name, target, target, style); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func summaryAmount(value string) (decimal.Decimal, error) {

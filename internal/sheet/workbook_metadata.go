@@ -32,25 +32,48 @@ type workbookEdit struct {
 
 // Preserve the source workbook envelope and its namespace declarations. The
 // library's workbook writer only models part of the extension and calc schema.
-func preserveWorkbookMetadata(original []byte, f *excelize.File, names []string, replacement *Workbook) ([]byte, error) {
-	root, parts, defined, err := readWorkbookSpans(original)
+func preserveWorkbookMetadata(original []byte, f *excelize.File, names, order []string, replacement *Workbook) ([]byte, error) {
+	root, parts, children, err := readWorkbookSpans(original)
 	if err != nil {
 		return nil, fmt.Errorf("повреждён XML книги XLSX: %w", err)
 	}
-	edits := make([]workbookEdit, 0, len(defined)+4)
+	edits := make([]workbookEdit, 0, len(children["definedName"])+4)
 
 	sheets, ok := parts["sheets"]
 	if !ok {
 		return nil, fmt.Errorf("в исходной книге отсутствует список листов")
 	}
-	if len(f.WorkBook.Sheets.Sheet) > len(names) {
-		var add bytes.Buffer
+	indexByName := make(map[string]int, len(order))
+	for i, name := range order {
+		indexByName[name] = i
+	}
+	if !slices.Equal(names, order) {
+		sheetXML := make(map[string][]byte, len(order))
+		for _, entry := range children["sheet"] {
+			sheetXML[workbookAttr(entry.attr, "name")] = original[entry.start:entry.end]
+		}
 		tag := qualifyWorkbookTag(sheets.tag, "sheet")
 		for _, sh := range f.WorkBook.Sheets.Sheet[len(names):] {
-			fmt.Fprintf(&add, "<%s name=\"%s\" sheetId=\"%d\" xmlns:r=\"%s\" r:id=\"%s\"/>",
+			sheetXML[sh.Name] = fmt.Appendf(nil, "<%s name=\"%s\" sheetId=\"%d\" xmlns:r=\"%s\" r:id=\"%s\"/>",
 				tag, escapeWorkbookXML(sh.Name), sh.SheetID, xlsxOfficeRelationships, escapeWorkbookXML(sh.ID))
 		}
-		edits = append(edits, workbookEdit{sheets.closeStart, sheets.closeStart, add.Bytes()})
+		var tabs bytes.Buffer
+		for _, name := range order {
+			if len(sheetXML[name]) == 0 {
+				return nil, fmt.Errorf("в исходной книге отсутствует описание листа %q", name)
+			}
+			tabs.Write(sheetXML[name])
+		}
+		edits = append(edits, workbookEdit{sheets.openEnd, sheets.closeStart, tabs.Bytes()})
+		for _, view := range children["workbookView"] {
+			tag := original[view.start:view.openEnd]
+			for _, attribute := range []string{"activeTab", "firstSheet"} {
+				tag = remapWorkbookIndex(tag, view.attr, attribute, names, indexByName)
+			}
+			if !bytes.Equal(tag, original[view.start:view.openEnd]) {
+				edits = append(edits, workbookEdit{view.start, view.openEnd, tag})
+			}
+		}
 	}
 
 	// Changed sheets may have a new print title or lose a previous print area.
@@ -60,11 +83,16 @@ func preserveWorkbookMetadata(original []byte, f *excelize.File, names []string,
 		replaced[sh.name] = true
 	}
 	nameGroup, hasNames := parts["definedNames"]
-	for _, entry := range defined {
+	for _, entry := range children["definedName"] {
 		sourceIndex, indexErr := strconv.Atoi(workbookAttr(entry.attr, "localSheetId"))
 		if indexErr == nil && sourceIndex >= 0 && sourceIndex < len(names) &&
 			replaced[names[sourceIndex]] && worksheetBuiltinName(workbookAttr(entry.attr, "name")) {
 			edits = append(edits, workbookEdit{entry.start, entry.end, nil})
+			continue
+		}
+		tag := original[entry.start:entry.openEnd]
+		if updated := remapWorkbookIndex(tag, entry.attr, "localSheetId", names, indexByName); !bytes.Equal(updated, tag) {
+			edits = append(edits, workbookEdit{entry.start, entry.openEnd, updated})
 		}
 	}
 
@@ -87,8 +115,8 @@ func preserveWorkbookMetadata(original []byte, f *excelize.File, names []string,
 		if !replaced[entry.Scope] || !worksheetBuiltinName(entry.Name) {
 			continue
 		}
-		index, indexErr := f.GetSheetIndex(entry.Scope)
-		if indexErr != nil || index < 0 {
+		index, exists := indexByName[entry.Scope]
+		if !exists {
 			return nil, fmt.Errorf("не удалось определить лист для имени %q", entry.Name)
 		}
 		fmt.Fprintf(&newNames, "<%s name=\"%s\" localSheetId=\"%d\">%s</%s>",
@@ -134,8 +162,27 @@ func preserveWorkbookMetadata(original []byte, f *excelize.File, names []string,
 	return result.Bytes(), nil
 }
 
-func readWorkbookSpans(raw []byte) (root workbookXMLSpan, parts map[string]workbookXMLSpan, names []workbookXMLSpan, err error) {
+// Remap position-based indices while keeping the original tag and attributes.
+func remapWorkbookIndex(tag []byte, attrs []xml.Attr, attribute string, old []string, indices map[string]int) []byte {
+	previous, err := strconv.Atoi(workbookAttr(attrs, attribute))
+	if err != nil || previous < 0 || previous >= len(old) {
+		return tag
+	}
+	updated := indices[old[previous]]
+	if updated == previous {
+		return tag
+	}
+	for _, loc := range xlsxTagAttribute.FindAllSubmatchIndex(tag, -1) {
+		if string(tag[loc[4]:loc[5]]) == attribute {
+			return slices.Replace(slices.Clone(tag), loc[6]+1, loc[7]-1, strconv.AppendInt(nil, int64(updated), 10)...)
+		}
+	}
+	return tag
+}
+
+func readWorkbookSpans(raw []byte) (root workbookXMLSpan, parts map[string]workbookXMLSpan, children map[string][]workbookXMLSpan, err error) {
 	parts = make(map[string]workbookXMLSpan)
+	children = make(map[string][]workbookXMLSpan)
 	decoder := xml.NewDecoder(bytes.NewReader(raw))
 	type element struct {
 		local string
@@ -180,8 +227,11 @@ func readWorkbookSpans(raw []byte) (root workbookXMLSpan, parts map[string]workb
 			case 1:
 				parts[item.local] = item.span
 			case 2:
-				if item.local == "definedName" && stack[1].main && stack[1].local == "definedNames" {
-					names = append(names, item.span)
+				if stack[1].main {
+					switch item.local {
+					case "definedName", "sheet", "workbookView":
+						children[item.local] = append(children[item.local], item.span)
+					}
 				}
 			}
 		}
@@ -189,7 +239,7 @@ func readWorkbookSpans(raw []byte) (root workbookXMLSpan, parts map[string]workb
 	if root.end == 0 {
 		return root, nil, nil, fmt.Errorf("не найден элемент workbook")
 	}
-	return root, parts, names, nil
+	return root, parts, children, nil
 }
 
 func workbookSuccessor(parts map[string]workbookXMLSpan, end int) int {

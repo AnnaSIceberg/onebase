@@ -42,6 +42,9 @@ func TestReplacePeriodSummaryKeepsClosedColumnsAndUpdatesYear(t *testing.T) {
 		if err := book.SetCellStyle(name, "C3", "D3", style); err != nil {
 			t.Fatal(err)
 		}
+		if err := book.SetCellStyle(name, "E3", "E7", style); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := book.NewSheet("Ранее"); err != nil {
 			t.Fatal(err)
 		}
@@ -108,6 +111,14 @@ func TestReplacePeriodSummaryKeepsClosedColumnsAndUpdatesYear(t *testing.T) {
 			got, err := file.GetCellStyle(name, "C3")
 			if err != nil || got != style {
 				t.Errorf("previous formatting changed: %d, %v", got, err)
+			}
+			if !existing {
+				for _, ref := range []string{"F3", "F6", "F7"} {
+					got, err := file.GetCellStyle(name, ref)
+					if err != nil || got != style {
+						t.Errorf("new period %s style = %d, %v, want %d", ref, got, err, style)
+					}
+				}
 			}
 			if err := file.Close(); err != nil {
 				t.Fatal(err)

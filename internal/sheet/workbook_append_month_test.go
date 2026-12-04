@@ -2,6 +2,7 @@ package sheet
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 
@@ -113,5 +114,70 @@ func TestReplaceAppendMonthRejectsEarlierMonthBeforeReplacingYear(t *testing.T) 
 	data, err := update.ReplaceXLSX(bytes.NewReader(raw.Bytes()))
 	if err == nil || data != nil || !strings.Contains(err.Error(), "более поздний месяц 11.2026") {
 		t.Fatalf("prior month accepted: %v", err)
+	}
+}
+
+func TestReplaceAppendMonthPlacesNewAndMisplacedTabsAfterPreviousMonth(t *testing.T) {
+	for _, misplaced := range []bool{false, true} {
+		book := excelize.NewFile()
+		previous := book.GetSheetName(0)
+		if err := book.SetCellStr(previous, "C1", "30.11.26"); err != nil {
+			t.Fatal(err)
+		}
+		summary, err := book.NewSheet("Итого")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := book.NewSheet("Лист1"); err != nil {
+			t.Fatal(err)
+		}
+		if misplaced {
+			if _, err := book.NewSheet("Декабрь2026"); err != nil {
+				t.Fatal(err)
+			}
+			if err := book.SetCellStr("Декабрь2026", "C1", "01.12.26"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		book.SetActiveSheet(summary)
+		if err := book.SetDefinedName(&excelize.DefinedName{Name: "SummaryValue", Scope: "Итого", RefersTo: "'Итого'!$A$1"}); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := book.WriteToBuffer()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := book.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		month := NewDocument()
+		month.GetOrCreateCell(0, 2).Text = "01.12.26"
+		update := NewWorkbook()
+		if err := update.AddAppendMonthSheet("Декабрь2026", month); err != nil {
+			t.Fatal(err)
+		}
+		out, err := update.ReplaceXLSX(bytes.NewReader(raw.Bytes()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := excelize.OpenReader(bytes.NewReader(out))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := result.GetSheetList(), []string{previous, "Декабрь2026", "Итого", "Лист1"}; !slices.Equal(got, want) {
+			t.Errorf("misplaced=%t sheets %v, want %v", misplaced, got, want)
+		}
+		if got := result.GetSheetName(result.GetActiveSheetIndex()); got != "Итого" {
+			t.Errorf("misplaced=%t active sheet %q, want Итого", misplaced, got)
+		}
+		if !slices.ContainsFunc(result.GetDefinedName(), func(entry excelize.DefinedName) bool {
+			return entry.Name == "SummaryValue" && entry.Scope == "Итого"
+		}) {
+			t.Errorf("misplaced=%t lost scope of the summary's local name", misplaced)
+		}
+		if err := result.Close(); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
