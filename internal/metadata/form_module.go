@@ -300,6 +300,7 @@ type FormElement struct {
 	ValuesPicture    string            `yaml:"values_picture,omitempty"` // палитра выбора (для PictureField/InputField)
 	Width            int               `yaml:"width,omitempty"`          // ширина в пикселях
 	Height           int               `yaml:"height,omitempty"`         // высота
+	MaxHeight        int               `yaml:"max_height,omitempty"`     // верхняя граница высоты простой табличной части
 	HorizontalAlign  string            `yaml:"halign,omitempty"`         // left|center|right|stretch
 	VerticalAlign    string            `yaml:"valign,omitempty"`         // top|center|bottom
 	Orientation      string            `yaml:"orientation,omitempty"`    // vertical|horizontal для контейнеров
