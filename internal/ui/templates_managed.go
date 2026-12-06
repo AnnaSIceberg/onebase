@@ -562,12 +562,15 @@ const tplManagedForm = `
        Ссылочные колонки — select с TPRefOptions, иначе UUID без имени. */}}
   {{$tpName := canonicalFormTableName $ctx.Form $ctx.Entity (dpField $el.DataPath)}}
   {{$tpMeta := tablePartByName $ctx.Entity $tpName}}
+  {{$tableHidden := elHiddenStyle $ctx $el}}
   {{$tpRows := index $ctx.TablePartRows $tpName}}
+  {{if $tableHidden}}{{$tpRows = slice $tpRows 0 0}}{{end}}
   {{if $el.TablePayloadOnly}}
     {{if and (not $ro) $ctx.CanWrite}}
     <input type="hidden" name="tp_json.{{$tpName}}" id="tp-json-{{$tpName}}" value="{{if $tpRows}}{{jsJSON $tpRows}}{{else}}[]{{end}}">
     {{end}}
   {{else}}
+  {{if $el.HiddenWhen}}<fieldset data-ob-el="{{$el.Name}}"{{with elPath $ctx $el}} data-ob-el-path="{{.}}"{{end}} data-ob-control-fieldset="1" data-ob-hidden-table="1"{{if $tableHidden}} disabled{{end}} style="{{$tableHidden}}border:0;padding:0;margin:0;min-width:0">{{end}}
   {{$tpRef := tpChoiceRefOptions $ctx $el (index (tpNewRefOptions $ctx) $tpName)}}
   {{$tpEnum := index $ctx.TPEnumLabels $tpName}}
   {{$tpCmds := tpCommandButtons $el}}
@@ -627,10 +630,10 @@ const tplManagedForm = `
             name — только подпись колонки: синоним реквизита, как в автоформе. */}}
        {{if $tpColEvents}}data-sg-colevents="{{$tpColEvents}}"{{end}}
        data-sg-cols='{{managedTPColumnsJSON $ctx $tpPlan $tpVirtualCols (str $ctx.Lang) $ctx.RefWriteAccess $tpName $ctx.RefFilter}}'
-       data-sg-ref='{{jsJSON (tpGridLabels $ctx $tpName $tpRef)}}'
-       data-sg-choices='{{jsJSON $tpRef}}'
+       data-sg-ref='{{if $tableHidden}}{}{{else}}{{jsJSON (tpGridLabels $ctx $tpName $tpRef)}}{{end}}'
+       data-sg-choices='{{if $tableHidden}}{}{{else}}{{jsJSON $tpRef}}{{end}}'
        data-sg-choice='{{jsJSON (tpChoiceContexts $ctx $el)}}'
-       data-sg-choice-rows='{{jsJSON (tpChoiceRows $ctx $el)}}'
+       data-sg-choice-rows='{{if $tableHidden}}{}{{else}}{{jsJSON (tpChoiceRows $ctx $el)}}{{end}}'
        data-sg-enum='{{jsJSON $tpEnum}}'
        data-sg-rows='{{managedTPRowsJSON $tpMeta.Fields $tpRows}}'
        {{if $tpHasCommands}}data-sg-cmd="1"{{end}}
@@ -742,6 +745,7 @@ const tplManagedForm = `
   {{$vtCols := formAttrVT $ctx.Form $tpName}}
   {{if $vtCols}}
   {{$vtRows := index $ctx.TablePartRows $tpName}}
+  {{if $tableHidden}}{{$vtRows = slice $vtRows 0 0}}{{end}}
   {{$vtCmds := tpCommandButtons $el}}
   {{$vtLayout := elLayout $tableLayout}}
   {{$vtWidthKey := ""}}{{if $el.ResizeColumns}}{{$vtWidthKey = gridLayoutAttr $ctx $el.Name}}{{end}}
@@ -821,6 +825,7 @@ const tplManagedForm = `
   {{end}}
   {{end}}
   </div>
+  {{if $el.HiddenWhen}}</fieldset>{{end}}
   {{end}}
 {{else if eq (str $el.Kind) "ПолеДаты"}}
   {{/* Нативный выбор ДАТЫ без времени (issue #150). Браузер показывает дату
