@@ -5356,6 +5356,7 @@ function obGridColumnWidths(columns) {
       var col = {id: c.id, name: c.titleFrom ? obEscapeColumnTitle(c.name) : c.name, field: c.id, width: 120, resizable: true, sortable: true,
                  pickElement: c.pickElement,
                  openElement: c.openElement,
+                 activateElement: c.activateElement,
                  openLabel: c.openLabel,
                  metaIndex: (c && typeof c.index === "number") ? c.index : -1};
       // Ширина из `width` элемента Колонка (или виртуальной колонки).
@@ -6514,6 +6515,25 @@ function obGridColumnWidths(columns) {
             }
           };
           run(0);
+        }, 250);
+      });
+    }
+
+    if (!gridState.readOnly && columns.some(function(column) { return column.activateElement; })) {
+      var cellActivationTimer = null;
+      grid.onActiveCellChanged.subscribe(function(_, args) {
+        clearTimeout(cellActivationTimer);
+        var visibleColumns = grid.getColumns();
+        var col = args && visibleColumns[args.cell];
+        var item = col && dataView.getItem(args.row);
+        if (!col || !col.activateElement || !item || !grid.isCellEditable(args.row, args.cell)) return;
+        var params = gridCellEventParams(tpName, {row: args.row, cell: args.cell, item: item}, visibleColumns, dataView);
+        cellActivationTimer = setTimeout(function() {
+          var active = grid.getActiveCell();
+          var current = active && dataView.getItem(active.row);
+          if (!document.contains(div) || !managedElementVisible(div) || managedHasBlockingModal() ||
+              !current || current.id !== item.id || active.cell !== args.cell) return;
+          if (window.obFire) window.obFire(col.activateElement, "ПриАктивизацииЯчейки", params);
         }, 250);
       });
     }

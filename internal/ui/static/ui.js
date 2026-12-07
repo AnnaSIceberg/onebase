@@ -5847,14 +5847,14 @@ function openItemPicker(payload, elementName, eventContext, request) {
   });
   // Esc закрывает диалог тем же путём, что «Отмена»: общий обработчик Escape
   // зовёт modal._obClose, если он есть.
-  modal._obClose = function () {
+  function cancelPick() {
+    if (document.getElementById('_item-picker-modal') !== modal) return;
     obPickerForget();
     modal.remove();
-  };
-  btnCancel.addEventListener('click', function () {
-    obPickerForget();
-    modal.remove();
-  });
+    if (cfg.selectOnCancel && !noSelect) sendPick([], '');
+  }
+  modal._obClose = cancelPick;
+  btnCancel.addEventListener('click', cancelPick);
   btnOk.addEventListener('click', function () { submitPick(); });
   function submitPick() {
     if (noSelect) return;
@@ -5885,16 +5885,18 @@ function openItemPicker(payload, elementName, eventContext, request) {
     }
     obPickerForget();
     modal.remove();
-    if (typeof obFire === 'function') {
-      var params = {};
-      if (eventContext) {
-        Object.keys(eventContext).forEach(function (key) { params[key] = eventContext[key]; });
-      }
-      params._pick_result = JSON.stringify(result);
-      delete params._pick_fields;
-      if (fieldsParam) params._pick_fields = fieldsParam;
-      obFire(elementName, 'Выбор', params);
+    sendPick(result, fieldsParam);
+  }
+  function sendPick(result, fieldsParam) {
+    if (typeof obFire !== 'function') return;
+    var params = {};
+    if (eventContext) {
+      Object.keys(eventContext).forEach(function (key) { params[key] = eventContext[key]; });
     }
+    params._pick_result = JSON.stringify(result);
+    delete params._pick_fields;
+    if (fieldsParam) params._pick_fields = fieldsParam;
+    obFire(elementName, 'Выбор', params);
   }
 }
 

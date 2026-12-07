@@ -41,10 +41,11 @@ const (
 	// handleManagedFormEvent (resolveHandlerProc + interp.Run) — кастомные
 	// триггеры (auto-fill цены при добавлении/удалении строки и т.п.)
 	// реализуются в конфиге пользователя.
-	FormEventOnRowAdded     FormEventType = "ПриДобавленииСтроки"  // OnRowAdded
-	FormEventOnRowChanged   FormEventType = "ПриИзмененииСтроки"   // OnRowChanged
-	FormEventOnRowDeleted   FormEventType = "ПриУдаленииСтроки"    // OnRowDeleted
-	FormEventOnRowActivated FormEventType = "ПриАктивизацииСтроки" // OnRowActivated
+	FormEventOnRowAdded      FormEventType = "ПриДобавленииСтроки" // OnRowAdded
+	FormEventOnRowChanged    FormEventType = "ПриИзмененииСтроки"  // OnRowChanged
+	FormEventOnRowDeleted    FormEventType = "ПриУдаленииСтроки"   // OnRowDeleted
+	FormEventOnCellActivated FormEventType = "ПриАктивизацииЯчейки"
+	FormEventOnRowActivated  FormEventType = "ПриАктивизацииСтроки" // OnRowActivated
 	// События, добавленные для управляемых форм (план 37). Используются
 	// конвертером 1С и редактором; интерпретатор вызывает их по той же
 	// generic-схеме что и существующие row-события.
@@ -103,7 +104,8 @@ var knownFormEventTypes = map[FormEventType]bool{
 	FormEventOnCreate:        true, FormEventBeforeDelete: true, FormEventOnDelete: true,
 	FormEventAfterDelete: true, FormEventOnRowAdded: true, FormEventOnRowChanged: true,
 	FormEventOnRowDeleted: true, FormEventOnRowActivated: true, FormEventOnClick: true,
-	FormEventBeforeRowAdd: true, FormEventAfterRowAdd: true,
+	FormEventOnCellActivated: true,
+	FormEventBeforeRowAdd:    true, FormEventAfterRowAdd: true,
 	FormEventBeforeRowDelete: true, FormEventStartListChoice: true,
 	FormEventAutoComplete: true, FormEventExecuteCommand: true, FormEventOnChoice: true,
 	FormEventOnSearch:     true,
