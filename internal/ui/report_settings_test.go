@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ivantit66/onebase/internal/auth"
 	reportpkg "github.com/ivantit66/onebase/internal/report"
 	"github.com/ivantit66/onebase/internal/runtime"
 	"github.com/ivantit66/onebase/internal/storage"
@@ -744,6 +745,67 @@ func TestReportSettingsSaveReset(t *testing.T) {
 	}
 	if got, _ := db.GetReportUserSettings(ctx, "Продажи", ""); got != "" {
 		t.Fatalf("reset: ожидали пусто, получили %q", got)
+	}
+}
+
+func TestReportSettingsApplyRestoresOnlySameUserAndSourceVariant(t *testing.T) {
+	db, err := storage.ConnectSQLite(t.Context(), filepath.Join(t.TempDir(), "applied-settings.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	rep := reportSettingsTestReport("Продажи")
+	rep.Variants = []reportpkg.ReportVariant{{Name: "Без филиалов", Composition: rep.Composition}, {Name: "По филиалам", Composition: rep.Composition}}
+	registry := runtime.NewRegistry()
+	registry.Load(runtime.LoadOptions{Reports: []*reportpkg.Report{rep}})
+	s := &Server{store: db, reg: registry}
+
+	makeRequest := func(method, suffix, actor string, params url.Values) *http.Request {
+		req := reqWithChi(method, "/ui/report/Продажи"+suffix, params, map[string]string{"name": rep.Name})
+		return req.WithContext(auth.ContextWithUser(req.Context(), &auth.User{Login: actor, IsAdmin: true}))
+	}
+	form := url.Values{
+		"__variant":       {"Без филиалов"},
+		"__preset_action": {"apply"},
+		"__settings":      {`{"variant":"Без филиалов"}`},
+	}
+	w := httptest.NewRecorder()
+	s.reportSettingsSave(w, makeRequest(http.MethodPost, "/settings/save", "alice", form))
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("apply status %d: %s", w.Code, w.Body.String())
+	}
+
+	settingsFor := func(actor, variant, explicitPreset string) reportSettingsRequest {
+		values := url.Values{"__variant": {variant}}
+		if explicitPreset != "" {
+			values.Set("__preset", explicitPreset)
+		}
+		suffix := "?" + values.Encode()
+		loaded := s.reportSettingsForRequest(makeRequest(http.MethodGet, suffix, actor, nil), rep)
+		if loaded.Err != nil {
+			t.Fatal(loaded.Err)
+		}
+		return loaded
+	}
+	saved := settingsFor("alice", "Без филиалов", "")
+	if saved.Settings == nil || saved.Settings.Composition == nil || saved.Settings.Variant != "Без филиалов" {
+		t.Fatalf("applied composition did not survive reopen: %#v", saved.Settings)
+	}
+	for _, req := range [][3]string{
+		{"bob", "Без филиалов", ""},
+		{"alice", "По филиалам", ""},
+		{"alice", "Без филиалов", standardReportPresetID},
+	} {
+		got := settingsFor(req[0], req[1], req[2])
+		if got.Settings != nil && got.Settings.Composition != nil {
+			t.Fatalf("applied settings leaked to %v: %#v", req, got.Settings)
+		}
+	}
+
+	w = httptest.NewRecorder()
+	s.reportSettingsReset(w, makeRequest(http.MethodPost, "/settings/reset", "alice", url.Values{"__variant": {"Без филиалов"}}))
+	if w.Code != http.StatusSeeOther || settingsFor("alice", "Без филиалов", "").Settings != nil {
+		t.Fatalf("reset did not restore standard settings: %d %s", w.Code, w.Body.String())
 	}
 }
 

@@ -114,7 +114,22 @@ func (s *Server) addReportResultFilterData(r *http.Request, data map[string]any)
 		return comp.InternalField(field.Name)
 	})
 	data["ReportFilterFields"] = fields
-	data["ReportSortFields"] = s.reportSortFields(fields, rep, comp, s.resolveLang(r))
+	options := s.reportSortFields(fields, rep, comp, s.resolveLang(r))
+	data["ReportSortFields"] = options
+	labels := make(map[string]string, len(options))
+	for _, option := range options {
+		labels[strings.ToLower(option.Name)] = option.Label
+	}
+	filterLabels := make(map[string]string, len(fields))
+	for _, field := range fields {
+		key := strings.ToLower(field.Name)
+		label := labels[key]
+		if strings.EqualFold(label, field.SourceField) && strings.EqualFold(field.Name, field.SourceField) {
+			label = splitCamel(field.SourceField)
+		}
+		filterLabels[key] = label
+	}
+	data["ReportFilterLabels"] = filterLabels
 	if columns, ok := data["ReportCols"].([]string); ok && comp != nil && len(comp.InternalFields) > 0 {
 		data["ReportCols"] = slices.DeleteFunc(slices.Clone(columns), comp.InternalField)
 	} else if data["ReportCols"] == nil {
@@ -126,11 +141,6 @@ func (s *Server) addReportResultFilterData(r *http.Request, data map[string]any)
 	}
 	data["ReportHasComposition"] = comp != nil
 	if comp != nil && !s.legacyEntityUI(r) {
-		options := data["ReportSortFields"].([]reportSortField)
-		labels := make(map[string]string, len(options))
-		for _, option := range options {
-			labels[strings.ToLower(option.Name)] = option.Label
-		}
 		mask := s.reportOutputMaskPlan(r.Context(), res)
 		if mask.Denied == "" {
 			columns, _ := data["ReportCols"].([]string)

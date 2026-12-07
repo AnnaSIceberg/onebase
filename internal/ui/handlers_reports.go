@@ -72,6 +72,19 @@ func (s *Server) reportForm(w http.ResponseWriter, r *http.Request) {
 	if activePreset != nil && rep.HasSavedParams() {
 		saved, _ = reportpkg.ParseUserSettings(activePreset.SettingsJSON)
 	}
+	var appliedSettings *reportpkg.UserReportSettings
+	if supportsSettings && !explicitPreset {
+		if applied, ok := s.appliedReportSettings(r, rep, variant); ok {
+			if applied.Err != nil {
+				http.Error(w, s.errText(r, applied.Err), http.StatusBadRequest)
+				return
+			}
+			appliedSettings = applied.Settings
+			saved = applied.Settings
+			activePresetID = applied.ActivePresetID
+			activePreset = activeReportPreset(presets, activePresetID)
+		}
+	}
 	params := s.reportParamsWithSavedValues(r.Context(), rep, variant, saved)
 	defaults, derr := reportParamDefaults(params, s.constantResolver(r.Context()))
 	if derr != nil {
@@ -82,7 +95,7 @@ func (s *Server) reportForm(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	s.render(w, r, "page-report", map[string]any{
+	page := map[string]any{
 		"Report":           rep,
 		"ReportAutoResult": autoReport,
 		"ParamValues":      defaults,
@@ -91,7 +104,15 @@ func (s *Server) reportForm(w http.ResponseWriter, r *http.Request) {
 		"ReportPresets":    presets,
 		"ActivePresetID":   activePresetID,
 		"ActivePreset":     activePreset,
-	})
+	}
+	if appliedSettings != nil {
+		if err := s.validateReportResultSettings(r, rep, appliedSettings); err != nil {
+			page["QueryWarning"] = s.errText(r, err)
+		} else {
+			page["UserSettings"] = appliedSettings
+		}
+	}
+	s.render(w, r, "page-report", page)
 }
 
 func (s *Server) reportRun(w http.ResponseWriter, r *http.Request) {
