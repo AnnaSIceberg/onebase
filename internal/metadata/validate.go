@@ -50,6 +50,9 @@ func Validate(entities []*Entity, enums []*Enum) error {
 		if err := validateChoiceRowStyle(e, byName); err != nil {
 			return err
 		}
+		if err := validateRecordImages(e); err != nil {
+			return err
+		}
 		if err := validateChoiceLabel(e); err != nil {
 			return err
 		}
@@ -704,5 +707,19 @@ func validateListFilters(e *Entity) error {
 		}
 		seen[name] = true
 	}
+	return nil
+}
+
+func validateRecordImages(e *Entity) error {
+	if e.RecordImages == nil || e.RecordImages.Legacy == nil {
+		return nil
+	}
+	legacy := e.RecordImages.Legacy
+	image := findEntityFieldFold(e, legacy.ImageField)
+	path := findEntityFieldFold(e, legacy.PathField)
+	if image == nil || image.Type != FieldTypeImage || path == nil || path.Type != FieldTypeString || legacy.DirectoryEnv == "" {
+		return fmt.Errorf("entity %s: record_images.legacy requires an image field, a string path field and directory_env", e.Name)
+	}
+	legacy.ImageField, legacy.PathField = image.Name, path.Name
 	return nil
 }

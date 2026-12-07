@@ -77,7 +77,11 @@ func (s *Server) imageUpload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	respondJSONTo(w, map[string]string{"ref": b.ID.String()})
+	result := map[string]any{"ref": b.ID.String()}
+	if entity.RecordImages != nil {
+		result["local_preview"] = true
+	}
+	respondJSONTo(w, result)
 }
 
 // imageServe отдаёт бинарник по UUID (значение поля image). Бинарник
@@ -102,6 +106,10 @@ func (s *Server) imageServe(w http.ResponseWriter, r *http.Request) {
 	// остаётся свободным.
 	// Легаси-блобы без владельца уже защищены auth-middleware (аноним до сюда
 	// не доходит, если пользователи заведены) — отдельная проверка не нужна.
+	linked := s.ownerEntity(b.OwnerKind, b.OwnerEntity)
+	if linked != nil && linked.RecordImages != nil {
+		w.Header().Set("Cache-Control", "private, no-store")
+	}
 	if b.OwnerEntity != "" {
 		if !s.blobAllowed(r, b) {
 			http.Error(w, s.tr(s.resolveLang(r), "Нет доступа"), http.StatusForbidden)
@@ -121,7 +129,9 @@ func (s *Server) imageServe(w http.ResponseWriter, r *http.Request) {
 	if b.Size > 0 {
 		w.Header().Set("Content-Length", strconv.FormatInt(b.Size, 10))
 	}
-	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	if w.Header().Get("Cache-Control") == "" {
+		w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	}
 	// nosniff ставим явно (идемпотентно с глобальным middleware): imageServe —
 	// единственная точка отдачи произвольного blob по UUID, и комментарии выше
 	// опираются именно на этот заголовок, поэтому он не должен зависеть от того,
@@ -155,6 +165,9 @@ func (s *Server) blobAllowed(r *http.Request, b storage.Blob) bool {
 	entity := s.ownerEntity(b.OwnerKind, b.OwnerEntity)
 	if entity == nil {
 		return s.can(r, b.OwnerKind, b.OwnerEntity, "read") || s.can(r, b.OwnerKind, b.OwnerEntity, "write")
+	}
+	if entity.RecordImages != nil {
+		return s.linkedImageReadable(r.Context(), entity, b.ID)
 	}
 	if s.blobAllowedByRows(r.Context(), entity, "read", b.ID, false) {
 		return true

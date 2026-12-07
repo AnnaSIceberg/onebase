@@ -339,7 +339,20 @@ type IndexSpec struct {
 // Movements.<accumulation register>.Add(date), outside register field names.
 const ExplicitMovementPeriodKey = "$movement_period"
 
+// RecordImagePolicy ties image reads to a saved record. Legacy is an optional,
+// read-only source for records without a stored image.
+type RecordImagePolicy struct {
+	Legacy *LegacyRecordImage `yaml:"legacy"`
+}
+
+type LegacyRecordImage struct {
+	ImageField   string `yaml:"image_field"`
+	PathField    string `yaml:"path_field"`
+	DirectoryEnv string `yaml:"directory_env"`
+}
+
 type Entity struct {
+	RecordImages *RecordImagePolicy
 	// AudioPlayer opts the object form into the audio-only attachment renderer.
 	AudioPlayer bool
 	Name        string
