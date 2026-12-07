@@ -7734,7 +7734,16 @@ window.onebaseDevice = {
       return q.length ? path + '?' + q.join('&') : path;
     }
     var base = '/ui/' + kind + '/' + encodeURIComponent(String(ent).toLowerCase());
-    if (id) return base + '/' + encodeURIComponent(String(id));
+    if (id) {
+      var url = base + '/' + encodeURIComponent(String(id));
+      var basisEntity = link['видоснования'] || link.basedOn;
+      var basisID = link['idоснования'] || link.basedOnID;
+      if (kind === 'document' && id === 'new' && typeof basisEntity === 'string' &&
+          typeof basisID === 'string' && basisEntity && basisID) {
+        url += '?' + pairs({based_on: basisEntity, based_on_id: basisID}, '').join('&');
+      }
+      return url;
+    }
     var f = pairs(link['отбор'] || link.filter, 'f.');
     return f.length ? base + '?' + f.join('&') : base;
   }

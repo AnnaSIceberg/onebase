@@ -23,6 +23,12 @@ assert.strictEqual(formURL({'вид': 'document', 'сущность': 'А_Жал
 assert.strictEqual(formURL({'вид': 'report', 'сущность': 'Штрафы', 'параметры': {'Мастер': 'm-1', 'Пусто': null}, 'сформировать': true}),
   '/ui/report/' + encodeURIComponent('Штрафы') + '?' + encodeURIComponent('Мастер') + '=m-1&__run=1');
 assert.strictEqual(formURL({'вид': 'report', 'сущность': 'Штрафы'}), '/ui/report/' + encodeURIComponent('Штрафы'));
+const basis = {'вид': 'document', 'сущность': 'А_ОтчетМастера', 'id': 'new',
+  'видоснования': 'А_Заявка', 'idоснования': 'abc-123'};
+assert.strictEqual(formURL(basis), '/ui/document/' + encodeURIComponent('а_отчетмастера') +
+  '/new?based_on=' + encodeURIComponent('А_Заявка') + '&based_on_id=abc-123');
+assert.strictEqual(formURL({...basis, id: 'existing'}), '/ui/document/' + encodeURIComponent('а_отчетмастера') + '/existing');
+assert.strictEqual(formURL({...basis, 'idоснования': ''}), '/ui/document/' + encodeURIComponent('а_отчетмастера') + '/new');
 assert.strictEqual(formURL({'вид': 'processor', 'сущность': 'Обр', 'параметры': {'А': 1, 'Б': false}, 'сформировать': true}),
   '/ui/processor/' + encodeURIComponent('Обр') + '?' + encodeURIComponent('А') + '=1&' + encodeURIComponent('Б') + '=false');
 
