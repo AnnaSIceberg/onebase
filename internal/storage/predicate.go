@@ -120,18 +120,7 @@ func predicateSQL(d Dialect, entity *metadata.Entity, p Predicate, nextArg int, 
 		} else if !ok || (col != "id" && (field == nil || field.RefEntity == "")) {
 			return "", nil, nextArg, fmt.Errorf("linked_document requires a reference field %q", p.Field)
 		}
-		if qualifier == "" && len(p.LinkedDocument.References) != 0 {
-			qualifier = predicateSourceTable(entity)
-			if qualifier == "" {
-				return "", nil, nextArg, fmt.Errorf("linked catalog references require a source table or alias")
-			}
-		}
-		comparisons := make([]string, 0, len(p.LinkedDocument.References))
-		for _, reference := range p.LinkedDocument.References {
-			column := metadata.ColumnName(reference.Source)
-			comparisons = append(comparisons, qualifyPredicateColumn(qualifier, column))
-		}
-		return p.LinkedDocument.predicateSQL(d, qualifyPredicateColumn(qualifier, col), comparisons, nil, nextArg)
+		return p.LinkedDocument.predicateSQL(d, qualifyPredicateColumn(qualifier, col), nil, nextArg)
 	}
 	if p.LinkedInfoRegister != nil {
 		col, field, ok := predicateColumn(entity, p.Field)
@@ -760,25 +749,6 @@ func matchPredicateTruth(row map[string]any, p Predicate, resolver PredicateRefR
 		id, ok := parseAnyUUID(value)
 		if !ok || id == uuid.Nil {
 			return predicateFalse
-		}
-		if len(p.LinkedDocument.References) != 0 {
-			if p.LinkedDocument.MatchReferences == nil {
-				return predicateUnknown
-			}
-			references := make([]uuid.UUID, 0, len(p.LinkedDocument.References))
-			for _, reference := range p.LinkedDocument.References {
-				value, _ := rowValue(row, reference.Source.Name)
-				ref, ok := parseAnyUUID(value)
-				if !ok || ref == uuid.Nil {
-					return predicateFalse
-				}
-				references = append(references, ref)
-			}
-			matches, err := p.LinkedDocument.MatchReferences(id, references)
-			if err != nil {
-				return predicateUnknown
-			}
-			return predicateTruthFromBool(matches)
 		}
 		if p.LinkedDocument.Match == nil {
 			return predicateUnknown

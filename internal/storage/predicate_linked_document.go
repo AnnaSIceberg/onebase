@@ -14,32 +14,23 @@ type LinkedDocumentPath struct {
 	Field     metadata.Field
 }
 
-// LinkedCatalogReference correlates a reference on the source row with a path on the linked catalog.
-type LinkedCatalogReference struct {
-	Source    metadata.Field
-	Target    []ReferencePathStep
-	WhenEmpty []ReferencePathStep
-}
-
 type LinkedDocument struct {
-	Document        *metadata.Entity
-	RequireAll      bool
-	TextKey         bool
-	Links           []LinkedDocumentPath
-	Scope           *Predicate
-	Match           func(uuid.UUID) (bool, error)
-	MatchText       func(string) (bool, error)
-	References      []LinkedCatalogReference
-	RecordsOnly     bool
-	MatchReferences func(uuid.UUID, []uuid.UUID) (bool, error)
+	Document    *metadata.Entity
+	RequireAll  bool
+	TextKey     bool
+	RecordsOnly bool
+	Links       []LinkedDocumentPath
+	Scope       *Predicate
+	Match       func(uuid.UUID) (bool, error)
+	MatchText   func(string) (bool, error)
 }
 
 // List/query policies and individual object checks use the same visible links.
 // Only resolved metadata supplies identifiers. User values are SQL parameters.
-func (l *LinkedDocument) predicateSQL(d Dialect, reference string, comparisons []string, args []any, nextArg int) (string, []any, int, error) {
+func (l *LinkedDocument) predicateSQL(d Dialect, reference string, args []any, nextArg int) (string, []any, int, error) {
 	const owner = "ob_link_owner"
 	const part = "ob_link_part"
-	if l.Document == nil || len(l.Links) == 0 || len(comparisons) != len(l.References) {
+	if l.Document == nil || len(l.Links) == 0 {
 		return "", nil, nextArg, fmt.Errorf("invalid linked_document")
 	}
 	table := metadata.TableName(l.Document.Name)
@@ -59,14 +50,6 @@ func (l *LinkedDocument) predicateSQL(d Dialect, reference string, comparisons [
 		conditions := owner + ".deletion_mark = FALSE AND " + projection + " IS NOT NULL"
 		if l.RecordsOnly && l.Document.Hierarchical {
 			conditions += " AND " + owner + ".is_folder = FALSE"
-		}
-		for index, comparison := range l.References {
-			equal := referencePathSQL(comparison.Target, owner) + " = " + comparisons[index]
-			if len(comparison.WhenEmpty) != 0 {
-				empty := referencePathSQL(comparison.WhenEmpty, owner)
-				equal = empty + " IS NULL OR CAST(" + empty + " AS TEXT) = '" + uuid.Nil.String() + "' OR " + equal
-			}
-			conditions += " AND (" + equal + ")"
 		}
 		if l.TextKey {
 			conditions += " AND " + projection + " <> ''"
@@ -100,23 +83,9 @@ func (db *DB) HasLinkedDocumentText(ctx context.Context, linked *LinkedDocument,
 	return db.hasLinkedDocument(ctx, linked, key)
 }
 
-func (db *DB) HasLinkedCatalogReferences(ctx context.Context, linked *LinkedDocument, key uuid.UUID, references []uuid.UUID) (bool, error) {
-	return db.findLinkedDocument(ctx, linked, idArg(db.dialect, key), references)
-}
-
 func (db *DB) hasLinkedDocument(ctx context.Context, linked *LinkedDocument, key any) (bool, error) {
-	return db.findLinkedDocument(ctx, linked, key, nil)
-}
-
-func (db *DB) findLinkedDocument(ctx context.Context, linked *LinkedDocument, key any, references []uuid.UUID) (bool, error) {
 	d := db.dialect
-	args := []any{key}
-	comparisons := make([]string, 0, len(references))
-	for _, ref := range references {
-		comparisons = append(comparisons, d.Placeholder(len(args)+1))
-		args = append(args, idArg(d, ref))
-	}
-	condition, args, _, err := linked.predicateSQL(d, d.Placeholder(1), comparisons, args, len(args)+1)
+	condition, args, _, err := linked.predicateSQL(d, d.Placeholder(1), []any{key}, 2)
 	if err != nil {
 		return false, err
 	}

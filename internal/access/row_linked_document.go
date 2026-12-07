@@ -16,10 +16,6 @@ type linkedDocumentResolver interface {
 	HasLinkedDocumentText(context.Context, *storage.LinkedDocument, string) (bool, error)
 }
 
-type linkedCatalogReferenceResolver interface {
-	HasLinkedCatalogReferences(context.Context, *storage.LinkedDocument, uuid.UUID, []uuid.UUID) (bool, error)
-}
-
 type compileRowLink func(auth.RowPolicy, *metadata.Entity) (storage.Predicate, error)
 
 type linkedDocumentScopeKey struct{}
@@ -57,12 +53,7 @@ func rowLinkCompiler(ctx context.Context, user *auth.User, dc DecisionContext, r
 			src, kind, rule = p.LinkedCatalog, metadata.KindCatalog, "linked_catalog"
 		}
 		useRowID := source != nil && (source.Kind == metadata.KindCatalog || source.Kind == metadata.KindDocument) && strings.EqualFold(p.Field, "id")
-		correlatedCatalog := kind == metadata.KindCatalog && src != nil && len(src.References) != 0
-		if src != nil && (len(src.References) != 0 || src.RecordsOnly) && (kind != metadata.KindCatalog || src.TextKey) {
-			return deny, fmt.Errorf("linked catalog options require a catalog with a reference key")
-		}
-		writeCorrelated := correlatedCatalog && source != nil && source.Kind == "inforeg" && (op == "write" || op == "delete")
-		if (op != "read" && !writeCorrelated && !(op == "write" && useRowID && kind == metadata.KindDocument)) || dc.Lookup == nil || len(p.All) != 0 || len(p.Any) != 0 || p.Not != nil ||
+		if (op != "read" && !(op == "write" && useRowID)) || dc.Lookup == nil || len(p.All) != 0 || len(p.Any) != 0 || p.Not != nil ||
 			p.Op != "" || p.SameAs != "" || p.Value.User != "" || p.Value.UserAttr != "" ||
 			p.Value.UserCard != nil || p.Value.LiteralSet || p.Value.Literal != nil || p.Value.List != nil {
 			return deny, fmt.Errorf("%s requires a read reference or an immutable row id", rule)
@@ -85,16 +76,12 @@ func rowLinkCompiler(ctx context.Context, user *auth.User, dc DecisionContext, r
 		if !ok || doc == nil || doc.Kind != kind || len(src.Fields) == 0 {
 			return deny, fmt.Errorf("%s requires a reference, a %s and its reference paths", rule, kind)
 		}
-		linked := &storage.LinkedDocument{
-			Document: doc, RequireAll: op == "write" && !writeCorrelated || src.TextKey,
-			TextKey: src.TextKey, RecordsOnly: src.RecordsOnly,
+		if src.RecordsOnly && kind != metadata.KindCatalog {
+			return deny, fmt.Errorf("records_only requires a linked catalog")
 		}
-		for _, reference := range src.References {
-			comparison, err := linkedCatalogReference(reference, source, doc, dc.Lookup)
-			if err != nil {
-				return deny, err
-			}
-			linked.References = append(linked.References, comparison)
+		linked := &storage.LinkedDocument{
+			Document: doc, RequireAll: op == "write" && kind == metadata.KindDocument || src.TextKey,
+			TextKey: src.TextKey, RecordsOnly: src.RecordsOnly,
 		}
 		for _, path := range src.Fields {
 			var tp *metadata.TablePart
@@ -121,15 +108,7 @@ func rowLinkCompiler(ctx context.Context, user *auth.User, dc DecisionContext, r
 				return deny, err
 			}
 			linked.Scope = decision.Predicate
-			if correlatedCatalog {
-				resolver, ok := dc.LinkedDocuments.(linkedCatalogReferenceResolver)
-				if !ok {
-					return deny, fmt.Errorf("linked catalog references are unavailable")
-				}
-				linked.MatchReferences = func(id uuid.UUID, references []uuid.UUID) (bool, error) {
-					return resolver.HasLinkedCatalogReferences(ctx, linked, id, references)
-				}
-			} else if src.TextKey {
+			if src.TextKey {
 				linked.MatchText = func(key string) (bool, error) {
 					return dc.LinkedDocuments.HasLinkedDocumentText(ctx, linked, key)
 				}
@@ -141,27 +120,4 @@ func rowLinkCompiler(ctx context.Context, user *auth.User, dc DecisionContext, r
 		}
 		return storage.Predicate{Field: ref.Name, LinkedDocument: linked}, nil
 	}
-}
-
-func linkedCatalogReference(rule auth.RowLinkedCatalogReference, source, catalog *metadata.Entity, lookup EntityLookup) (storage.LinkedCatalogReference, error) {
-	var result storage.LinkedCatalogReference
-	field, ok := referenceField(source, strings.TrimSpace(rule.Source))
-	if !ok {
-		return result, fmt.Errorf("linked catalog source %q must be a reference field", rule.Source)
-	}
-	target, entity, err := referenceEqualityPath(catalog, rule.Target, "", lookup)
-	if err != nil {
-		return result, err
-	}
-	if !strings.EqualFold(field.RefEntity, entity.Name) {
-		return result, fmt.Errorf("linked catalog references must refer to the same entity")
-	}
-	result.Source, result.Target = field, target
-	if rule.WhenEmpty != "" {
-		result.WhenEmpty, _, err = referenceEqualityPath(catalog, rule.WhenEmpty, "", lookup)
-		if err != nil {
-			return storage.LinkedCatalogReference{}, err
-		}
-	}
-	return result, nil
 }
