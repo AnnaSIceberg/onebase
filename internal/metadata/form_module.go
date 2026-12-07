@@ -983,6 +983,8 @@ type FormModule struct {
 	ListFilter []FormListCondition `yaml:"filter,omitempty"`
 	// ListOrderBy overrides the entity's default order for this managed list.
 	ListOrderBy []string `yaml:"order_by,omitempty"`
+	// ListWrapColumns wraps the default table and tree columns of this list form.
+	ListWrapColumns bool `yaml:"list_wrap_columns,omitempty"`
 	// ListProcessors adds links to runnable processors in the list toolbar.
 	ListProcessors []FormListProcessor `yaml:"list_processors,omitempty"`
 	// ListRowStyle — оформление строк формы списка (`row_style`), только kind: list.

@@ -199,9 +199,10 @@ type formYAMLDoc struct {
 		// true его отличать не нужно, а от явного false — нужно.
 		RefCardButton *bool `yaml:"ref_card_button"`
 		// Постоянный отбор формы списка (metadata.FormListCondition).
-		ListFilter     []metadata.FormListCondition `yaml:"filter"`
-		ListProcessors []metadata.FormListProcessor `yaml:"list_processors"`
-		ListOrderBy    []string                     `yaml:"order_by"`
+		ListFilter      []metadata.FormListCondition `yaml:"filter"`
+		ListProcessors  []metadata.FormListProcessor `yaml:"list_processors"`
+		ListOrderBy     []string                     `yaml:"order_by"`
+		ListWrapColumns bool                         `yaml:"list_wrap_columns"`
 		// Оформление строк формы списка (metadata.FormListRowStyle).
 		RowStyle *metadata.FormListRowStyle `yaml:"row_style"`
 		// «🔍 только администратору» (#1876).
@@ -281,6 +282,7 @@ func (mfl *ManagedFormLoader) parseYAML(data []byte, entityNameFallback string) 
 		RefCardButton:          doc.Form.RefCardButton,
 		ListFilter:             doc.Form.ListFilter,
 		ListOrderBy:            doc.Form.ListOrderBy,
+		ListWrapColumns:        doc.Form.ListWrapColumns,
 		ListProcessors:         doc.Form.ListProcessors,
 		ListRowStyle:           doc.Form.RowStyle,
 		RefCardButtonAdminOnly: doc.Form.RefCardButtonAdminOnly,

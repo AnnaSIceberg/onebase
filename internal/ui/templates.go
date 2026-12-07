@@ -2199,7 +2199,7 @@ h3{font-size:16px;font-weight:600;margin:24px 0 10px;color:#1e293b}
 .ob-stream-main{display:flex;flex-direction:column;overflow:hidden}
 .ob-stream-main .ob-list-content,.ob-stream-main .ob-list-wrap>.card,.ob-stream-main>.card:has([data-ob-stream]),.ob-stream-main .ob-list-content>.card{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0}
 .ob-stream-main .ob-list-wrap{display:flex;align-items:stretch;flex:1;min-height:0;overflow:hidden}
-.ob-stream-main [data-ob-stream]{flex:1;min-height:0;max-height:none;overflow:auto;overflow-anchor:none}
+.ob-stream-main [data-ob-stream],.ob-stream-main .ob-list-fit-tree{flex:1;min-height:0;max-height:none;overflow:auto;overflow-anchor:none}
 .ob-stream-main [data-ob-stream] thead th{position:sticky;top:0;z-index:2;background:#eef2f7}
 .w-list[data-ob-stream]{overflow-anchor:none}
 .ob-list-scroll thead th{position:sticky;top:0;z-index:2;background:#eef2f7}
@@ -2450,6 +2450,9 @@ body:has(.ob-shell-main) .subsys-bar,body:has(.ob-page-application) .subsys-bar{
 /* ===== Плиточный режим списка (Фаза 1a) ===== */
 /* «Настройка списка»: заданные пользователем ширины — фиксированная
    раскладка, длинное значение обрезается многоточием; край заголовка тянется. */
+table.ob-list-wrap-columns :is(td,th){white-space:normal!important}
+table.ob-list-wrap-columns td{overflow-wrap:anywhere}
+table.ob-list-wrap-columns :is(td[data-ob-cell-type="date"],.ob-list-tree-date){overflow-wrap:normal}
 table.ob-list-fixed{table-layout:fixed}
 table.ob-list-fixed td,table.ob-list-fixed th{overflow:hidden;text-overflow:ellipsis}
 th.ob-ls-th{position:relative}
@@ -3045,7 +3048,7 @@ const tplList = `
 {{template "head" .}}{{template "nav" .}}
 {{/* Колонки списка с «Настройкой списка» пользователя; без неё — как в конфигурации. */}}
 {{$listCols := .ListColumns}}{{if not $listCols}}{{$listCols = defaultListColumns .Entity}}{{end}}
-<main class="main-list ob-entity-list{{if not .LegacyEntityUI}} ob-compact-list-header{{end}}{{if .StreamDir}} ob-stream-main{{end}}{{if .Cfg.UIEnhancements}} ob-list-panels{{end}}"{{if .Cfg.UIEnhancements}} data-ob-list-panel-scope="{{.ListPanelScope}}"{{end}}>
+<main class="main-list ob-entity-list{{if not .LegacyEntityUI}} ob-compact-list-header{{end}}{{if or .StreamDir (and .TreeView .ListWrapColumns)}} ob-stream-main{{end}}{{if .Cfg.UIEnhancements}} ob-list-panels{{end}}"{{if .Cfg.UIEnhancements}} data-ob-list-panel-scope="{{.ListPanelScope}}"{{end}}>
 {{if not .LegacyEntityUI}}<h2>{{.Entity.DisplayName $.Lang}}</h2>{{end}}
 <div class="row-top{{if not .LegacyEntityUI}} ob-list-header{{end}}">
   {{if .LegacyEntityUI}}<h2>{{.Entity.DisplayName $.Lang}}</h2>{{else}}
@@ -3259,8 +3262,8 @@ const tplList = `
 {{/* ===== TREE VIEW ===== */}}
 {{if .TreeRows}}
 {{$treeCols := listColumnFields $listCols}}
-<div style="overflow-x:auto">
-<table
+<div{{if .ListWrapColumns}} class="ob-list-scroll ob-list-fit-tree"{{else}} style="overflow-x:auto"{{end}}>
+<table{{if .ListWrapColumns}} class="ob-list-wrap-columns"{{end}}
   data-ob-row-base="/ui/{{lower (str $.Entity.Kind)}}/{{lower $.Entity.Name}}"
   data-ob-row-subsystem="{{$.CurrentSubsystem}}"
   data-ob-row-list-url="/ui/{{lower (str $.Entity.Kind)}}/{{lower $.Entity.Name}}{{listURL $.Query "view" "" "parent" ""}}"
@@ -3295,7 +3298,7 @@ const tplList = `
         {{else}}📄{{end}}
         {{if eq (str $col.Type) "date"}}{{fmtDate (index $row $col.Name)}}{{else if eq (str $col.Type) "bool"}}{{fmtBool (index $row $col.Name)}}{{else if isRichText (str $col.Type)}}{{richPlain (index $row $col.Name)}}{{else if isEnum (str $col.Type)}}{{enumLabel $.EnumLabels $col.Name (str (index $row $col.Name))}}{{else}}{{fmtCell (index $row $col.Name)}}{{end}}{{if index $row "_is_predefined"}} <span title="{{t $.Lang "Предопределённый"}}" style="color:#f59e0b;font-size:11px">★</span>{{end}}
       </td>
-    {{else if eq (str $col.Type) "date"}}<td>{{fmtDate (index $row $col.Name)}}</td>
+    {{else if eq (str $col.Type) "date"}}<td{{if $.ListWrapColumns}} class="ob-list-tree-date"{{end}}>{{fmtDate (index $row $col.Name)}}</td>
     {{else if eq (str $col.Type) "bool"}}<td>{{fmtBool (index $row $col.Name)}}</td>
     {{else if isRichText (str $col.Type)}}<td style="color:#64748b">{{richPlain (index $row $col.Name)}}</td>
     {{else if isEnum (str $col.Type)}}<td>{{enumLabel $.EnumLabels $col.Name (str (index $row $col.Name))}}</td>
@@ -3375,7 +3378,7 @@ const tplList = `
 {{if .Rows}}
 {{$fixed := listColumnsFixed $listCols}}
 <div{{if not .StreamDir}} style="overflow-x:auto"{{end}}>
-<table data-ob-list-table data-ob-ls-save="{{.ListSettingsURL}}/save" data-ob-ls-state="{{.ListSettingsJSON}}"{{if $fixed}} class="ob-list-fixed" style="width:{{listTableWidth $listCols (eq (str .Entity.Kind) "document") $.SearchAll $.LegacyEntityUI}}px"{{end}}>
+<table data-ob-list-table data-ob-ls-save="{{.ListSettingsURL}}/save" data-ob-ls-state="{{.ListSettingsJSON}}"{{if $fixed}} class="ob-list-fixed" style="width:{{listTableWidth $listCols (eq (str .Entity.Kind) "document") $.SearchAll $.LegacyEntityUI}}px"{{else if .ListWrapColumns}} class="ob-list-wrap-columns"{{end}}>
 {{if $fixed}}<colgroup>{{if eq (str .Entity.Kind) "document"}}<col style="width:36px">{{end}}{{range $listCols}}<col data-ob-ls-col="{{.Field.Name}}" style="width:{{listColumnWidth .}}px">{{end}}{{if $.SearchAll}}<col style="width:160px">{{end}}{{if $.LegacyEntityUI}}<col style="width:90px">{{end}}</colgroup>{{end}}
 <thead><tr>
   {{if eq (str .Entity.Kind) "document"}}<th style="width:36px">✓</th>{{end}}
