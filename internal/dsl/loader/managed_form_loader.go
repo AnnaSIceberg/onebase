@@ -219,7 +219,8 @@ type formYAMLDoc struct {
 		// GroupTitles — оформление заголовков групп и таблиц ("" | "bold").
 		GroupTitles string `yaml:"group_titles"`
 		// HeaderInline — заголовок и строка команд одной строкой.
-		HeaderInline bool `yaml:"header_inline"`
+		HeaderInline     bool `yaml:"header_inline"`
+		AccentTabButtons bool `yaml:"accent_tab_buttons"`
 
 		WriteActionsReadOnlyWhen string `yaml:"write_actions_readonly_when"`
 		CompactLabels            bool   `yaml:"compact_labels"`
@@ -295,6 +296,7 @@ func (mfl *ManagedFormLoader) parseYAML(data []byte, entityNameFallback string) 
 		Autofocus:              doc.Form.Autofocus,
 		GroupTitles:            doc.Form.GroupTitles,
 		HeaderInline:           doc.Form.HeaderInline,
+		AccentTabButtons:       doc.Form.AccentTabButtons,
 		Attributes:             doc.Attributes,
 		Commands:               doc.Commands,
 		AutoCommandBar:         doc.CommandBar,

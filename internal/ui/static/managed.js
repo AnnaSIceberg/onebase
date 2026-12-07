@@ -1190,7 +1190,7 @@ window.obManagedApplyHints = obManagedApplyHints;
           td.textContent = typeof value === 'boolean' ? obManagedBoolLabel(value) : (value == null ? '' : String(value));
           tr.appendChild(td);
         });
-        if (!fixedRows) {
+        if (!fixedRows && !(domTable && domTable.hasAttribute('data-ob-no-delete-col'))) {
           const tdDel = document.createElement('td');
           const btn = document.createElement('button');
           btn.type = 'button';
@@ -6913,7 +6913,11 @@ function obFitGroupToWindow(group) {
 function obFitNaturalHeight(box) {
   var top = box.getBoundingClientRect().top, bottom = top;
   for (var i = 0; i < box.children.length; i++) {
-    var b = box.children[i].getBoundingClientRect().bottom;
+    var child = box.children[i];
+    if (!child.getClientRects().length) continue;
+    var margin = box.parentElement.classList.contains('ob-managed-tabs-grow')
+      ? (parseFloat(getComputedStyle(child).marginBottom) || 0) : 0;
+    var b = child.getBoundingClientRect().bottom + margin;
     if (b > bottom) bottom = b;
   }
   var cs = window.getComputedStyle ? window.getComputedStyle(box) : null;
@@ -6985,6 +6989,15 @@ function obEqualizeAllTabs() {
   // Pages now have their final height. Fit their grids once, without resizing
   // the canvas to a temporary height that the overflow pass would undo.
   pageGrids.forEach(obFitGridToWindow);
+  document.querySelectorAll('[data-ob-tp-visible-rows]').forEach(function (box) {
+    if (box.offsetParent === null) return;
+    var table = box.querySelector('table');
+    if (!table || !table.tHead || !table.tBodies.length) return;
+    var count = parseInt(box.getAttribute('data-ob-tp-visible-rows'), 10);
+    var rows = table.tBodies[0].rows;
+    var rowHeight = rows.length ? rows[0].offsetHeight : 30;
+    obFitSetGridHeight(box, table.tHead.offsetHeight + count * rowHeight + 2);
+  });
 }
 window.obEqualizeAllTabs = obEqualizeAllTabs;
 // obTrimFitOverflow — сверка подгонки с тем, что видит браузер. Подгонка

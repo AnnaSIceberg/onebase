@@ -394,6 +394,7 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 		"ownFormCloseButton":             ownFormCloseButton,
 		"appFormButtonClass":             appFormButtonClass,
 		"formButtonPrimary":              formButtonPrimary,
+		"formGroupHorizontal":            formGroupHorizontal,
 		"formTextareaRows":               formTextareaRows,
 		"enhancedTableLayout":            enhancedTableLayout,
 		"effectiveFormElementReadOnly":   effectiveFormElementReadOnly,
