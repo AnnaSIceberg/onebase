@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -114,6 +115,95 @@ func TestReportCatalogGroupOrderHTTPMatrix(t *testing.T) {
 		assertOrder(fmt.Sprint(rows), "Zulu branch", "Zulu direction", "Alpha direction", "Alpha branch")
 		if rep.Composition.ReferenceOrder != nil {
 			t.Fatal("reference order escaped into shared report metadata")
+		}
+	})
+}
+
+func TestReportSameNameReferenceOrderHTTPMatrix(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		ctx := context.Background()
+		direction := &metadata.Entity{Name: "SameNameDirection", Kind: metadata.KindCatalog,
+			Presentation: []string{"Caption"}, ReportOrderBy: "ReportRank",
+			Fields: []metadata.Field{
+				{Name: "Caption", Type: metadata.FieldTypeString},
+				{Name: "BranchCode", Type: metadata.FieldTypeString},
+				{Name: "ReportRank", Type: metadata.FieldTypeNumber},
+			}}
+		entry := &metadata.Entity{Name: "SameNameEntry", Kind: metadata.KindDocument,
+			Fields: []metadata.Field{
+				{Name: "Direction", Type: "reference:SameNameDirection", RefEntity: direction.Name},
+				{Name: "Scope", Type: metadata.FieldTypeString},
+				{Name: "Block", Type: metadata.FieldTypeString},
+				{Name: "Marker", Type: metadata.FieldTypeNumber},
+			}}
+		entities := []*metadata.Entity{direction, entry}
+		if err := db.Migrate(ctx, entities); err != nil {
+			t.Fatal(err)
+		}
+		for _, data := range []struct {
+			caption, branch string
+			rank            int
+		}{{"Shared label", "001", 2}, {"Shared label", "002", 10}, {"Middle label", "001", 5}} {
+			id := uuid.New()
+			if err := db.Upsert(ctx, direction.Name, id, map[string]any{
+				"Caption": data.caption, "BranchCode": data.branch, "ReportRank": data.rank,
+			}, direction); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Upsert(ctx, entry.Name, uuid.New(), map[string]any{
+				"Direction": id, "Scope": "Parent group", "Block": "One block", "Marker": data.rank,
+			}, entry); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		const query = "ВЫБРАТЬ Д.Scope КАК Scope, Д.Direction КАК Direction, Д.Direction КАК DirectionID, Д.Block КАК Block, Д.Marker КАК Marker ИЗ Документ.SameNameEntry КАК Д"
+		for _, tc := range []struct {
+			name  string
+			spec  report.Composition
+			query string
+			want  []string
+		}{
+			{"references", report.Composition{Groupings: []string{"Scope", "Direction"}, ReferenceGroupings: []string{"Direction"}}, query, []string{"2", "5", "10"}},
+			{"compound", report.Composition{Groupings: []string{"Direction", "Block"}, GroupingLevels: [][]string{{"Direction", "Block"}}, ReferenceGroupings: []string{"Direction"}}, query, []string{"2", "5", "10"}},
+			{"projected_uuid", report.Composition{Groupings: []string{"Direction"}, GroupingKeys: map[string]string{"Direction": "DirectionID"}}, query, []string{"2", "5", "10"}},
+			{"pivot_rows", report.Composition{Groupings: []string{"Direction"}, ReferenceGroupings: []string{"Direction"}, Columns: []string{"Block"}}, query, []string{"2", "5", "10"}},
+			{"text_labels", report.Composition{Groupings: []string{"Direction"}}, query, []string{"12", "5"}},
+			{"text_projection", report.Composition{Groupings: []string{"Direction"}, GroupingOrder: map[string]report.GroupingOrderField{"Direction": {Field: "HiddenRank"}}},
+				"ВЫБРАТЬ Д.Direction.Caption КАК Direction, Д.Direction.ReportRank КАК HiddenRank, Д.Marker КАК Marker ИЗ Документ.SameNameEntry КАК Д", []string{"12", "5"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				tc.spec.Measures = []report.Measure{{Field: "Marker", Agg: "sum"}}
+				rep := &report.Report{Name: "SameNameOrder", Query: tc.query, Composition: &tc.spec}
+				reg := runtime.NewRegistry()
+				reg.Load(runtime.LoadOptions{Entities: entities, Reports: []*report.Report{rep}})
+				s := &Server{store: db, reg: reg, interp: interpreter.New(), lockMgr: runtime.NewLockManager(), messages: NewMessageStore(), ops: newOperationLimiter()}
+				r := reqWithChi("GET", "/ui/report/SameNameOrder/excel", nil, map[string]string{"name": rep.Name})
+				r = r.WithContext(auth.ContextWithUser(r.Context(), &auth.User{IsAdmin: true}))
+				w := httptest.NewRecorder()
+				s.reportExcel(w, r)
+				if w.Code != 200 {
+					t.Fatalf("HTTP %d: %.400s", w.Code, w.Body.String())
+				}
+				book, err := excelize.OpenReader(bytes.NewReader(w.Body.Bytes()))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer book.Close()
+				rows, err := book.GetRows(book.GetSheetName(0))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var marks []string
+				for _, row := range rows {
+					if len(row) > 1 && (strings.Contains(row[0], "Shared label") || strings.Contains(row[0], "Middle label")) {
+						marks = append(marks, row[1])
+					}
+				}
+				if !slices.Equal(marks, tc.want) {
+					t.Fatalf("got order %v, want %v; sheet %v", marks, tc.want, rows)
+				}
+			})
 		}
 	})
 }

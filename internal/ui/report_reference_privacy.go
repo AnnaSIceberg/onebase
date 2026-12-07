@@ -19,14 +19,14 @@ import (
 func (s *Server) resolveReportViewReferences(ctx context.Context, rows []map[string]any, compiled query.Result, spec *reportpkg.Composition, userOrder bool, skipCols ...string) *reportpkg.Composition {
 	if spec != nil && !userOrder {
 		copy := *spec
-		copy.ReferenceOrder = make(map[string]map[string]reportpkg.ReferenceRank)
+		copy.ReferenceOrder = make(map[string]*reportpkg.ReferenceRanks)
 		spec = &copy
 		for group, order := range spec.GroupingOrder {
 			for _, row := range rows {
 				key, found := rowKeyByName(row, group)
 				field, ranked := rowKeyByName(row, order.Field)
 				if found && ranked {
-					putReportReferenceRank(spec, group, fmtVal(row[key]), row[field], order.Text)
+					putReportReferenceRank(spec, group, uuid.Nil, fmtVal(row[key]), row[field], order.Text)
 				}
 			}
 		}
@@ -215,7 +215,7 @@ func (s *Server) resolveOrderedReportReferences(ctx context.Context, rows []map[
 				continue
 			}
 			if ordered {
-				putReportReferenceRank(spec, column, label, display.rank, orderField.Type == metadata.FieldTypeString)
+				putReportReferenceRank(spec, column, id, label, display.rank, orderField.Type == metadata.FieldTypeString)
 			}
 			if isDetail {
 				row[reportDetailLinkLabelKey] = label
@@ -226,15 +226,15 @@ func (s *Server) resolveOrderedReportReferences(ctx context.Context, rows []map[
 	}
 }
 
-func putReportReferenceRank(spec *reportpkg.Composition, column, label string, rank any, text bool) {
+func putReportReferenceRank(spec *reportpkg.Composition, column string, id uuid.UUID, label string, rank any, text bool) {
 	if rank == nil || fmtVal(rank) == "" {
 		return
 	}
 	key := strings.ToLower(column)
 	if spec.ReferenceOrder[key] == nil {
-		spec.ReferenceOrder[key] = make(map[string]reportpkg.ReferenceRank)
+		spec.ReferenceOrder[key] = &reportpkg.ReferenceRanks{}
 	}
-	compose.SetReferenceRank(spec.ReferenceOrder[key], label, reportpkg.ReferenceRank{Value: rank, Text: text})
+	compose.SetReferenceRank(spec.ReferenceOrder[key], id, label, reportpkg.ReferenceRank{Value: rank, Text: text})
 }
 
 func reportHasUserOrder(settings *reportpkg.UserReportSettings) bool {

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/google/uuid"
 	"gopkg.in/yaml.v3"
 )
 
@@ -233,12 +234,12 @@ type Composition struct {
 	Detail         bool      `yaml:"detail"`
 	Sort           []SortKey `yaml:"sort"`
 	// ReferenceOrder is resolved per execution from authorized catalog records.
-	ReferenceOrder map[string]map[string]ReferenceRank `yaml:"-" json:"-"`
-	Conditional    []CondRule                          `yaml:"conditional"`
-	Appearance     Appearance                          `yaml:"appearance"` // общее оформление вывода (линии, зебра)
-	Chart          *ChartSpec                          `yaml:"chart"`
-	DetailLink     string                              `yaml:"detail_link"`   // поле строки с UUID регистратора/ссылки
-	DetailEntity   string                              `yaml:"detail_entity"` // имя сущности для перехода по ссылке
+	ReferenceOrder map[string]*ReferenceRanks `yaml:"-" json:"-"`
+	Conditional    []CondRule                 `yaml:"conditional"`
+	Appearance     Appearance                 `yaml:"appearance"` // общее оформление вывода (линии, зебра)
+	Chart          *ChartSpec                 `yaml:"chart"`
+	DetailLink     string                     `yaml:"detail_link"`   // поле строки с UUID регистратора/ссылки
+	DetailEntity   string                     `yaml:"detail_entity"` // имя сущности для перехода по ссылке
 	// DetailFields — поля детальной записи (аналог «Выбранных полей» 1С):
 	// колонки, которые в строке детализации показывают значения записи
 	// (номер, наименование, даты), а в строках групп и итогов пусты.
@@ -264,7 +265,13 @@ type GroupingOrderField struct {
 	Text  bool   `yaml:"text,omitempty"`
 }
 
-// ReferenceRank orders a visible catalog label by its typed order field.
+// ReferenceRanks preserves the distinction between reference and text grouping.
+type ReferenceRanks struct {
+	ByID    map[uuid.UUID]ReferenceRank
+	ByLabel map[string]ReferenceRank
+}
+
+// ReferenceRank orders a visible group by its typed order field.
 type ReferenceRank struct {
 	Value any
 	Text  bool

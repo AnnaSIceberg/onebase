@@ -601,7 +601,7 @@ func GroupByField(rows []Row, spec report.Composition, field string, ev Evaluato
 		// Предупреждения уже собраны основным проходом Compose — здесь nil-приёмник.
 		subtotals[k] = aggregateContext(rs, spec.Measures, ev, nil, measureContext{grand: grand, level: field})
 	}
-	if ranks := spec.ReferenceOrder[strings.ToLower(field)]; len(ranks) != 0 {
+	if ranks := spec.ReferenceOrder[strings.ToLower(field)]; ranks != nil {
 		sort.SliceStable(keys, func(i, j int) bool {
 			return compareReferenceLabels(ranks, keys[i], keys[j]) < 0
 		})
