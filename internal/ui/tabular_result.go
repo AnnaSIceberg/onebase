@@ -577,6 +577,9 @@ func (s *Server) runTabularReport(w http.ResponseWriter, r *http.Request, rep *r
 		page["TabularReportURL"] = path + "?embedded=1"
 		s.render(w, r, "page-report", page)
 	} else {
+		if r.URL.Query().Get("__ob_embed_result") == "1" {
+			path += "?embedded=1"
+		}
 		http.Redirect(w, r, path, http.StatusSeeOther)
 	}
 	return nil

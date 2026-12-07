@@ -137,13 +137,24 @@ func TestFormHTTPCommandsClientDeduplicatesAndRefreshes(t *testing.T) {
 	}
 	snippet, _ := json.Marshal(s[a:b])
 	code := fmt.Sprintf(`const assert=require('node:assert/strict'),vm=require('node:vm');const code=%s;
-function harness(embedded=false){const events=[],forwarded=[],listeners={},posts=[],child={};const win={__obEmbedded:embedded,location:{origin:'http://own'},parent:{postMessage:(m,o)=>posts.push({m,o})},addEventListener:(n,f)=>listeners[n]=f};const ctx={window:win,document:{querySelectorAll:()=>[{contentWindow:child}]},Set,emitOnebaseEvent:(name,data)=>events.push({name,data}),forwardOnebaseEvent:m=>forwarded.push(m),toast:()=>{}};vm.runInNewContext(code,ctx);return {ctx,win,events,forwarded,listeners,posts,child}}
+function harness(embedded=false){const events=[],forwarded=[],listeners={},posts=[],child={};const win={__obEmbedded:embedded,location:{origin:'http://own'},parent:{postMessage:(m,o)=>posts.push({m,o})},addEventListener:(n,f)=>listeners[n]=f};const frame={contentWindow:child,hidden:true,getAttribute:()=>'Результат'};const ctx={window:win,document:{querySelectorAll:()=>[frame]},URL,Set,formURL:link=>link.path,emitOnebaseEvent:(name,data)=>events.push({name,data}),forwardOnebaseEvent:m=>forwarded.push(m),toast:()=>{}};vm.runInNewContext(code,ctx);return {ctx,win,events,forwarded,listeners,posts,child,frame}}
 const open={name:'ui.открытьФорму',data:{entity:'Synthetic'},commandId:'12345678-1234-1234-1234-123456789012'};
 const close={name:'ui.закрытьФорму',data:{entity:'Synthetic'},commandId:'12345678-1234-1234-1234-123456789013'};
 for(const httpFirst of [true,false]){const h=harness();h.win.__obEvents={readyState:1};if(httpFirst)h.win.obApplyUIResponse([open,close],true);h.ctx.deliverServerMessage(open);h.ctx.deliverServerMessage(close);h.win.obApplyUIResponse([open,close],true);assert.equal(h.events.length,2);assert.equal(h.forwarded.length,2)}
 {const h=harness();h.win.obApplyUIResponse([open],true);assert.equal(h.events.length,2);assert.equal(h.events[1].name,'onebase:__oblive_refresh_all__');h.ctx.deliverServerMessage(open);assert.equal(h.events.length,2);h.win.obApplyUIResponse([{name:'arbitrary',data:'no'}],false);assert.equal(h.events.length,2)}
 {const h=harness();h.listeners.message({origin:'http://evil',source:h.child,data:{source:'obUIResponse',commands:[open]}});h.listeners.message({origin:'http://own',source:{},data:{source:'obUIResponse',commands:[open]}});assert.equal(h.events.length,0);h.listeners.message({origin:'http://own',source:h.child,data:{source:'obUIResponse',commands:[open]}});assert.equal(h.events.length,1)}
 {const h=harness(true);h.win.obApplyUIResponse([open],true);assert.equal(h.events.length,0);assert.equal(h.posts.length,1);assert.equal(h.posts[0].o,'http://own')}
+for(const embedded of [true,false]){
+ const h=harness(embedded);
+ const command={name:'ui.открытьФорму',data:{'полерезультата':'Результат',path:'/ui/report/probe?__run=1&date=2026-09-01'}};
+ h.win.obApplyUIResponse([command],false);
+ assert.equal(h.frame.src,'/ui/report/probe?__run=1&date=2026-09-01&__ob_embed_result=1');assert.equal(h.frame.hidden,false);
+ assert.equal(h.posts.length,0);assert.equal(h.events.length,0);
+ for(const path of ['/ui/catalog/probe?__run=1','https://evil/ui/report/probe?__run=1','/ui/report/probe']){
+  h.win.obApplyUIResponse([{...command,data:{...command.data,path}}],false);
+  assert.equal(h.frame.src,'/ui/report/probe?__run=1&date=2026-09-01&__ob_embed_result=1');
+ }
+}
 console.log('HTTP/SSE delivery PASS');`, snippet)
 	if output, err := exec.Command(node, "-e", code).CombinedOutput(); err != nil {
 		t.Fatalf("node: %v\n%s", err, output)
