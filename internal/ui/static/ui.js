@@ -8518,18 +8518,79 @@ if (typeof document !== 'undefined' && document.addEventListener) document.addEv
   st.textContent = css;
   (document.head || document.documentElement).appendChild(st);
 
+  var pending = new Map();
+
+  function reset(form) {
+    var state = pending.get(form);
+    if (!state) return;
+    pending.delete(form);
+    if (state.stopWatching) state.stopWatching();
+    if (!state.active) return;
+    var btn = state.button;
+    btn.disabled = false;
+    btn.classList.remove('ob-busy');
+    if (btn.tagName === 'INPUT') btn.value = state.value;
+    else btn.replaceChildren.apply(btn, state.children);
+    if (state.ariaBusy === null) form.removeAttribute('aria-busy');
+    else form.setAttribute('aria-busy', state.ariaBusy);
+  }
+
+  function resetAll() {
+    pending.forEach(function (_, form) { reset(form); });
+  }
+
+  function watchResult(form, state) {
+    if (!form.hasAttribute('data-ob-report-result-form') || !form.target || window.parent === window) return;
+    // The report submit handler has assigned its own named, same-origin frame.
+    var frame = window.parent.document.getElementsByName(form.target)[0];
+    if (!frame || frame.tagName !== 'IFRAME') return;
+    function loaded() {
+      try {
+        if (frame.contentWindow.location.href === 'about:blank') return;
+      } catch (_) {} // Browser/network error pages can have an opaque origin.
+      reset(form);
+    }
+    var removed = new MutationObserver(function () {
+      if (!frame.isConnected) reset(form);
+    });
+    frame.addEventListener('load', loaded);
+    removed.observe(frame.parentNode, {childList:true});
+    state.stopWatching = function () {
+      frame.removeEventListener('load', loaded);
+      removed.disconnect();
+    };
+  }
+
+  document.addEventListener('submit', function (e) {
+    if (pending.has(e.target)) e.preventDefault();
+  }, true);
   document.addEventListener('submit', function (e) {
     var form = e.target;
     if (!form || !form.getAttribute) return;
     var label = form.getAttribute('data-ob-busy');
-    if (label === null) return;
-    if (e.defaultPrevented) return;
-    // Проверка обязательных полей могла не пройти: форма никуда не уходит, и
-    // выключать кнопку нельзя — иначе повторно отправить будет нечем.
+    if (label === null || e.defaultPrevented) return;
+    var btn = e.submitter || Array.from(form.elements).find(function (control) {
+      return control.type === 'submit' && !control.disabled;
+    });
+    // Report preset save, delete and reset have their own destinations.
+    if (!btn || btn.disabled || (form.id === 'ob-report-params' && btn.hasAttribute('formaction'))) return;
     if (form.checkValidity && !form.checkValidity()) return;
-    var btn = form.querySelector('button[type=submit],input[type=submit]');
-    if (!btn || btn.disabled) return;
+    var state = {
+      button:btn,
+      value:btn.value,
+      children:Array.from(btn.childNodes),
+      ariaBusy:form.getAttribute('aria-busy')
+    };
+    pending.set(form, state);
+    watchResult(form, state);
     setTimeout(function () {
+      if (pending.get(form) !== state) return;
+      if (e.defaultPrevented) {
+        reset(form);
+        return;
+      }
+      state.active = true;
+      form.setAttribute('aria-busy', 'true');
       btn.disabled = true;
       btn.classList.add('ob-busy');
       var text = label || 'Выполняется…';
@@ -8537,13 +8598,13 @@ if (typeof document !== 'undefined' && document.addEventListener) document.addEv
         btn.value = text;
         return;
       }
-      btn.textContent = '';
       var spin = document.createElement('span');
       spin.className = 'ob-busy-spin';
-      btn.appendChild(spin);
-      btn.appendChild(document.createTextNode(text));
+      btn.replaceChildren(spin, document.createTextNode(text));
     }, 0);
-  }, true);
+  });
+  window.addEventListener('pagehide', resetAll);
+  window.addEventListener('pageshow', resetAll);
 })();
 
 // ─── Enter — навигация по полям формы (#1486) ──────────────────────────────
