@@ -24,9 +24,6 @@ func (s *Server) linkedImageReadable(ctx context.Context, entity *metadata.Entit
 		return false
 	}
 	form := pickObjectFormWithReadHook(entity)
-	if form == nil {
-		return s.blobReferencedWithPolicy(ctx, entity, id, dec.Predicate)
-	}
 	for _, field := range entity.Fields {
 		if !metadata.IsImage(field.Type) {
 			continue
@@ -44,6 +41,14 @@ func (s *Server) linkedImageReadable(ctx context.Context, entity *metadata.Entit
 				break
 			}
 			for _, row := range rows {
+				s.maskRecordWithDecisions(s.recordFieldDecisions(ctx, entity, row), row)
+				imageID, err := uuid.Parse(asString(row[field.Name]))
+				if err != nil || imageID != id {
+					continue
+				}
+				if form == nil {
+					return true
+				}
 				rowID, err := uuid.Parse(fmt.Sprint(row["id"]))
 				if err == nil && s.runFormReadHook(ctx, entity, form, rowID) == nil {
 					return true
@@ -101,6 +106,11 @@ func (s *Server) legacyRecordImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	legacy := entity.RecordImages.Legacy
+	fields := s.recordFieldDecisions(r.Context(), entity, row)
+	if fields[legacy.ImageField].Masked() || fields[legacy.PathField].Masked() {
+		http.Error(w, s.tr(s.resolveLang(r), "Нет доступа"), http.StatusForbidden)
+		return
+	}
 	filename := strings.TrimSpace(asString(row[legacy.PathField]))
 	dir := os.Getenv(legacy.DirectoryEnv)
 	if asString(row[legacy.ImageField]) != "" || !legacyImageFilename(filename) || !filepath.IsAbs(dir) {

@@ -43,6 +43,24 @@ func TestRecordImageRequiresSavedReadableRow(t *testing.T) {
 	check(editor, http.StatusOK)
 	check(rowOwnerUser("other", entity.Name, "read", "write"), http.StatusForbidden)
 	check(catalogUser(entity.Name, "write"), http.StatusForbidden)
+	for _, strategy := range []string{"hide", "mask_all"} {
+		masked := rowOwnerUser("manager", entity.Name, "read", "write")
+		masked.Roles[0].Permissions.FieldAccess.Catalogs = map[string]auth.FieldPolicies{
+			entity.Name: {"Picture": {Read: strategy}},
+		}
+		check(masked, http.StatusForbidden)
+	}
+	entity.Forms = []*metadata.FormModule{{
+		Name: "Object", Kind: "object", EntityName: entity.Name,
+		Handlers: map[metadata.FormEventType]string{"ПриЧтенииНаСервере": "ПроверкаДоступа"},
+		ProgramAST: mustParse(t, `
+Процедура ПроверкаДоступа()
+	ВызватьИсключение("Нет доступа к карточке");
+КонецПроцедуры
+`),
+	}}
+	check(reader, http.StatusForbidden)
+	entity.Forms = nil
 	if err := s.store.Upsert(ctx, entity.Name, record, map[string]any{"Owner": "manager", "Picture": ""}, entity); err != nil {
 		t.Fatal(err)
 	}
@@ -91,6 +109,15 @@ func TestLegacyRecordImageFollowsRecordAndFallback(t *testing.T) {
 	}
 	if w := request(url, rowOwnerUser("other", entity.Name, "read", "write")); w.Code != http.StatusForbidden {
 		t.Fatalf("foreign record HTTP %d", w.Code)
+	}
+	for _, field := range []string{"Picture", "OldPath"} {
+		masked := rowOwnerUser("manager", entity.Name, "read", "write")
+		masked.Roles[0].Permissions.FieldAccess.Catalogs = map[string]auth.FieldPolicies{
+			entity.Name: {field: {Read: "hide"}},
+		}
+		if w := request(url, masked); w.Code != http.StatusForbidden {
+			t.Fatalf("hidden %s returned HTTP %d", field, w.Code)
+		}
 	}
 	if err := s.store.Upsert(ctx, entity.Name, id, map[string]any{
 		"Owner": "manager", "OldPath": filename, "Picture": "11111111-1111-4111-8111-111111111111",
