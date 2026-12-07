@@ -143,6 +143,11 @@ func TestKPIManagedChoiceHTTPMatrix(t *testing.T) {
 		if strings.Contains(mustJSON(t, all), "PRIVATE_PHONE") {
 			t.Fatal("PII in suffix response")
 		}
+		f.directions.ChoiceLabel = &metadata.ChoiceLabel{SuffixField: "Branch"}
+		withCatalogLabel := get(f.query(""))
+		if withCatalogLabel.Total != all.Total || withCatalogLabel.Items[0]["_label"] != "Z first (Branch A)" {
+			t.Fatalf("catalog and KPI choices duplicated the branch suffix: %+v", withCatalogLabel)
+		}
 		f.directions.ChoiceRowStyle = &metadata.ChoiceRowStyle{Rules: []metadata.ChoiceStyleRule{{When: "Enabled", Disabled: true, Style: metadata.FormCellStyle{Color: "#ff0000"}}}}
 		styled := get(f.query(""))
 		if styled.Items[0][refOptionDisabledKey] != true || styled.Items[0][refOptionStyleKey] == nil {

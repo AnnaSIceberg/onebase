@@ -155,7 +155,11 @@ func (s *Server) kpiChoiceLabels(ctx context.Context, target *metadata.Entity, s
 			}
 		}
 		if label != "" {
-			row["_label"] = fmt.Sprint(row["_label"]) + " (" + label + ")"
+			caption := fmt.Sprint(row["_label"])
+			suffix := " (" + label + ")"
+			if !strings.HasSuffix(caption, suffix) {
+				row["_label"] = caption + suffix
+			}
 		}
 	}
 	return nil
