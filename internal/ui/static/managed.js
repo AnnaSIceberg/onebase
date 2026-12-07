@@ -6329,6 +6329,15 @@ function obGridColumnWidths(columns) {
     grid.onValidationError.subscribe(function(e, args) {
       var msg = args && args.validationResults && args.validationResults.msg;
       if (msg && window.obFlash) window.obFlash(msg, "err");
+      if (div.getAttribute("data-sg-restore-invalid-ref") !== "1" || !args || !args.column || !args.column.refLabels) return;
+      var editor = grid.getCellEditor();
+      if (!editor) return;
+      // SlickGrid завершает обработку ошибки раньше, чем можно отменить редактор.
+      setTimeout(function() {
+        if (grid.getCellEditor() !== editor) return;
+        grid.getEditorLock().cancelCurrentEdit();
+        if (grid.focus) grid.focus();
+      }, 0);
     });
 
     // Delete uses the same mutation path as the toolbar. This keeps the

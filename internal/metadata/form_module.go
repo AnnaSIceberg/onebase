@@ -334,6 +334,9 @@ type FormElement struct {
 	// TitleHidden hides the heading of a table, the visible label of a
 	// numeric or reference input, or the text of a label used as a layout spacer.
 	TitleHidden bool `yaml:"title_hidden,omitempty"`
+	// GridRestoreInvalidReference returns the edited cell to its last accepted value
+	// when a reference editor rejects the text.
+	GridRestoreInvalidReference bool `yaml:"grid_restore_invalid_reference,omitempty"`
 	// TotalsCaption replaces the managed grid’s default label in its totals row.
 	GridFitColumns   bool              `yaml:"grid_fit_columns,omitempty"`
 	GridPickRowsOnly bool              `yaml:"grid_pick_rows_only,omitempty"`
