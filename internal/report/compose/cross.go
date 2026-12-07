@@ -180,6 +180,15 @@ func crossColumns(rows []Row, spec report.Composition) []CrossCol {
 	// чтобы он не зависел от порядка строк в выборке. Для корректной календарной
 	// сортировки период-измерение должно иметь сортируемое значение (дата/число/ISO).
 	sort.SliceStable(paths, func(i, j int) bool {
+		if len(spec.ReferenceOrder) != 0 {
+			for k, field := range spec.Columns {
+				ranks := spec.ReferenceOrder[strings.ToLower(field)]
+				if c := compareReferenceLabels(ranks, paths[i][k], paths[j][k]); c != 0 {
+					return c < 0
+				}
+			}
+			return false
+		}
 		return comparePaths(paths[i], paths[j]) < 0
 	})
 	cols := make([]CrossCol, 0, len(paths)*len(spec.Measures))
@@ -245,7 +254,9 @@ func buildCrossRows(rows []Row, spec report.Composition, levels [][]string, ev E
 		}
 		out = append(out, cr)
 	}
-	sortCrossRows(out, spec)
+	if !hasReferenceOrder(spec, levels[0]) {
+		sortCrossRows(out, spec)
+	}
 	return out
 }
 

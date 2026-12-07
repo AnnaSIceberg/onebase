@@ -193,6 +193,8 @@ type Composition struct {
 	GroupingLevels [][]string `yaml:"-" json:",omitempty"`
 	// GroupingKeys contains internal projections used solely as row group identities.
 	GroupingKeys map[string]string `yaml:"grouping_keys,omitempty" json:"-"`
+	// GroupingOrder supplies typed ranks when a grouping is a text projection.
+	GroupingOrder map[string]GroupingOrderField `yaml:"grouping_order,omitempty" json:"-"`
 	// ReferenceGroupings groups these projected references by UUID and displays their authorized labels.
 	ReferenceGroupings []string  `yaml:"reference_groupings,omitempty" json:",omitempty"`
 	Columns            []string  `yaml:"columns"` // непусто = режим кросс-таблицы: измерения в колонки
@@ -202,15 +204,17 @@ type Composition struct {
 	// metadata sets it, including for measures selected by older presets.
 	DistinctMeasureKeys map[string]string `yaml:"distinct_measure_keys,omitempty" json:"-"`
 	// InternalFields are query projections reserved for computing the report.
-	InternalFields []string   `yaml:"internal_fields,omitempty" json:"-"`
-	Totals         Totals     `yaml:"totals"`
-	Detail         bool       `yaml:"detail"`
-	Sort           []SortKey  `yaml:"sort"`
-	Conditional    []CondRule `yaml:"conditional"`
-	Appearance     Appearance `yaml:"appearance"` // общее оформление вывода (линии, зебра)
-	Chart          *ChartSpec `yaml:"chart"`
-	DetailLink     string     `yaml:"detail_link"`   // поле строки с UUID регистратора/ссылки
-	DetailEntity   string     `yaml:"detail_entity"` // имя сущности для перехода по ссылке
+	InternalFields []string  `yaml:"internal_fields,omitempty" json:"-"`
+	Totals         Totals    `yaml:"totals"`
+	Detail         bool      `yaml:"detail"`
+	Sort           []SortKey `yaml:"sort"`
+	// ReferenceOrder is resolved per execution from authorized catalog records.
+	ReferenceOrder map[string]map[string]ReferenceRank `yaml:"-" json:"-"`
+	Conditional    []CondRule                          `yaml:"conditional"`
+	Appearance     Appearance                          `yaml:"appearance"` // общее оформление вывода (линии, зебра)
+	Chart          *ChartSpec                          `yaml:"chart"`
+	DetailLink     string                              `yaml:"detail_link"`   // поле строки с UUID регистратора/ссылки
+	DetailEntity   string                              `yaml:"detail_entity"` // имя сущности для перехода по ссылке
 	// DetailFields — поля детальной записи (аналог «Выбранных полей» 1С):
 	// колонки, которые в строке детализации показывают значения записи
 	// (номер, наименование, даты), а в строках групп и итогов пусты.
@@ -231,6 +235,17 @@ type Composition struct {
 	RowTotals *bool `yaml:"row_totals,omitempty"`
 }
 
+type GroupingOrderField struct {
+	Field string `yaml:"field"`
+	Text  bool   `yaml:"text,omitempty"`
+}
+
+// ReferenceRank orders a visible catalog label by its typed order field.
+type ReferenceRank struct {
+	Value any
+	Text  bool
+}
+
 // Levels returns the selected fields at each level, preserving legacy flat nesting.
 func (c Composition) Levels() [][]string {
 	if len(c.GroupingLevels) > 0 {
@@ -246,6 +261,11 @@ func (c Composition) Levels() [][]string {
 // InternalField reports whether the runtime settings should offer the field.
 func (c *Composition) InternalField(field string) bool {
 	if c != nil {
+		for _, order := range c.GroupingOrder {
+			if strings.EqualFold(order.Field, field) {
+				return true
+			}
+		}
 		for _, name := range c.InternalFields {
 			if strings.EqualFold(name, field) {
 				return true
@@ -258,6 +278,11 @@ func (c *Composition) InternalField(field string) bool {
 // IsGroupingKeyColumn marks a projection that only identifies a displayed group.
 func (c *Composition) IsGroupingKeyColumn(column string) bool {
 	if c != nil {
+		for _, order := range c.GroupingOrder {
+			if strings.EqualFold(order.Field, column) {
+				return true
+			}
+		}
 		for _, name := range c.GroupingKeys {
 			if strings.EqualFold(name, column) {
 				return true

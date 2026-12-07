@@ -129,6 +129,12 @@ func Validate(entities []*Entity, enums []*Enum) error {
 				return fmt.Errorf("entity %s: order_by ссылается на несуществующий реквизит %s", e.Name, name)
 			}
 		}
+		if e.ReportOrderBy != "" {
+			f := findEntityFieldFold(e, e.ReportOrderBy)
+			if f == nil || (f.Type != FieldTypeNumber && f.Type != FieldTypeString) {
+				return fmt.Errorf("entity %s: report_order_by requires a numeric or text field: %s", e.Name, e.ReportOrderBy)
+			}
+		}
 		// choice_preview: имя реквизита проверяем здесь же. Опечатка иначе выглядит
 		// как «область просмотра в подборе пустая» — а это не отличить от «текст
 		// не заполнили».

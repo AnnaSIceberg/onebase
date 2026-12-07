@@ -16,7 +16,21 @@ import (
 
 // resolveReportViewReferences preserves identity only for the active, opted-in
 // groupings. The ordinary reference resolver still owns all label reads.
-func (s *Server) resolveReportViewReferences(ctx context.Context, rows []map[string]any, compiled query.Result, spec *reportpkg.Composition, skipCols ...string) {
+func (s *Server) resolveReportViewReferences(ctx context.Context, rows []map[string]any, compiled query.Result, spec *reportpkg.Composition, userOrder bool, skipCols ...string) *reportpkg.Composition {
+	if spec != nil && !userOrder {
+		copy := *spec
+		copy.ReferenceOrder = make(map[string]map[string]reportpkg.ReferenceRank)
+		spec = &copy
+		for group, order := range spec.GroupingOrder {
+			for _, row := range rows {
+				key, found := rowKeyByName(row, group)
+				field, ranked := rowKeyByName(row, order.Field)
+				if found && ranked {
+					putReportReferenceRank(spec, group, fmtVal(row[key]), row[field], order.Text)
+				}
+			}
+		}
+	}
 	if spec != nil && len(spec.GroupingKeys) > 0 {
 		if len(skipCols) == 0 {
 			skipCols = []string{""} // First slot is the optional detail link.
@@ -26,8 +40,8 @@ func (s *Server) resolveReportViewReferences(ctx context.Context, rows []map[str
 		}
 	}
 	if spec == nil || len(spec.ReferenceGroupings) == 0 {
-		s.resolveUUIDsInReport(ctx, rows, compiled, skipCols...)
-		return
+		s.resolveOrderedReportReferences(ctx, rows, compiled, spec, skipCols...)
+		return spec
 	}
 	var fields []string
 	for _, field := range spec.Groupings {
@@ -68,7 +82,7 @@ func (s *Server) resolveReportViewReferences(ctx context.Context, rows []map[str
 			resolveSkip = append(resolveSkip, field)
 		}
 	}
-	s.resolveUUIDsInReport(ctx, rows, compiled, resolveSkip...)
+	s.resolveOrderedReportReferences(ctx, rows, compiled, spec, resolveSkip...)
 	for _, ref := range references {
 		label := fmtVal(ref.row[ref.field])
 		isDetail := len(skipCols) > 0 && strings.EqualFold(ref.field, skipCols[0])
@@ -88,11 +102,16 @@ func (s *Server) resolveReportViewReferences(ctx context.Context, rows []map[str
 		}
 		compose.SetReferenceGroup(ref.row, ref.field, ref.id, label)
 	}
+	return spec
 }
 
 // Resolve only columns proven to contain entity references. Unknown UUID-like
 // strings never trigger a search across unrelated catalogs/documents.
 func (s *Server) resolveUUIDsInReport(ctx context.Context, rows []map[string]any, compiled query.Result, skipCols ...string) {
+	s.resolveOrderedReportReferences(ctx, rows, compiled, nil, skipCols...)
+}
+
+func (s *Server) resolveOrderedReportReferences(ctx context.Context, rows []map[string]any, compiled query.Result, spec *reportpkg.Composition, skipCols ...string) {
 	refColumns := compiled.RefColumns
 	outputCounts := map[string]int{}
 	count := func(name string) {
@@ -136,7 +155,11 @@ func (s *Server) resolveUUIDsInReport(ctx context.Context, rows []map[string]any
 		}
 	}
 	ctx = access.WithReportOutput(ctx)
-	cache := map[string]string{}
+	type referenceDisplay struct {
+		label string
+		rank  any
+	}
+	cache := map[string]referenceDisplay{}
 	for column, target := range refColumns {
 		if logical, ok := compiled.LongIdents[column]; ok {
 			column = logical
@@ -152,6 +175,7 @@ func (s *Server) resolveUUIDsInReport(ctx context.Context, rows []map[string]any
 		if entity == nil || !s.canCtx(ctx, string(entity.Kind), entity.Name, "read") {
 			continue
 		}
+		orderField, ordered := reportReferenceOrderField(ctx, spec, entity, column)
 		for _, row := range rows {
 			key, ok := rowKeyByName(row, column)
 			if !ok {
@@ -173,17 +197,25 @@ func (s *Server) resolveUUIDsInReport(ctx context.Context, rows []map[string]any
 				continue
 			}
 			cacheKey := string(entity.Kind) + ":" + entity.Name + ":" + id.String()
-			label, found := cache[cacheKey]
+			display, found := cache[cacheKey]
 			if !found {
-				cache[cacheKey] = ""
 				record, err := s.store.GetByID(ctx, entity.Name, id, entity)
 				if err == nil && s.rowAllowedContext(ctx, entity, "read", record) {
-					label = s.reportOutputRecordLabel(ctx, entity, record)
-					cache[cacheKey] = label
+					display.label = s.reportOutputRecordLabel(ctx, entity, record)
+					if entity.ReportOrderBy != "" {
+						if key, ok := rowKeyByName(record, entity.ReportOrderBy); ok {
+							display.rank = record[key]
+						}
+					}
 				}
+				cache[cacheKey] = display
 			}
+			label := display.label
 			if label == "" {
 				continue
+			}
+			if ordered {
+				putReportReferenceRank(spec, column, label, display.rank, orderField.Type == metadata.FieldTypeString)
 			}
 			if isDetail {
 				row[reportDetailLinkLabelKey] = label
@@ -192,6 +224,41 @@ func (s *Server) resolveUUIDsInReport(ctx context.Context, rows []map[string]any
 			}
 		}
 	}
+}
+
+func putReportReferenceRank(spec *reportpkg.Composition, column, label string, rank any, text bool) {
+	if rank == nil || fmtVal(rank) == "" {
+		return
+	}
+	key := strings.ToLower(column)
+	if spec.ReferenceOrder[key] == nil {
+		spec.ReferenceOrder[key] = make(map[string]reportpkg.ReferenceRank)
+	}
+	compose.SetReferenceRank(spec.ReferenceOrder[key], label, reportpkg.ReferenceRank{Value: rank, Text: text})
+}
+
+func reportHasUserOrder(settings *reportpkg.UserReportSettings) bool {
+	return settings != nil && (len(settings.Sort) != 0 ||
+		(settings.Composition != nil && len(settings.Composition.Sort) != 0))
+}
+
+func reportReferenceOrderField(ctx context.Context, spec *reportpkg.Composition, entity *metadata.Entity, column string) (metadata.Field, bool) {
+	if spec == nil || spec.ReferenceOrder == nil || entity.ReportOrderBy == "" ||
+		access.ReportOutputLabelProtected(entity) || !access.ReportOutputFilterAllowed(entity, entity.ReportOrderBy) {
+		return metadata.Field{}, false
+	}
+	selected := reportColumnSkipped(column, spec.Columns) || (spec.Chart != nil && strings.EqualFold(column, spec.Chart.Category))
+	for _, level := range spec.Levels() {
+		selected = selected || reportColumnSkipped(column, level)
+	}
+	if !selected {
+		return metadata.Field{}, false
+	}
+	decisions := access.FieldDecisions(auth.UserFromContext(ctx), string(entity.Kind), entity.Name, entity)
+	if decision, ok := fieldDecisionByName(decisions, entity.ReportOrderBy); ok && decision.Masked() {
+		return metadata.Field{}, false
+	}
+	return entityFieldByName(entity, entity.ReportOrderBy)
 }
 
 // Validate native dependent choices before any List/selected-membership read.

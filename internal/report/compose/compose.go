@@ -230,6 +230,7 @@ func reportGroupBuckets(rows []Row, spec report.Composition, fields []string) []
 		}
 		buckets[index].rows = append(buckets[index].rows, row)
 	}
+	sortReferenceBuckets(buckets, spec, fields)
 	return buckets
 }
 
@@ -281,7 +282,9 @@ func buildGroups(rows []Row, spec report.Composition, levels [][]string, ev Eval
 		}
 		groups = append(groups, gr)
 	}
-	sortGroups(groups, spec)
+	if !hasReferenceOrder(spec, levels[0]) {
+		sortGroups(groups, spec)
+	}
 	return groups
 }
 
@@ -597,6 +600,11 @@ func GroupByField(rows []Row, spec report.Composition, field string, ev Evaluato
 	for k, rs := range buckets {
 		// Предупреждения уже собраны основным проходом Compose — здесь nil-приёмник.
 		subtotals[k] = aggregateContext(rs, spec.Measures, ev, nil, measureContext{grand: grand, level: field})
+	}
+	if ranks := spec.ReferenceOrder[strings.ToLower(field)]; len(ranks) != 0 {
+		sort.SliceStable(keys, func(i, j int) bool {
+			return compareReferenceLabels(ranks, keys[i], keys[j]) < 0
+		})
 	}
 	return keys, subtotals
 }

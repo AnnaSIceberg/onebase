@@ -458,6 +458,9 @@ type Entity struct {
 	// элементами.
 	OrderBy []string
 
+	// ReportOrderBy is the catalog key used to order reference groups by default.
+	ReportOrderBy string
+
 	// Presentation — реквизиты, которыми объект представляется в списках,
 	// пикерах, поиске, REST и DSL, в порядке предпочтения. Пусто — правило по
 	// именам (LabelFields).

@@ -528,7 +528,7 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 			return
 		}
 	}
-	s.resolveReportViewReferences(opCtx, rows, compiled, comp, append([]string{detailLinkCol}, reportDrilldownSourceFields(rep)...)...)
+	comp = s.resolveReportViewReferences(opCtx, rows, compiled, comp, reportHasUserOrder(settings), append([]string{detailLinkCol}, reportDrilldownSourceFields(rep)...)...)
 
 	// Typed source filters have already run before the accepted-row cap.
 
@@ -961,7 +961,7 @@ func (s *Server) reportExportRows(ctx context.Context, r *http.Request, rep *rep
 	if comp != nil {
 		detailLinkCol = comp.DetailLink
 	}
-	s.resolveReportViewReferences(ctx, data, compiled, comp, append([]string{detailLinkCol}, reportDrilldownSourceFields(rep)...)...)
+	comp = s.resolveReportViewReferences(ctx, data, compiled, comp, reportHasUserOrder(settings), append([]string{detailLinkCol}, reportDrilldownSourceFields(rep)...)...)
 
 	// The export consumes the same filtered source as the screen.
 

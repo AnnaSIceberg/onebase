@@ -416,7 +416,7 @@ func entityYAMLSchema() *yamlLintSchema {
 		"name", "title", "description", "posting", "post_caption", "post_and_close_hidden", "hierarchical", "hierarchy_kind",
 		// owner — справочник-владелец (подчинённый справочник, 1С «Владелец»).
 		"owner", "write_hook_read_sources",
-		"presentation", "order_by", "choice_preview", "choice_preview_proc", "choice_search_proc",
+		"presentation", "order_by", "report_order_by", "choice_preview", "choice_preview_proc", "choice_search_proc",
 		"list_form", "item_form", "based_on", "list_mode", "list_filters", "interactive_create", "allow_copy", "notify_changes", "list_refresh_on",
 		"fulltext", "search_fields", "detail_panel", "choice_show_deleted",
 	), map[string]*yamlLintSchema{
@@ -509,6 +509,7 @@ func reportYAMLSchema() *yamlLintSchema {
 	composition := with(obj("groupings", "columns", "detail", "detail_link", "detail_entity"), map[string]*yamlLintSchema{
 		"reference_groupings":   seq(nil),
 		"grouping_keys":         freeMap(),
+		"grouping_order":        freeMap(),
 		"distinct_measure_keys": freeMap(),
 		"internal_fields":       seq(nil),
 		"measures":              seq(measure),
