@@ -632,6 +632,7 @@ const tplManagedForm = `
        {{/* id — имя реквизита (по нему идёт привязка данных и разбор tp.*),
             name — только подпись колонки: синоним реквизита, как в автоформе. */}}
        {{if $tpColEvents}}data-sg-colevents="{{$tpColEvents}}"{{end}}
+       {{if not $tpReadOnly}}{{with $el.GridEditNext}}data-sg-edit-next='{{jsJSON .}}'{{end}}{{end}}
        data-sg-cols='{{managedTPColumnsJSON $ctx $tpPlan $tpVirtualCols (str $ctx.Lang) $ctx.RefWriteAccess $tpName $ctx.RefFilter}}'
        data-sg-ref='{{if $tableHidden}}{}{{else}}{{jsJSON (tpGridLabels $ctx $tpName $tpRef)}}{{end}}'
        data-sg-choices='{{if $tableHidden}}{}{{else}}{{jsJSON $tpRef}}{{end}}'

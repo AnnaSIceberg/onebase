@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -331,6 +332,34 @@ func TestTPКолонки_БезОбработчикаКартаНеРендер
 	})
 	if strings.Contains(tpColumnsFormHTML(t, s, order, id), "data-sg-colevents") {
 		t.Error("data-sg-colevents отрисован без единого обработчика на колонке")
+	}
+}
+
+func TestTPColumnEditOrderInDocumentForm(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		readOnly bool
+		noGrid   bool
+		want     bool
+	}{
+		{name: "editable grid", want: true},
+		{name: "read-only grid", readOnly: true},
+		{name: "plain table", noGrid: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s, order, id := tpColumnsFixture(t, &metadata.FormElement{
+				Kind: metadata.FormElementTablePart, Name: "ТабСтроки", DataPath: "Объект.Строки",
+				ReadOnly: test.readOnly, NoGrid: test.noGrid, GridEditNext: map[string]string{"Количество": "Цена"},
+				Children: []*metadata.FormElement{tpColumn("КолКоличество", "Количество"), tpColumn("КолЦена", "Цена")},
+			})
+			rendered := tpColumnsFormHTML(t, s, order, id)
+			if got := strings.Contains(rendered, "data-sg-edit-next="); got != test.want {
+				t.Fatalf("порядок редактирования в разметке = %v, ожидается %v", got, test.want)
+			}
+			if test.want && !strings.Contains(html.UnescapeString(rendered), `data-sg-edit-next='{"Количество":"Цена"}'`) {
+				t.Error("соответствие реквизитов отсутствует")
+			}
+		})
 	}
 }
 

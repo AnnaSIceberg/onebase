@@ -335,12 +335,13 @@ type FormElement struct {
 	// numeric or reference input, or the text of a label used as a layout spacer.
 	TitleHidden bool `yaml:"title_hidden,omitempty"`
 	// TotalsCaption replaces the managed grid’s default label in its totals row.
-	GridFitColumns   bool   `yaml:"grid_fit_columns,omitempty"`
-	GridPickRowsOnly bool   `yaml:"grid_pick_rows_only,omitempty"`
-	GridRowHeight    int    `yaml:"grid_row_height,omitempty"` // высота строки SlickGrid в пикселях для этой табличной части
-	RowNumbers       bool   `yaml:"row_numbers,omitempty"`
-	WrapHeaders      bool   `yaml:"wrap_headers,omitempty"`
-	TotalsCaption    string `yaml:"totals_caption,omitempty"`
+	GridFitColumns   bool              `yaml:"grid_fit_columns,omitempty"`
+	GridPickRowsOnly bool              `yaml:"grid_pick_rows_only,omitempty"`
+	GridEditNext     map[string]string `yaml:"grid_edit_next,omitempty"`  // реквизит → следующий редактируемый реквизит после Tab или Enter
+	GridRowHeight    int               `yaml:"grid_row_height,omitempty"` // высота строки SlickGrid в пикселях для этой табличной части
+	RowNumbers       bool              `yaml:"row_numbers,omitempty"`
+	WrapHeaders      bool              `yaml:"wrap_headers,omitempty"`
+	TotalsCaption    string            `yaml:"totals_caption,omitempty"`
 	// TextColor — цвет текста поля ввода или надписи (подпись и значение,
 	// у нередактируемого поля тоже); цвет проверяет csssafe.Color, как у
 	// background. Importance — смысловое выделение вместо конкретного цвета:

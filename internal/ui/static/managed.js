@@ -5760,7 +5760,19 @@ function obGridColumnWidths(columns) {
   }
 
   // gridEnterNavigate — коммит текущей ячейки и переход к следующей.
-  function gridEnterNavigate(g) {
+  function gridNextEditColumn(g) {
+    var config = g.div && g.div.getAttribute("data-sg-edit-next");
+    if (!config) return -1;
+    var active = g.grid.getActiveCell();
+    var columns = g.grid.getColumns();
+    if (!active || !columns[active.cell]) return -1;
+    var next = JSON.parse(config)[columns[active.cell].field];
+    if (typeof next !== "string") return -1;
+    var index = columns.findIndex(function(col) { return !col.hidden && col.field === next; });
+    return index >= 0 && g.grid.canCellBeActive(active.row, index) && g.grid.isCellEditable(active.row, index) ? index : -1;
+  }
+
+  function gridEnterNavigate(g, nextEditColumn) {
     if (!g || !g.grid) return false;
     var grid = g.grid;
     var lock = grid.getEditorLock && grid.getEditorLock();
@@ -5773,6 +5785,11 @@ function obGridColumnWidths(columns) {
     var rows = (g.dataView && g.dataView.getLength) ? g.dataView.getLength() : 0;
     if (!active) {
       if (rows > 0) grid.setActiveCell(0, gridFirstEditableCell(g, 0));
+      return true;
+    }
+    if (nextEditColumn >= 0) {
+      grid.setActiveCell(active.row, nextEditColumn);
+      if (grid.focus) grid.focus();
       return true;
     }
     var all = grid.getColumns() || [], lastCell = -1;
@@ -5940,6 +5957,14 @@ function obGridColumnWidths(columns) {
         if (window.obGridAddRow) window.obGridAddRow(tp);
         return;
       }
+      if (e.key === "Tab" && !e.ctrlKey && direct && active.grid.getCellEditor()) {
+        var nextEditColumn = gridNextEditColumn(active);
+        if (nextEditColumn >= 0) {
+          take();
+          gridEnterNavigate(active, nextEditColumn);
+          return;
+        }
+      }
       // Enter в табличной части — переход к следующей колонке, а из последней
       // колонки к первой колонке следующей строки (#1486). На конце таблицы
       // фокус остаётся на месте: строку не создаём и форму не записываем.
@@ -5957,7 +5982,7 @@ function obGridColumnWidths(columns) {
         var editor = active.grid.getCellEditor();
         if (editor && editor.ownsEnter && editor.ownsEnter(e.target)) return;
         take();
-        gridEnterNavigate(active);
+        gridEnterNavigate(active, editor ? gridNextEditColumn(active) : -1);
         return;
       }
       // Явный hotkey кнопки формы важнее встроенного значения клавиши.
