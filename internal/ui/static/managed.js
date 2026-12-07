@@ -5814,10 +5814,11 @@ function obGridColumnWidths(columns) {
 
   window.obFocusManagedElement = function(form, name) {
     if (!form || !document.contains(form)) return false;
-    var fields = form.querySelectorAll('[data-ob-el]');
+    var fields = form.querySelectorAll('[data-ob-el], [data-sg-el]');
     for (var i = 0; i < fields.length; i++) {
       var element = fields[i];
-      if (element.getAttribute('data-ob-el') !== name || !managedElementVisible(element)) continue;
+      var elementName = element.getAttribute('data-ob-el') || element.getAttribute('data-sg-el');
+      if (elementName !== name || !managedElementVisible(element)) continue;
       var grid = element.matches('[data-sg-tp]') ? element : element.querySelector('[data-sg-tp]');
       if (grid && window.obGridFocusFirstCell(grid)) return true;
       var input = element.querySelector('input:not([type=hidden]):not(:disabled):not([readonly]), select:not(:disabled), textarea:not(:disabled):not([readonly])');
