@@ -91,7 +91,7 @@ func (s *Server) reportSettingsForRequest(r *http.Request, rep *reportpkg.Report
 		return reportSettingsRequest{}
 	}
 	preset, hasPreset := requestFormValue(r, "__preset")
-	if raw == "" && !hasPreset {
+	if raw == "" && reportOpensAppliedSettings(r, preset, hasPreset) {
 		if applied, ok := s.appliedReportSettings(r, rep, s.reportPresetSource(r, rep)); ok {
 			return applied
 		}
@@ -110,6 +110,18 @@ func (s *Server) reportSettingsForRequest(r *http.Request, rep *reportpkg.Report
 		return reportSettingsRequest{Settings: loaded.Settings, ActivePresetID: loaded.PresetID}
 	}
 	return reportSettingsRequest{Settings: reportSettingsWithRequestVariant(r, loaded.Settings), ActivePresetID: loaded.PresetID}
+}
+
+// A subsystem link pins the source variant with the standard preset sentinel.
+// It may restore the working settings of that variant. A user choosing the
+// standard preset directly, including the reset redirect, still sees defaults.
+func reportOpensAppliedSettings(r *http.Request, preset string, explicit bool) bool {
+	if !explicit {
+		return true
+	}
+	query := r.URL.Query()
+	return r.Method == http.MethodGet && preset == standardReportPresetID &&
+		query.Get("subsystem") != "" && query.Get("__variant") != ""
 }
 
 // The working state belongs to one source variant and never overwrites a named preset.

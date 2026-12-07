@@ -73,7 +73,7 @@ func (s *Server) reportForm(w http.ResponseWriter, r *http.Request) {
 		saved, _ = reportpkg.ParseUserSettings(activePreset.SettingsJSON)
 	}
 	var appliedSettings *reportpkg.UserReportSettings
-	if supportsSettings && !explicitPreset {
+	if supportsSettings && reportOpensAppliedSettings(r, activePresetID, explicitPreset) {
 		if applied, ok := s.appliedReportSettings(r, rep, variant); ok {
 			if applied.Err != nil {
 				http.Error(w, s.errText(r, applied.Err), http.StatusBadRequest)
