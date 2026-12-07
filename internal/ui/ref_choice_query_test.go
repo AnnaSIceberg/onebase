@@ -95,7 +95,7 @@ func newChoiceQueryFixture(t *testing.T, db *storage.DB, extra ...metadata.FormC
 		f.groups[g.name] = gid
 		data := map[string]any{"Наименование": g.name, "Активна": g.active}
 		switch g.name {
-		case "Холодильники", "Стиральные":
+		case "Холодильники", "Стиральные", "Плиты":
 			data["Филиал"] = f.branchA.String()
 		case "Чужая база":
 			data["Филиал"] = f.branchB.String()
@@ -210,7 +210,13 @@ func TestRefOptionsChoiceQueryFiltersByQueryResult(t *testing.T) {
 
 func TestRefOptionsChoiceQueryFiltersReferenceField(t *testing.T) {
 	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
-		f := newChoiceQueryFixture(t, db)
+		active := true
+		f := newChoiceQueryFixture(t, db, metadata.FormChoiceCondition{Field: "Активна", Op: metadata.FormChoiceOpEqualOrEmpty, Value: &active})
+		err := db.Upsert(context.Background(), f.target.Name, f.groups["Холодильники"],
+			map[string]any{"Наименование": "Холодильники", "Филиал": f.branchA.String(), "Активна": nil}, f.target)
+		if err != nil {
+			t.Fatal(err)
+		}
 		condition := &f.owner.Forms[0].Elements[1].ChoiceFilter[0]
 		condition.Field = "Филиал"
 		condition.Query = "ВЫБРАТЬ С.Филиал ИЗ Справочник.Соответствие КАК С ГДЕ С.База = &База И С.Филиал = &Филиал"

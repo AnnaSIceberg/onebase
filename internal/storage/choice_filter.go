@@ -187,10 +187,15 @@ func choicePredicateSQL(d Dialect, entity *metadata.Entity, predicates []ChoiceP
 			if field.Type != metadata.FieldTypeBool {
 				return "", nil, startArg, fmt.Errorf("choice filter %d: field %q is not boolean", i, fieldName)
 			}
-			if predicate.Op != metadata.FormChoiceOpEqual {
-				return "", nil, startArg, fmt.Errorf("choice filter %d: boolean field %q supports only eq", i, fieldName)
+			equals := column + " = " + d.Placeholder(next)
+			switch predicate.Op {
+			case metadata.FormChoiceOpEqual:
+				parts = append(parts, equals)
+			case metadata.FormChoiceOpEqualOrEmpty:
+				parts = append(parts, "("+equals+" OR "+column+" IS NULL)")
+			default:
+				return "", nil, startArg, fmt.Errorf("choice filter %d: boolean field %q supports only eq and eq_or_empty", i, fieldName)
 			}
-			parts = append(parts, column+" = "+d.Placeholder(next))
 			args = append(args, value)
 			next++
 			continue

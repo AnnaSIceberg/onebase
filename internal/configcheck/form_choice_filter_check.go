@@ -365,10 +365,11 @@ func CheckFormChoiceFilter(proj *project.Project) []Issue {
 						}
 
 					case metadata.FormChoiceOpEqualOrEmpty:
-						// Только ссылка со ссылочным источником того же типа:
-						// «пусто» у служебного is_folder не нужно.
+						if !isFolder && !isRoot && hasValue && targetField.Type == metadata.FieldTypeBool {
+							continue
+						}
 						if isFolder || isRoot || hasValue {
-							add("%s: eq_or_empty требует ссылочный field и from", where)
+							add("%s: eq_or_empty требует ссылочный field и from или булев field и value", where)
 							continue
 						}
 						// Источник — тот же общий разбор, что у eq: прямая ссылка
