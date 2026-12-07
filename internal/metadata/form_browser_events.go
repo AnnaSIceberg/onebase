@@ -61,11 +61,10 @@ var browserFormEventRules = []browserFormEventRule{
 		events: []FormEventType{FormEventOnPageChange, FormEventOnChoice, FormEventOnAnswer},
 	},
 	{
-		// Колонка табличной части шлёт только правку своей ячейки (план 154).
-		// Остальные события строки принадлежат таблице целиком: строка
-		// добавляется и удаляется не «в колонке».
+		// Колонка изменяет свою ячейку и может открывать собственный
+		// подбор ссылки. События добавления и удаления остаются у таблицы.
 		kinds:  []FormElementType{FormElementColumn},
-		events: []FormEventType{FormEventOnChange},
+		events: []FormEventType{FormEventOnChange, FormEventStartChoice, FormEventOnSearch, FormEventOnChoice},
 	},
 }
 

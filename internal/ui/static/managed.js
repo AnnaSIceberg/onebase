@@ -4864,6 +4864,17 @@ function obGridColumnWidths(columns) {
     // openPicker — общая форма выбора (ui.js). Ей нужен <select> как носитель
     // значения: отдаём временный и слушаем его change, который шлёт selectItem.
     function openPicker() {
+      if (args.column.pickElement && typeof window.obFire === 'function') {
+        var host = args.container.closest('[data-sg-tp]');
+        var state = host && host._obGridState;
+        var cell = args.grid.getActiveCell();
+        if (!state || !cell) return;
+        var params = gridCellEventParams(state.tpName, {row: cell.row, cell: cell.cell, item: args.item},
+          args.grid.getColumns(), state.dataView);
+        args.cancelChanges();
+        window.obFire(args.column.pickElement, 'НачалоВыбора', params);
+        return;
+      }
       if (typeof window.openRefPicker !== 'function') return;
       var selEl = document.createElement('select');
       selEl._obPickerHost = wrapper;
@@ -5290,6 +5301,7 @@ function obGridColumnWidths(columns) {
       // Заголовок из реквизита формы (title_from) — текст, а шапка SlickGrid
       // рисует подпись как HTML: экранируем.
       var col = {id: c.id, name: c.titleFrom ? obEscapeColumnTitle(c.name) : c.name, field: c.id, width: 120, resizable: true, sortable: true,
+                 pickElement: c.pickElement,
                  metaIndex: (c && typeof c.index === "number") ? c.index : -1};
       // Ширина из `width` элемента Колонка (или виртуальной колонки).
       // obWidth — объявленная ширина: autosizeColumns перезаписывает width, а
