@@ -2183,6 +2183,14 @@ window.obManagedApplyHints = obManagedApplyHints;
           formEditState.revision === snapshot.editRevision) {
         obManagedActivatePage(form, data.activePage, snapshot.eventName === 'ПослеОткрытия');
       }
+      if (res.ok && data.ok && !data.error && !data.cancel && !data.deferred &&
+          data.focusElements && window.obFocusManagedElement && formEditState.revision === snapshot.editRevision) {
+        requestAnimationFrame(function () {
+          if (formEditState.revision === snapshot.editRevision) {
+            data.focusElements.some(function(name) { return window.obFocusManagedElement(form, name); });
+          }
+        });
+      }
       if (navigationBlocked) flash(closeMessage('navigationDirty', 'Форма содержит несохранённые изменения — переход не выполнен'), 'err');
       if (showRetainedResult()) return;
       // Apply the response, including disclosed values, before opening a
@@ -5802,6 +5810,23 @@ function obGridColumnWidths(columns) {
     if (!active || active.row !== 0 || active.cell !== cell || !host.contains(document.activeElement)) return false;
     rememberActiveGrid(tpName);
     return true;
+  };
+
+  window.obFocusManagedElement = function(form, name) {
+    if (!form || !document.contains(form)) return false;
+    var fields = form.querySelectorAll('[data-ob-el]');
+    for (var i = 0; i < fields.length; i++) {
+      var element = fields[i];
+      if (element.getAttribute('data-ob-el') !== name || !managedElementVisible(element)) continue;
+      var grid = element.matches('[data-sg-tp]') ? element : element.querySelector('[data-sg-tp]');
+      if (grid && window.obGridFocusFirstCell(grid)) return true;
+      var input = element.querySelector('input:not([type=hidden]):not(:disabled):not([readonly]), select:not(:disabled), textarea:not(:disabled):not([readonly])');
+      if (input && managedElementVisible(input)) {
+        input.focus();
+        return true;
+      }
+    }
+    return false;
   };
 
   function gridNameFromTarget(el) {

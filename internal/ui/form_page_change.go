@@ -58,3 +58,31 @@ func installFormPageCommand(form *metadata.FormModule, vars map[string]any, page
 	})
 	vars["ОткрытьСтраницуФормы"], vars["ActivateFormPage"] = activate, activate
 }
+
+// installFormFocusCommand requests focus in the current form.
+func installFormFocusCommand(form *metadata.FormModule, vars map[string]any, focus *[]string) {
+	setFocus := interpreter.BuiltinFunc(func(args []any, _ string, _ int) (any, error) {
+		if len(args) == 0 || len(args) > 2 {
+			return nil, fmt.Errorf("УстановитьФокусФормы: укажите одно или два имени поля или таблицы")
+		}
+		targets := make([]string, 0, len(args))
+		for _, arg := range args {
+			name, _ := arg.(string)
+			name = strings.TrimSpace(name)
+			matches := 0
+			form.Walk(func(el *metadata.FormElement) bool {
+				if name != "" && el.Name == name && (el.Kind == metadata.FormElementField || el.Kind == metadata.FormElementTablePart) {
+					matches++
+				}
+				return true
+			})
+			if matches != 1 {
+				return nil, fmt.Errorf("УстановитьФокусФормы: элемент %q отсутствует или его имя неоднозначно", name)
+			}
+			targets = append(targets, name)
+		}
+		*focus = targets
+		return nil, nil
+	})
+	vars["УстановитьФокусФормы"], vars["FocusFormElement"] = setFocus, setFocus
+}

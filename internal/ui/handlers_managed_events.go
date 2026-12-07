@@ -48,6 +48,7 @@ import (
 // formEventResponse — структура ответа JSON.
 type formEventResponse struct {
 	ActivePage            string                      `json:"activePage,omitempty"`
+	FocusElements         []string                    `json:"focusElements,omitempty"`
 	CallFormBusinessProof string                      `json:"callFormBusinessProof,omitempty"`
 	SavedPhoneLink        *savedPhoneLinkPayload      `json:"savedPhoneLink,omitempty"`
 	WorkbookDownloadURL   string                      `json:"workbookDownloadUrl,omitempty"`
@@ -1426,8 +1427,10 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 	}
 	var navigation *navigationPayload
 	var activePage string
+	var focusElements []string
 	if closeInv == nil {
 		installFormPageCommand(form, vars, &activePage)
+		installFormFocusCommand(form, vars, &focusElements)
 	}
 	var savedPhoneLink *savedPhoneLinkPayload
 	phoneLink.install(s, r, dslCtx, vars, &savedPhoneLink, &navigation)
@@ -1793,6 +1796,7 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 	}
 	if resp.OK && !resp.Cancel && resp.Navigation == nil && resp.Question == nil && resp.ResultForm == nil {
 		resp.ActivePage = activePage
+		resp.FocusElements = focusElements
 	}
 	filterDeferredResponse(deferredBaseline, &resp)
 	if closeInv == nil && resp.OK {
@@ -3358,8 +3362,10 @@ func (s *Server) handleProcessorFormEventMode(w http.ResponseWriter, r *http.Req
 		vars["ВозможностьФормыРезультата"], vars["ResultFormCapability"] = capabilityFn, capabilityFn
 		var navigation *navigationPayload
 		var activePage string
+		var focusElements []string
 		if closeInv == nil {
 			installFormPageCommand(form, vars, &activePage)
+			installFormFocusCommand(form, vars, &focusElements)
 		}
 		if closeInv == nil {
 			navFn := newNavigationBuiltin(&navigation, s.reg, s.store, auth.UserFromContext(r.Context()))
@@ -3503,6 +3509,7 @@ func (s *Server) handleProcessorFormEventMode(w http.ResponseWriter, r *http.Req
 		resp.Dirty = boolPtr(!formOpenEvent(elementName, eventName) && transientManagedFormDirty(obj, fieldsBefore, tablesBefore, audioViewFields))
 		if resp.OK && !resp.Cancel && resp.Navigation == nil && resp.Question == nil && resp.ResultForm == nil {
 			resp.ActivePage = activePage
+			resp.FocusElements = focusElements
 		}
 		filterDeferredResponse(deferredBaseline, &resp)
 		if closeInv == nil && resp.OK {

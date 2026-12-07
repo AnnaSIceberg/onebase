@@ -154,3 +154,32 @@ func TestActivateFormPageFromManagedEvents(t *testing.T) {
 		})
 	}
 }
+
+func TestFocusFormElementFromManagedEvent(t *testing.T) {
+	const program = `
+Процедура Выбор()
+	УстановитьФокусФормы("Сумма", "Количество");
+КонецПроцедуры
+Процедура ОшибкаФокуса()
+	FocusFormElement("ЧужоеПоле");
+КонецПроцедуры
+`
+	elements := []*metadata.FormElement{
+		{Kind: metadata.FormElementField, Name: "Сумма"},
+		{Kind: metadata.FormElementField, Name: "Количество"},
+		{Kind: metadata.FormElementButton, Name: "Выбор", Handlers: map[metadata.FormEventType]string{metadata.FormEventOnClick: "Выбор"}},
+		{Kind: metadata.FormElementButton, Name: "Ошибка", Handlers: map[metadata.FormEventType]string{metadata.FormEventOnClick: "ОшибкаФокуса"}},
+	}
+	srv, ent := setupManagedEventsServer(t, program, nil, elements)
+	rec := executeFormEvent(t, srv, ent, url.Values{"_element": {"Выбор"}, "_event": {"Нажатие"}})
+	resp := decodeFormEventResponse(t, rec.Body.Bytes())
+	if !resp.OK || strings.Join(resp.FocusElements, ",") != "Сумма,Количество" {
+		t.Fatalf("порядок фокуса: %v, ошибка %q", resp.FocusElements, resp.Error)
+	}
+
+	rec = executeFormEvent(t, srv, ent, url.Values{"_element": {"Ошибка"}, "_event": {"Нажатие"}})
+	resp = decodeFormEventResponse(t, rec.Body.Bytes())
+	if resp.OK || len(resp.FocusElements) != 0 || !strings.Contains(resp.Error, "ЧужоеПоле") {
+		t.Fatalf("чужой элемент: ok=%v focus=%v error=%q", resp.OK, resp.FocusElements, resp.Error)
+	}
+}
