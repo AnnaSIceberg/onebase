@@ -103,6 +103,21 @@ func TestCheckFormTablePartColumns(t *testing.T) {
 	}
 }
 
+func TestCheckFormTablePartColumns_ПодборСсылки(t *testing.T) {
+	column := columnElement("КолДеталь", "Объект.Строки.Деталь")
+	column.Handlers = map[metadata.FormEventType]string{
+		metadata.FormEventStartChoice: "ПодборНачало",
+		metadata.FormEventOnSearch:    "ПодборПоиск",
+		metadata.FormEventOnChoice:    "ПодборВыбор",
+	}
+	proj := tablePartColumnProject(tableWith(column))
+	table := &proj.Entities[0].TableParts[0]
+	table.Fields = append(table.Fields, metadata.Field{Name: "Деталь", Type: "reference:Номенклатура", RefEntity: "Номенклатура"})
+	if issues := CheckFormTablePartColumns(proj); len(issues) != 0 {
+		t.Fatalf("подбор ссылки отклонён: %+v", issues)
+	}
+}
+
 // Событие строки принадлежит таблице целиком: строка добавляется и удаляется
 // не «в колонке». Рантайм такой запрос отклонит, поэтому обработчик был бы
 // написан впустую.
