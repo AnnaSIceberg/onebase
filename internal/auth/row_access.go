@@ -50,9 +50,17 @@ type RowCatalogKey struct {
 // RowLinkedDocument requires a visible, live document to reference the same
 // row as Field. Each path names a document field or TablePart.Field.
 type RowLinkedDocument struct {
-	Name    string   `yaml:"name" json:"name"`
-	Fields  []string `yaml:"fields" json:"fields"`
-	TextKey bool     `yaml:"text_key,omitempty" json:"text_key,omitempty"`
+	Name        string                      `yaml:"name" json:"name"`
+	Fields      []string                    `yaml:"fields" json:"fields"`
+	TextKey     bool                        `yaml:"text_key,omitempty" json:"text_key,omitempty"`
+	References  []RowLinkedCatalogReference `yaml:"references,omitempty" json:"references,omitempty"`
+	RecordsOnly bool                        `yaml:"records_only,omitempty" json:"records_only,omitempty"`
+}
+
+type RowLinkedCatalogReference struct {
+	Source    string `yaml:"source" json:"source"`
+	Target    string `yaml:"target" json:"target"`
+	WhenEmpty string `yaml:"when_empty,omitempty" json:"when_empty,omitempty"`
 }
 
 // RowTablePart restricts a parent to those with a matching child row.
