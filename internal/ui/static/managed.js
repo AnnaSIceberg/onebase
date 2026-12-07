@@ -4858,6 +4858,7 @@ function obGridColumnWidths(columns) {
     function openPicker() {
       if (typeof window.openRefPicker !== 'function') return;
       var selEl = document.createElement('select');
+      selEl._obPickerHost = wrapper;
       selEl.setAttribute('data-ref-entity', refEntity);
       if (args.column && args.column.refMarked) selEl.setAttribute('data-ref-marked', args.column.refMarked);
       if(choiceContext) { selEl.setAttribute('data-ref-choice-context',choiceContext); selEl.setAttribute('data-ref-row-id',String(choiceRow)); selEl._obChoiceRow=args.item; selEl._obChoiceForm=args.container.closest('form'); }
