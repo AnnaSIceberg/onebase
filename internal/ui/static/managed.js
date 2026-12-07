@@ -1342,7 +1342,11 @@ window.obManagedApplyHints = obManagedApplyHints;
     if (!text || count > 0) return;
     var table = tbody.parentNode;
     var cols = 0;
-    if (table && table.tHead && table.tHead.rows[0]) cols = table.tHead.rows[0].cells.length;
+    if (table && table.tHead && table.tHead.rows[0]) {
+      cols = Array.from(table.tHead.rows[0].cells).filter(function(cell) {
+        return !cell.hasAttribute('data-ob-row-delete-col');
+      }).length;
+    }
     var tr = document.createElement('tr');
     tr.className = 'ob-vt-empty';
     var td = document.createElement('td');
@@ -4253,13 +4257,30 @@ function obGridKeepDeclaredWidths(grid, available) {
 // растягивает пропорционально все resizable-колонки, и `width: 130` у «Даты»
 // превращался бы в 200 с лишним. На время подгонки объявленные колонки
 // исключаются из неё (resizable=false), затем перетаскивание им возвращается.
-function obGridAutosize(grid) {
+function obGridAutosize(grid, fillWidth) {
   var cols = grid.getColumns(), locked = [];
+  var fixedWidth = 0, flexible = false, lastDataColumn = null;
+  if (fillWidth > 0) {
+    for (var c of cols) {
+      if (c.hidden) continue;
+      fixedWidth += c.obWidth || c.width;
+      if (c.resizable !== false) {
+        if (!c.obWidth) flexible = true;
+        if (!c.obRowNumber) lastDataColumn = c;
+      }
+    }
+  }
   for (var i = 0; i < cols.length; i++) {
     if (!cols[i].obWidth || cols[i].resizable === false) continue;
     cols[i].width = cols[i].obWidth;
     cols[i].resizable = false;
     locked.push(cols[i]);
+  }
+  // With every data width supplied, SlickGrid has no column to distribute
+  // the remainder to. Grow the last visible data column for this render.
+  if (!flexible && lastDataColumn && fixedWidth < fillWidth) {
+    lastDataColumn.width = Math.min(lastDataColumn.maxWidth || fillWidth,
+      lastDataColumn.obWidth + fillWidth - fixedWidth);
   }
   try {
     grid.autosizeColumns();
@@ -4323,7 +4344,9 @@ function obGridColumnWidths(columns) {
   function resizeGrid(g) {
     if (!g || !g.div || g.div.offsetParent === null) return;
     g.grid.resizeCanvas();
-    if (!obGridKeepDeclaredWidths(g.grid, g.div.clientWidth)) obGridAutosize(g.grid);
+    var viewport = g.fillWidth && g.grid.getViewportNode(0, 0);
+    var available = (viewport && viewport.clientWidth) || g.div.clientWidth;
+    if (!obGridKeepDeclaredWidths(g.grid, available)) obGridAutosize(g.grid, viewport ? available : 0);
     updateTotals(g); // footer-ячейки пересоздаются при re-render — обновляем суммы
   }
 
@@ -6142,6 +6165,7 @@ function obGridColumnWidths(columns) {
       grid: grid, dataView: dataView, columns: columns,
       columnsMeta: colsRaw, refOpts: refOpts, div: div, readOnly: readOnly,
       fixedRows: div.getAttribute("data-sg-fixed-rows") === "1",
+      fillWidth: !!div.closest('.ob-managed-table'),
       tpName: tpName
     };
     var choiceRows={};try{choiceRows=JSON.parse(div.getAttribute('data-sg-choice-rows')||'{}')||{};}catch(e){}
@@ -6369,6 +6393,18 @@ function obGridColumnWidths(columns) {
     // Растягиваем колонки на ширину контейнера, если грид уже виден. Для ТЧ на
     // скрытой вкладке ресайз отложится до её показа (см. хук на .managed-tab-btn).
     resizeGrid(gridState);
+    if (gridState.fillWidth && typeof ResizeObserver === "function") {
+      var viewport = grid.getViewportNode(0, 0);
+      if (viewport) {
+        var lastWidth = viewport.clientWidth;
+        new ResizeObserver(function () {
+          var width = viewport.clientWidth;
+          if (!width || width === lastWidth || grid.getEditorLock().isActive()) return;
+          lastWidth = width;
+          resizeGrid(gridState);
+        }).observe(viewport);
+      }
+    }
   }
 
   function setupValueTableWidths(table) {

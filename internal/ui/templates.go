@@ -2365,6 +2365,7 @@ details[open] > summary::before{content:"▼ "}
 .tp-table input[type=number]::-webkit-inner-spin-button,.tp-table input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 .tp-table .del-btn{background:none;border:none;color:#94a3b8;cursor:pointer;font-size:15px;padding:0 4px;transition:color .15s}
 .tp-table .del-btn:hover{color:#ef4444}
+.tp-table:not(:has(tbody>tr:not(.ob-vt-empty))) [data-ob-row-delete-col]{display:none}
 .tp-table .tp-footer td{font-weight:600;border-top:2px solid #e2e8f0;background:#f8fafc;font-variant-numeric:tabular-nums}
 .subsys-bar{display:flex;align-self:stretch;flex:1 1 auto;min-width:0;padding:0 0 0 16px;gap:2px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;white-space:nowrap}
 .subsys-bar::-webkit-scrollbar{display:none}
@@ -3750,14 +3751,14 @@ const tplForm = `
 </div>
 {{end}}
 
-{{range .Entity.TableParts}}{{$tp := .}}{{$tpName := .Name}}{{$tpRef := index (tpNewRefOptions $) $tpName}}{{$tpReadOnly := not $.CanWrite}}
+{{range .Entity.TableParts}}{{$tp := .}}{{$tpName := .Name}}{{$tpRef := index (tpNewRefOptions $) $tpName}}{{$tpReadOnly := not $.CanWrite}}{{$deleteCol := or $.LegacyEntityUI (not $tpReadOnly)}}
 <h3>{{$tp.DisplayName $.Lang}}</h3>
 {{if $.ObjectFormLayout}}<div class="ob-object-table-scroll">{{end}}
-<table class="tp-table" data-ob-dom-table="{{$tpName}}" data-ob-readonly="{{if $tpReadOnly}}1{{else}}0{{end}}"
+<table class="tp-table" data-ob-dom-table="{{$tpName}}"{{if not $deleteCol}} data-ob-no-delete-col{{end}} data-ob-readonly="{{if $tpReadOnly}}1{{else}}0{{end}}"
   {{if not $tpReadOnly}}title="Insert; F9; Delete; Ctrl+↑/↓" aria-keyshortcuts="Insert F9 Delete Control+ArrowUp Control+ArrowDown"{{end}}>
   <thead><tr>
     {{range .Fields}}<th>{{.DisplayName $.Lang}}</th>{{end}}
-    <th style="width:40px"></th>
+    {{if $deleteCol}}<th{{if not $.LegacyEntityUI}} data-ob-row-delete-col{{end}} style="width:40px"></th>{{end}}
   </tr></thead>
   <tbody id="tp-body-{{$tpName}}">
   {{$existingRows := index $.TablePartRows $tpName}}
@@ -3807,12 +3808,12 @@ const tplForm = `
         {{end}}
         </td>
       {{end}}
-      <td><button type="button" class="del-btn" data-ob-remove-row="tr"{{if $tpReadOnly}} disabled{{else}} title="Delete" aria-keyshortcuts="Delete"{{end}}>×</button></td>
+      {{if $deleteCol}}<td><button type="button" class="del-btn" data-ob-remove-row="tr"{{if $tpReadOnly}} disabled{{else}} title="Delete" aria-keyshortcuts="Delete"{{end}}>×</button></td>{{end}}
     </tr>
   {{end}}
   </tbody>
   <tfoot id="tp-foot-{{$tpName}}" class="tp-footer" style="display:none"><tr>
-    {{range .Fields}}{{if eq (str .Type) "number"}}<td class="tp-total" data-tp-total="{{$tpName}}.{{.Name}}" style="text-align:right;font-variant-numeric:tabular-nums">0</td>{{else}}<td></td>{{end}}{{end}}<td></td>
+    {{range .Fields}}{{if eq (str .Type) "number"}}<td class="tp-total" data-tp-total="{{$tpName}}.{{.Name}}" style="text-align:right;font-variant-numeric:tabular-nums">0</td>{{else}}<td></td>{{end}}{{end}}{{if $deleteCol}}<td{{if not $.LegacyEntityUI}} data-ob-row-delete-col{{end}}></td>{{end}}
   </tr></tfoot>
 </table>
 {{if $.ObjectFormLayout}}</div>{{end}}

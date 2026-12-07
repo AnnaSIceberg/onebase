@@ -747,7 +747,7 @@ const tplManagedForm = `
     </tbody>
     {{if not $el.HideTotals}}<tfoot id="tp-foot-{{$tpName}}" class="tp-footer" style="display:none"><tr>
       {{if $tpHasCommands}}<td></td>{{end}}
-      {{range $c := $tpPlan}}{{$f := $c.Field}}{{if $c.Hidden}}<td style="display:none"></td>{{else if eq (str $f.Type) "number"}}<td class="tp-total" data-tp-total="{{$tpName}}.{{$f.Name}}" style="text-align:right;font-variant-numeric:tabular-nums">0</td>{{else}}<td></td>{{end}}{{end}}{{range $tpVirtualCols}}<td></td>{{end}}{{if $deleteCol}}<td></td>{{end}}
+      {{range $c := $tpPlan}}{{$f := $c.Field}}{{if $c.Hidden}}<td style="display:none"></td>{{else if eq (str $f.Type) "number"}}<td class="tp-total" data-tp-total="{{$tpName}}.{{$f.Name}}" style="text-align:right;font-variant-numeric:tabular-nums">0</td>{{else}}<td></td>{{end}}{{end}}{{range $tpVirtualCols}}<td></td>{{end}}{{if $deleteCol}}<td{{if not $ctx.LegacyEntityUI}} data-ob-row-delete-col{{end}}></td>{{end}}
     </tr></tfoot>{{end}}
   </table>
 {{if or $ctx.ObjectFormLayout (not $ctx.LegacyEntityUI)}}</div>{{end}}
@@ -775,6 +775,7 @@ const tplManagedForm = `
   {{if not $el.TitleHidden}}<h3 class="ob-table-title" style="font-size:14px;font-weight:600;margin:0 0 8px;{{tableTitleStyle $ctx.Form}}">{{fieldTitleRU $el.TitleMap $tpName}}{{if $el.ShowCount}} <span data-ob-vt-count="{{$tpName}}">({{len $vtRows}})</span>{{end}}</h3>{{end}}
   {{$vtPlan := managedVTColumnsHiddenWhen (managedVTColumnPlan $el $vtCols) $ctx}}
   {{$vtEditable := and $rowActions (managedVTEditable $vtPlan)}}
+  {{$vtDeleteCol := and $vtEditable (or $ctx.LegacyEntityUI (not $tpReadOnly))}}
   {{$vtActivate := hasHandler $el "ПриАктивизацииСтроки"}}
   {{$vtChange := hasHandler $el "ПриИзмененииСтроки"}}
   {{if $vtCmds}}
@@ -802,10 +803,10 @@ const tplManagedForm = `
     <thead>
       <tr>
         {{range $vtPlan}}{{if not .Hidden}}<th{{if $vtWidthKey}} data-ob-vt-width-field="{{.Column.Name}}"{{end}}{{with .ElPath}} data-ob-vt-col="{{.}}"{{end}}{{with .HeaderStyle}} style="{{.}}"{{end}}>{{.Title}}</th>{{end}}{{end}}
-        {{if $vtEditable}}<th style="width:40px"></th>{{end}}
+        {{if $vtDeleteCol}}<th{{if not $ctx.LegacyEntityUI}} data-ob-row-delete-col{{end}} style="width:40px"></th>{{end}}
       </tr>
     </thead>
-    <tbody id="vt-body-{{$tpName}}" {{if $tpReadOnly}}data-ob-table-readonly="1" {{end}}{{if $vtActivate}}data-ob-vt-activate="{{$el.Name}}" {{end}}{{if $vtChange}}data-ob-vt-rowchange="{{$el.Name}}" {{with $el.RowKey}}data-ob-vt-row-key="{{.}}" {{end}}{{end}}{{if or $vtActivate $vtChange}}data-ob-vt-name="{{$tpName}}" {{end}}data-vt-editable="{{if $vtEditable}}1{{else}}0{{end}}"{{with $el.EmptyText}} data-vt-empty="{{.}}"{{end}} data-vt-flags="{{range $i, $col := $vtPlan}}{{if $i}},{{end}}{{$col.Column.Name}}:{{if $col.ReadOnly}}r{{end}}{{if or $col.Hidden $col.CondHidden}}h{{end}}{{end}}"{{with managedVTCondAttr $vtPlan}} data-vt-cond="{{.}}"{{end}} data-vt-fields="{{range $i, $col := $vtPlan}}{{if $i}},{{end}}{{$col.Column.Name}}|{{$col.Column.TypeRef}}{{end}}">
+    <tbody id="vt-body-{{$tpName}}" {{if $tpReadOnly}}data-ob-table-readonly="1" {{end}}{{if $vtActivate}}data-ob-vt-activate="{{$el.Name}}" {{end}}{{if $vtChange}}data-ob-vt-rowchange="{{$el.Name}}" {{with $el.RowKey}}data-ob-vt-row-key="{{.}}" {{end}}{{end}}{{if or $vtActivate $vtChange}}data-ob-vt-name="{{$tpName}}" {{end}}data-vt-editable="{{if $vtDeleteCol}}1{{else}}0{{end}}"{{with $el.EmptyText}} data-vt-empty="{{.}}"{{end}} data-vt-flags="{{range $i, $col := $vtPlan}}{{if $i}},{{end}}{{$col.Column.Name}}:{{if $col.ReadOnly}}r{{end}}{{if or $col.Hidden $col.CondHidden}}h{{end}}{{end}}"{{with managedVTCondAttr $vtPlan}} data-vt-cond="{{.}}"{{end}} data-vt-fields="{{range $i, $col := $vtPlan}}{{if $i}},{{end}}{{$col.Column.Name}}|{{$col.Column.TypeRef}}{{end}}">
     {{range $i, $row := $vtRows}}
       <tr{{with formRowClass $row}} class="{{.}}"{{end}}{{if $vtActivate}} data-ob-vt-row="{{$i}}" style="cursor:pointer"{{end}}>
         {{range $col := $vtPlan}}{{$c := $col.Column}}
@@ -822,10 +823,10 @@ const tplManagedForm = `
           {{end}}
         </td>
         {{end}}
-        {{if $vtEditable}}<td><button type="button" class="del-btn"{{if $tpReadOnly}} disabled{{else}} data-ob-remove-row{{end}}>×</button></td>{{end}}
+        {{if $vtDeleteCol}}<td><button type="button" class="del-btn"{{if $tpReadOnly}} disabled{{else}} data-ob-remove-row{{end}}>×</button></td>{{end}}
       </tr>
     {{end}}
-    {{if and (not $vtRows) $el.EmptyText}}<tr class="ob-vt-empty"><td colspan="{{managedVTVisibleCount $vtPlan $vtEditable}}">{{$el.EmptyText}}</td></tr>{{end}}
+    {{if and (not $vtRows) $el.EmptyText}}<tr class="ob-vt-empty"><td colspan="{{managedVTVisibleCount $vtPlan (and $vtDeleteCol (eq $ctx.LegacyEntityUI true))}}">{{$el.EmptyText}}</td></tr>{{end}}
     </tbody>
   </table>
   {{if or $vtRowsN (not $ctx.LegacyEntityUI) $vtWidthKey}}</div>{{end}}
@@ -1179,9 +1180,6 @@ body[data-theme="dark"] [data-ob-accent-tab-buttons]{
 }
 [data-ob-accent-tab-buttons] .managed-tab-content .managed-btn:is(.btn-secondary,.btn-app-secondary):hover:not(:disabled,[style*="background"]){
   background:var(--ob-tab-action-hover);
-}
-.ob-managed-table table[data-ob-dom-table]:not(:has(tbody>tr)) th[data-ob-row-delete-col]{
-  display:none;
 }
 /* Кнопка со своим фоном (ключ background): цвет задан inline, поэтому
    наведение стандартной кнопки его не меняет — затемняем фильтром. */
