@@ -18,7 +18,7 @@ import (
 // The synthetic areas preserve the KPI shape/count, without copying business data.
 func TestTabularSizeHTTPMatrix(t *testing.T) {
 	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
-		for _, mode := range []string{"control-1308", "kpi-53893", "max-100000", "over-cells", "over-rectangle", "over-bytes", "combined-payload-bytes", "over-rows", "over-columns", "over-header"} {
+		for _, mode := range []string{"control-1308", "kpi-53893", "wide-644", "max-100000", "over-cells", "over-rectangle", "over-bytes", "combined-payload-bytes", "over-rows", "over-columns", "over-header"} {
 			t.Run(mode, func(t *testing.T) {
 				s, user, rep := tabularFixture(t, db)
 				body := ""
@@ -37,6 +37,9 @@ func TestTabularSizeHTTPMatrix(t *testing.T) {
 					body += "Ч.R2C1=\"Шапка\";Д.Вывести(Ч);С=Д.Область(1,1,1,65);С.Текст=\"7\";\n"
 					body += fmt.Sprintf("Для Н=1 По %d Цикл Д.Вывести(С);КонецЦикла;", rows)
 					wantCells = 1243 + rows*65
+				case "wide-644":
+					body = "С=Д.Область(1,1,1,644);С.Текст=\"7\";Для Н=1 По 29 Цикл Д.Вывести(С);КонецЦикла;"
+					wantCells = 644 * 29
 				case "max-100000":
 					body = "С=Д.Область(1,1,1,100);С.Текст=\"7\";Для Н=1 По 1000 Цикл Д.Вывести(С);КонецЦикла;"
 					wantCells = 100000
@@ -51,7 +54,7 @@ func TestTabularSizeHTTPMatrix(t *testing.T) {
 				case "over-rows":
 					body = "Д.Ячейка(21000,1).Текст=\"sparse\";"
 				case "over-columns":
-					body = "Д.Ячейка(1,514).Текст=\"sparse\";"
+					body = "Д.Ячейка(1,1025).Текст=\"sparse\";"
 				case "over-header":
 					body = "Д.Ячейка(1,1).Текст=\"ok\";Ш=Д.Область(1,1,21000,1);Д.ПовторитьПриПечати(Ш,Истина);"
 				}
