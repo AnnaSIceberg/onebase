@@ -247,13 +247,17 @@ func (el *FormElement) FooterButton() bool {
 
 // FormPresentation overrides visual properties in the enhanced interface.
 type FormPresentation struct {
-	Primary    bool              `yaml:"primary,omitempty"`
-	Enhanced   *FormPresentation `yaml:"enhanced,omitempty"`
-	Height     int               `yaml:"height,omitempty"`
-	Background string            `yaml:"background,omitempty"`
-	DateOnly   bool              `yaml:"date_only,omitempty"`
-	Rows       int               `yaml:"rows,omitempty"`       // visual rows of an existing multiline input
-	FitWindow  bool              `yaml:"fit_window,omitempty"` // table viewport takes the available height
+	Primary       bool              `yaml:"primary,omitempty"`
+	Enhanced      *FormPresentation `yaml:"enhanced,omitempty"`
+	Height        int               `yaml:"height,omitempty"`
+	Background    string            `yaml:"background,omitempty"`
+	DateOnly      bool              `yaml:"date_only,omitempty"`
+	Orientation   string            `yaml:"orientation,omitempty"`    // group orientation in the enhanced interface
+	CompactLabels bool              `yaml:"compact_labels,omitempty"` // place labels beside controls within an enhanced group
+	Compact       bool              `yaml:"compact,omitempty"`        // tighten spacing in an enhanced form section
+	Grow          bool              `yaml:"grow,omitempty"`           // let a tab group fill the remaining width
+	Rows          int               `yaml:"rows,omitempty"`           // visible rows of a multiline input or table
+	FitWindow     bool              `yaml:"fit_window,omitempty"`     // table viewport takes the available height
 }
 
 type FormElement struct {
@@ -983,6 +987,8 @@ type FormModule struct {
 	ListFilter []FormListCondition `yaml:"filter,omitempty"`
 	// ListOrderBy overrides the entity's default order for this managed list.
 	ListOrderBy []string `yaml:"order_by,omitempty"`
+	// ListWrapColumns wraps the default table and tree columns of this list form.
+	ListWrapColumns bool `yaml:"list_wrap_columns,omitempty"`
 	// ListProcessors adds links to runnable processors in the list toolbar.
 	ListProcessors []FormListProcessor `yaml:"list_processors,omitempty"`
 	// ListRowStyle — оформление строк формы списка (`row_style`), только kind: list.
@@ -1040,6 +1046,8 @@ type FormModule struct {
 	// кнопки placement: header) одной строкой, как в карточке 1С: экономит
 	// строку высоты рабочей формы. По умолчанию — две строки, как было.
 	HeaderInline bool `yaml:"header_inline,omitempty"`
+	// AccentTabButtons emphasizes managed buttons inside tabs in the enhanced interface.
+	AccentTabButtons bool `yaml:"accent_tab_buttons,omitempty"`
 	// OneCMeta — служебный блок, используемый только конвертером 1С,
 	// рантайм его игнорирует. Может содержать version, unknown_xml и т.п.
 	OneCMeta map[string]any `yaml:"oneC_meta,omitempty"`

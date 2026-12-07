@@ -394,6 +394,7 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 		"ownFormCloseButton":             ownFormCloseButton,
 		"appFormButtonClass":             appFormButtonClass,
 		"formButtonPrimary":              formButtonPrimary,
+		"formGroupHorizontal":            formGroupHorizontal,
 		"formTextareaRows":               formTextareaRows,
 		"enhancedTableLayout":            enhancedTableLayout,
 		"effectiveFormElementReadOnly":   effectiveFormElementReadOnly,
@@ -2199,7 +2200,7 @@ h3{font-size:16px;font-weight:600;margin:24px 0 10px;color:#1e293b}
 .ob-stream-main{display:flex;flex-direction:column;overflow:hidden}
 .ob-stream-main .ob-list-content,.ob-stream-main .ob-list-wrap>.card,.ob-stream-main>.card:has([data-ob-stream]),.ob-stream-main .ob-list-content>.card{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0}
 .ob-stream-main .ob-list-wrap{display:flex;align-items:stretch;flex:1;min-height:0;overflow:hidden}
-.ob-stream-main [data-ob-stream]{flex:1;min-height:0;max-height:none;overflow:auto;overflow-anchor:none}
+.ob-stream-main [data-ob-stream],.ob-stream-main .ob-list-fit-tree{flex:1;min-height:0;max-height:none;overflow:auto;overflow-anchor:none}
 .ob-stream-main [data-ob-stream] thead th{position:sticky;top:0;z-index:2;background:#eef2f7}
 .w-list[data-ob-stream]{overflow-anchor:none}
 .ob-list-scroll thead th{position:sticky;top:0;z-index:2;background:#eef2f7}
@@ -2364,6 +2365,7 @@ details[open] > summary::before{content:"▼ "}
 .tp-table input[type=number]::-webkit-inner-spin-button,.tp-table input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 .tp-table .del-btn{background:none;border:none;color:#94a3b8;cursor:pointer;font-size:15px;padding:0 4px;transition:color .15s}
 .tp-table .del-btn:hover{color:#ef4444}
+.tp-table:not(:has(tbody>tr:not(.ob-vt-empty))) [data-ob-row-delete-col]{display:none}
 .tp-table .tp-footer td{font-weight:600;border-top:2px solid #e2e8f0;background:#f8fafc;font-variant-numeric:tabular-nums}
 .subsys-bar{display:flex;align-self:stretch;flex:1 1 auto;min-width:0;padding:0 0 0 16px;gap:2px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;white-space:nowrap}
 .subsys-bar::-webkit-scrollbar{display:none}
@@ -2450,6 +2452,9 @@ body:has(.ob-shell-main) .subsys-bar,body:has(.ob-page-application) .subsys-bar{
 /* ===== Плиточный режим списка (Фаза 1a) ===== */
 /* «Настройка списка»: заданные пользователем ширины — фиксированная
    раскладка, длинное значение обрезается многоточием; край заголовка тянется. */
+table.ob-list-wrap-columns :is(td,th){white-space:normal!important}
+table.ob-list-wrap-columns td{overflow-wrap:anywhere}
+table.ob-list-wrap-columns :is(td[data-ob-cell-type="date"],.ob-list-tree-date){overflow-wrap:normal}
 table.ob-list-fixed{table-layout:fixed}
 table.ob-list-fixed td,table.ob-list-fixed th{overflow:hidden;text-overflow:ellipsis}
 th.ob-ls-th{position:relative}
@@ -3045,7 +3050,7 @@ const tplList = `
 {{template "head" .}}{{template "nav" .}}
 {{/* Колонки списка с «Настройкой списка» пользователя; без неё — как в конфигурации. */}}
 {{$listCols := .ListColumns}}{{if not $listCols}}{{$listCols = defaultListColumns .Entity}}{{end}}
-<main class="main-list ob-entity-list{{if not .LegacyEntityUI}} ob-compact-list-header{{end}}{{if .StreamDir}} ob-stream-main{{end}}{{if .Cfg.UIEnhancements}} ob-list-panels{{end}}"{{if .Cfg.UIEnhancements}} data-ob-list-panel-scope="{{.ListPanelScope}}"{{end}}>
+<main class="main-list ob-entity-list{{if not .LegacyEntityUI}} ob-compact-list-header{{end}}{{if or .StreamDir (and .TreeView .ListWrapColumns)}} ob-stream-main{{end}}{{if .Cfg.UIEnhancements}} ob-list-panels{{end}}"{{if .Cfg.UIEnhancements}} data-ob-list-panel-scope="{{.ListPanelScope}}"{{end}}>
 {{if not .LegacyEntityUI}}<h2>{{.Entity.DisplayName $.Lang}}</h2>{{end}}
 <div class="row-top{{if not .LegacyEntityUI}} ob-list-header{{end}}">
   {{if .LegacyEntityUI}}<h2>{{.Entity.DisplayName $.Lang}}</h2>{{else}}
@@ -3259,8 +3264,8 @@ const tplList = `
 {{/* ===== TREE VIEW ===== */}}
 {{if .TreeRows}}
 {{$treeCols := listColumnFields $listCols}}
-<div style="overflow-x:auto">
-<table
+<div{{if .ListWrapColumns}} class="ob-list-scroll ob-list-fit-tree"{{else}} style="overflow-x:auto"{{end}}>
+<table{{if .ListWrapColumns}} class="ob-list-wrap-columns"{{end}}
   data-ob-row-base="/ui/{{lower (str $.Entity.Kind)}}/{{lower $.Entity.Name}}"
   data-ob-row-subsystem="{{$.CurrentSubsystem}}"
   data-ob-row-list-url="/ui/{{lower (str $.Entity.Kind)}}/{{lower $.Entity.Name}}{{listURL $.Query "view" "" "parent" ""}}"
@@ -3295,7 +3300,7 @@ const tplList = `
         {{else}}📄{{end}}
         {{if eq (str $col.Type) "date"}}{{fmtDate (index $row $col.Name)}}{{else if eq (str $col.Type) "bool"}}{{fmtBool (index $row $col.Name)}}{{else if isRichText (str $col.Type)}}{{richPlain (index $row $col.Name)}}{{else if isEnum (str $col.Type)}}{{enumLabel $.EnumLabels $col.Name (str (index $row $col.Name))}}{{else}}{{fmtCell (index $row $col.Name)}}{{end}}{{if index $row "_is_predefined"}} <span title="{{t $.Lang "Предопределённый"}}" style="color:#f59e0b;font-size:11px">★</span>{{end}}
       </td>
-    {{else if eq (str $col.Type) "date"}}<td>{{fmtDate (index $row $col.Name)}}</td>
+    {{else if eq (str $col.Type) "date"}}<td{{if $.ListWrapColumns}} class="ob-list-tree-date"{{end}}>{{fmtDate (index $row $col.Name)}}</td>
     {{else if eq (str $col.Type) "bool"}}<td>{{fmtBool (index $row $col.Name)}}</td>
     {{else if isRichText (str $col.Type)}}<td style="color:#64748b">{{richPlain (index $row $col.Name)}}</td>
     {{else if isEnum (str $col.Type)}}<td>{{enumLabel $.EnumLabels $col.Name (str (index $row $col.Name))}}</td>
@@ -3375,7 +3380,7 @@ const tplList = `
 {{if .Rows}}
 {{$fixed := listColumnsFixed $listCols}}
 <div{{if not .StreamDir}} style="overflow-x:auto"{{end}}>
-<table data-ob-list-table data-ob-ls-save="{{.ListSettingsURL}}/save" data-ob-ls-state="{{.ListSettingsJSON}}"{{if $fixed}} class="ob-list-fixed" style="width:{{listTableWidth $listCols (eq (str .Entity.Kind) "document") $.SearchAll $.LegacyEntityUI}}px"{{end}}>
+<table data-ob-list-table data-ob-ls-save="{{.ListSettingsURL}}/save" data-ob-ls-state="{{.ListSettingsJSON}}"{{if $fixed}} class="ob-list-fixed" style="width:{{listTableWidth $listCols (eq (str .Entity.Kind) "document") $.SearchAll $.LegacyEntityUI}}px"{{else if .ListWrapColumns}} class="ob-list-wrap-columns"{{end}}>
 {{if $fixed}}<colgroup>{{if eq (str .Entity.Kind) "document"}}<col style="width:36px">{{end}}{{range $listCols}}<col data-ob-ls-col="{{.Field.Name}}" style="width:{{listColumnWidth .}}px">{{end}}{{if $.SearchAll}}<col style="width:160px">{{end}}{{if $.LegacyEntityUI}}<col style="width:90px">{{end}}</colgroup>{{end}}
 <thead><tr>
   {{if eq (str .Entity.Kind) "document"}}<th style="width:36px">✓</th>{{end}}
@@ -3746,14 +3751,14 @@ const tplForm = `
 </div>
 {{end}}
 
-{{range .Entity.TableParts}}{{$tp := .}}{{$tpName := .Name}}{{$tpRef := index (tpNewRefOptions $) $tpName}}{{$tpReadOnly := not $.CanWrite}}
+{{range .Entity.TableParts}}{{$tp := .}}{{$tpName := .Name}}{{$tpRef := index (tpNewRefOptions $) $tpName}}{{$tpReadOnly := not $.CanWrite}}{{$deleteCol := or $.LegacyEntityUI (not $tpReadOnly)}}
 <h3>{{$tp.DisplayName $.Lang}}</h3>
 {{if $.ObjectFormLayout}}<div class="ob-object-table-scroll">{{end}}
-<table class="tp-table" data-ob-dom-table="{{$tpName}}" data-ob-readonly="{{if $tpReadOnly}}1{{else}}0{{end}}"
+<table class="tp-table" data-ob-dom-table="{{$tpName}}"{{if not $deleteCol}} data-ob-no-delete-col{{end}} data-ob-readonly="{{if $tpReadOnly}}1{{else}}0{{end}}"
   {{if not $tpReadOnly}}title="Insert; F9; Delete; Ctrl+↑/↓" aria-keyshortcuts="Insert F9 Delete Control+ArrowUp Control+ArrowDown"{{end}}>
   <thead><tr>
     {{range .Fields}}<th>{{.DisplayName $.Lang}}</th>{{end}}
-    <th style="width:40px"></th>
+    {{if $deleteCol}}<th{{if not $.LegacyEntityUI}} data-ob-row-delete-col{{end}} style="width:40px"></th>{{end}}
   </tr></thead>
   <tbody id="tp-body-{{$tpName}}">
   {{$existingRows := index $.TablePartRows $tpName}}
@@ -3803,12 +3808,12 @@ const tplForm = `
         {{end}}
         </td>
       {{end}}
-      <td><button type="button" class="del-btn" data-ob-remove-row="tr"{{if $tpReadOnly}} disabled{{else}} title="Delete" aria-keyshortcuts="Delete"{{end}}>×</button></td>
+      {{if $deleteCol}}<td><button type="button" class="del-btn" data-ob-remove-row="tr"{{if $tpReadOnly}} disabled{{else}} title="Delete" aria-keyshortcuts="Delete"{{end}}>×</button></td>{{end}}
     </tr>
   {{end}}
   </tbody>
   <tfoot id="tp-foot-{{$tpName}}" class="tp-footer" style="display:none"><tr>
-    {{range .Fields}}{{if eq (str .Type) "number"}}<td class="tp-total" data-tp-total="{{$tpName}}.{{.Name}}" style="text-align:right;font-variant-numeric:tabular-nums">0</td>{{else}}<td></td>{{end}}{{end}}<td></td>
+    {{range .Fields}}{{if eq (str .Type) "number"}}<td class="tp-total" data-tp-total="{{$tpName}}.{{.Name}}" style="text-align:right;font-variant-numeric:tabular-nums">0</td>{{else}}<td></td>{{end}}{{end}}{{if $deleteCol}}<td{{if not $.LegacyEntityUI}} data-ob-row-delete-col{{end}}></td>{{end}}
   </tr></tfoot>
 </table>
 {{if $.ObjectFormLayout}}</div>{{end}}
