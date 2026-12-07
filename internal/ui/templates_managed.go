@@ -208,6 +208,8 @@ const tplManagedForm = `
        кнопки, ни содержимого, а нумерация оставшихся обязана быть сплошной —
        кнопка и содержимое связаны индексом, и активна всегда нулевая. */}}
   {{$pages := visibleFormPages $ctx $el}}
+  {{$first := -1}}
+  {{range $i, $page := $pages}}{{if and (eq $first -1) (not (elHidden $ctx $page))}}{{$first = $i}}{{end}}{{end}}
   {{/* data-ob-tab-path — якорь страницы для пересчёта hidden_when после
        события формы: своего data-ob-el-path у страницы набора нет, её
        представляют кнопка закладки и содержимое (managed.js,
@@ -222,14 +224,14 @@ const tplManagedForm = `
   <div class="managed-tabs{{if and (not $ctx.LegacyEntityUI) $el.Enhanced $el.Enhanced.Compact}} ob-compact-section{{end}}{{if elFill $el}} managed-tabs-fill{{end}}{{if $enhancedGrow}} ob-managed-tabs-grow{{end}}" data-tabs="{{$el.Name}}"{{if $el.EqualHeight}} data-ob-equal-height="1"{{end}}{{if $el.FitWindow}} data-ob-fit-window="1"{{end}}{{if hasHandler $el "ПриСменеСтраницы"}} data-ob-fire-pagechange="{{$el.Name}}"{{end}} style="border:1px solid var(--ob-form-standard-border,#e2e8f0);border-radius:8px;padding:12px 14px;margin-bottom:14px;{{elPanelBackground $el}}{{elLayout $el}}{{if $enhancedGrow}}flex:1 1 0;min-width:0;{{end}}">
     <div class="managed-tab-headers" style="display:flex;gap:2px;border-bottom:2px solid var(--ob-form-standard-border,#e2e8f0);margin-bottom:12px">
       {{range $i, $page := $pages}}
-        <button type="button" class="managed-tab-btn{{if eq $i 0}} active{{end}}" data-tab-idx="{{$i}}" data-tab-page="{{$page.Name}}"{{with elPath $ctx $page}} data-ob-tab-path="{{.}}"{{end}}{{with tabTitleStyle $el $page}} style="{{.}}"{{end}} data-ob-readonly-navigation="1">
+        <button type="button" class="managed-tab-btn{{if eq $i $first}} active{{end}}" data-tab-idx="{{$i}}" data-tab-page="{{$page.Name}}"{{if $page.TabShowDisabled}} data-ob-tab-show-disabled="1"{{if elHidden $ctx $page}} disabled{{end}}{{end}}{{with elPath $ctx $page}} data-ob-tab-path="{{.}}"{{end}}{{with tabTitleStyle $el $page}} style="{{.}}"{{end}} data-ob-readonly-navigation="1">
           {{fieldTitleRU $page.TitleMap $page.Name}}
         </button>
       {{end}}
     </div>
     {{range $i, $page := $pages}}
-      <div class="managed-tab-content" data-tab-content="{{$i}}" style="display:{{if eq $i 0}}{{if $el.EqualHeight}}flow-root{{else}}block{{end}}{{else}}none{{end}}{{with elLayout $page}};{{.}}{{end}}">
-        {{range $page.Children}}{{template "managed-element" (dict "El" . "Ctx" $ctx)}}{{end}}
+      <div class="managed-tab-content" data-tab-content="{{$i}}" style="display:{{if eq $i $first}}{{if $el.EqualHeight}}flow-root{{else}}block{{end}}{{else}}none{{end}}{{with elLayout $page}};{{.}}{{end}}">
+        {{$pageContext := disabledTabBodyContext $ctx $page}}{{range $page.Children}}{{template "managed-element" (dict "El" . "Ctx" $pageContext)}}{{end}}
       </div>
     {{end}}
   </div>
@@ -526,11 +528,12 @@ const tplManagedForm = `
   {{end}}
   {{else}}
   {{$clickAction := or (hasHandler $el "Нажатие") (and $ctx.IsProcessor (processorExecuteFallbackButton $ctx.Form $el))}}
-  {{$hotKey := ""}}{{if and (not $ro) $clickAction}}{{$hotKey = normalizedFormHotkey $el.HotKey}}{{end}}
+  {{$canClick := and $roUnlockable (not (effectiveFormElementReadOnly $ctx.Form $el)) (not $.TableWriteDenied) $clickAction}}
+  {{$hotKey := ""}}{{if $canClick}}{{$hotKey = normalizedFormHotkey $el.HotKey}}{{end}}
   {{$buttonLayout := elLayout $el}}
   {{$buttonHidden := elHidden $ctx $el}}
   {{if $buttonLayout}}<div class="managed-btn-layout" data-ob-el="{{$el.Name}}"{{with elPath $ctx $el}} data-ob-el-path="{{.}}"{{end}} style="{{if $buttonHidden}}display:none;{{end}}{{$buttonLayout}}">{{end}}
-  <button type="button" class="btn {{appFormButtonClass $el.Name (fieldTitleRU $el.TitleMap $el.Name) (formButtonPrimary $el $ctx.LegacyEntityUI) $ctx.LegacyEntityUI}} managed-btn"{{if and $buttonHidden (not $buttonLayout)}} style="display:none;{{elBackground (formButtonBackground $el $ctx.LegacyEntityUI)}}"{{else}}{{with elBackground (formButtonBackground $el $ctx.LegacyEntityUI)}} style="{{.}}"{{end}}{{end}}{{if not $buttonLayout}} data-ob-el="{{$el.Name}}"{{with elPath $ctx $el}} data-ob-el-path="{{.}}"{{end}}{{end}}{{if $el.AccessKey}} accesskey="{{$el.AccessKey}}"{{end}}{{if $hotKey}} data-ob-hotkey="{{$hotKey}}" aria-keyshortcuts="{{formHotkeyARIA $hotKey}}"{{end}}{{elHintAttrs $ctx $el $hotKey}}{{if $ro}} disabled{{end}}{{if and (not $ro) $clickAction}} data-ob-fire-click="{{$el.Name}}"{{if $el.SingleFlight}} data-ob-single-flight{{end}}{{if and $ctx.WorkbookPickerID $el.WorkbookSave}} data-ob-workbook-save{{with $el.WorkbookSavePicker}} data-ob-workbook-filename="{{.}}"{{end}}{{end}}{{with $el.TabularProgress}} data-ob-tabular-progress="{{.}}"{{end}}{{with $.TableName}} data-ob-fire-tp="{{.}}"{{end}}{{end}}{{if $.HeaderPass}} form="main-form"{{end}}{{if $.TableWriteDenied}} data-ob-write-denied="1"{{end}}>
+  <button type="button" class="btn {{appFormButtonClass $el.Name (fieldTitleRU $el.TitleMap $el.Name) (formButtonPrimary $el $ctx.LegacyEntityUI) $ctx.LegacyEntityUI}} managed-btn"{{if and $buttonHidden (not $buttonLayout)}} style="display:none;{{elBackground (formButtonBackground $el $ctx.LegacyEntityUI)}}"{{else}}{{with elBackground (formButtonBackground $el $ctx.LegacyEntityUI)}} style="{{.}}"{{end}}{{end}}{{if not $buttonLayout}} data-ob-el="{{$el.Name}}"{{with elPath $ctx $el}} data-ob-el-path="{{.}}"{{end}}{{end}}{{if $el.AccessKey}} accesskey="{{$el.AccessKey}}"{{end}}{{if $hotKey}} data-ob-hotkey="{{$hotKey}}" aria-keyshortcuts="{{formHotkeyARIA $hotKey}}"{{end}}{{elHintAttrs $ctx $el $hotKey}}{{if $ro}} disabled{{end}}{{if $canClick}} data-ob-fire-click="{{$el.Name}}"{{if $el.SingleFlight}} data-ob-single-flight{{end}}{{if and $ctx.WorkbookPickerID $el.WorkbookSave}} data-ob-workbook-save{{with $el.WorkbookSavePicker}} data-ob-workbook-filename="{{.}}"{{end}}{{end}}{{with $el.TabularProgress}} data-ob-tabular-progress="{{.}}"{{end}}{{with $.TableName}} data-ob-fire-tp="{{.}}"{{end}}{{end}}{{if $.HeaderPass}} form="main-form"{{end}}{{if $.TableWriteDenied}} data-ob-write-denied="1"{{end}}>
     {{fieldTitleRU $el.TitleMap $el.Name}}
   </button>
   {{if and $ctx.WorkbookPickerID $el.WorkbookSave}}<span data-ob-workbook-progress role="status" hidden>⌛ <span data-ob-tabular-percent>0%</span></span>{{end}}
@@ -635,7 +638,7 @@ const tplManagedForm = `
        {{with gridOrderAttr $ctx $el.Name}}data-sg-order="{{.}}"{{end}}
        {{with gridWidthsAttr $ctx $el.Name}}data-sg-widths="{{.}}"{{end}}
        {{if $tpReadOnly}}data-sg-ro="1"{{end}}
-       {{if $el.FixedRows}}data-sg-fixed-rows="1"{{end}}
+       {{if $el.FixedRows}}data-sg-fixed-rows="1"{{end}}{{if $el.GridFitColumns}} data-sg-fit-columns="1"{{end}}{{if $el.GridPickRowsOnly}} data-sg-pick-rows-only="1"{{end}}
        {{if and (not $tpReadOnly) (hasHandler $el "ПриИзменении")}}data-sg-recalc="1"{{end}}
        {{if $el.AutoSum}}data-sg-autosum="1"{{end}}
 	   {{if and $rowActions (not $tpReadOnly) (hasHandler $el "ПриДобавленииСтроки")}}data-sg-rowadd="1"{{end}}
@@ -654,7 +657,7 @@ const tplManagedForm = `
        data-sg-enum='{{jsJSON $tpEnum}}'
        data-sg-rows='{{managedTPRowsJSON $tpMeta.Fields $tpRows}}'
        {{if $tpHasCommands}}data-sg-cmd="1"{{end}}
-       {{if and $rowActions (not $tpReadOnly)}}title="Insert; F9; Delete; Ctrl+↑/↓" aria-keyshortcuts="Insert F9 Delete Control+ArrowUp Control+ArrowDown"{{end}}></div>
+       {{if and $rowActions (not $tpReadOnly)}}title="{{if not $el.GridPickRowsOnly}}Insert; F9; {{end}}Delete; Ctrl+↑/↓" aria-keyshortcuts="{{if not $el.GridPickRowsOnly}}Insert F9 {{end}}Delete Control+ArrowUp Control+ArrowDown"{{end}}></div>
   {{if not $tpReadOnly}}<input type="hidden" name="tp_json.{{$tpName}}" id="tp-json-{{$tpName}}" value="">{{end}}
   <div{{if not $ctx.LegacyEntityUI}} class="ob-table-row-toolbar"{{end}} style="display:flex;gap:6px;margin-top:4px">
     {{/* У таблицы «только показать» (результаты поиска, итоги) кнопок правки
@@ -663,8 +666,8 @@ const tplManagedForm = `
          со всеми видимыми колонками readonly; второе важно там, где нужен
          щелчок по строке: саму таблицу закрывать нельзя. */}}
     {{if and $rowActions (not $tpReadOnly) (managedTPEditable $tpPlan)}}
-    <button type="button" class="btn btn-sm" style="background:#e2e8f0;color:#475569"
-      data-ob-grid-add="{{$tpName}}" title="Insert" aria-keyshortcuts="Insert">+ Добавить строку</button>
+    {{if not $el.GridPickRowsOnly}}<button type="button" class="btn btn-sm" style="background:#e2e8f0;color:#475569"
+      data-ob-grid-add="{{$tpName}}" title="Insert" aria-keyshortcuts="Insert">+ Добавить строку</button>{{end}}
     <button type="button" class="btn btn-sm" style="background:#fee2e2;color:#991b1b"
       data-ob-grid-del="{{$tpName}}" title="Delete" aria-keyshortcuts="Delete">− Удалить строку</button>
     {{end}}
@@ -1641,7 +1644,8 @@ window.MonacoEnvironment = window.MonacoEnvironment || { getWorkerUrl: function 
 .managed-tabs-fill>.managed-tab-headers{flex:0 0 auto}
 .managed-tabs-fill>.managed-tab-content{flex:1 1 auto;min-height:0;overflow-y:auto}
 .managed-tab-btn{padding:8px 14px;border:none;background:none;cursor:pointer;font-size:13px;color:#64748b;border-bottom:2px solid transparent;margin-bottom:-2px;font-family:inherit}
-.managed-tab-btn:hover{color:#1a4a80;background:#f5f8ff}
+.managed-tab-btn:not(:disabled):hover{color:#1a4a80;background:#f5f8ff}
+.managed-tab-btn:disabled{opacity:.5;cursor:default}
 /* text_bold у поля формы: жирное значение (ввод, список, надпись), подпись обычная. */
 .ob-text-bold input,.ob-text-bold textarea,.ob-text-bold select,.form-decoration.ob-text-bold{font-weight:700}
 .managed-tab-btn.active{color:var(--ob-tab-color,#1a4a80);border-bottom-color:var(--ob-tab-color,#1a4a80);font-weight:600}

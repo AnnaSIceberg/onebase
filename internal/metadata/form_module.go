@@ -339,10 +339,12 @@ type FormElement struct {
 	// numeric or reference input, or the text of a label used as a layout spacer.
 	TitleHidden bool `yaml:"title_hidden,omitempty"`
 	// TotalsCaption replaces the managed grid’s default label in its totals row.
-	GridRowHeight int    `yaml:"grid_row_height,omitempty"` // высота строки SlickGrid в пикселях для этой табличной части
-	RowNumbers    bool   `yaml:"row_numbers,omitempty"`
-	WrapHeaders   bool   `yaml:"wrap_headers,omitempty"`
-	TotalsCaption string `yaml:"totals_caption,omitempty"`
+	GridFitColumns   bool   `yaml:"grid_fit_columns,omitempty"`
+	GridPickRowsOnly bool   `yaml:"grid_pick_rows_only,omitempty"`
+	GridRowHeight    int    `yaml:"grid_row_height,omitempty"` // высота строки SlickGrid в пикселях для этой табличной части
+	RowNumbers       bool   `yaml:"row_numbers,omitempty"`
+	WrapHeaders      bool   `yaml:"wrap_headers,omitempty"`
+	TotalsCaption    string `yaml:"totals_caption,omitempty"`
 	// TextColor — цвет текста поля ввода или надписи (подпись и значение,
 	// у нередактируемого поля тоже); цвет проверяет csssafe.Color, как у
 	// background. Importance — смысловое выделение вместо конкретного цвета:
@@ -354,9 +356,10 @@ type FormElement struct {
 	// закладки; цвет — и у нижней черты активной закладки. TabTitlesBold — у
 	// СтраницыФормы: все заголовки набора жирные и крупнее (15px). Цвет
 	// проверяет csssafe.Color, недопустимый игнорируется.
-	TitleColor    string `yaml:"title_color,omitempty"`
-	TitleBold     bool   `yaml:"title_bold,omitempty"`
-	TabTitlesBold bool   `yaml:"tab_titles_bold,omitempty"`
+	TitleColor      string `yaml:"title_color,omitempty"`
+	TitleBold       bool   `yaml:"title_bold,omitempty"`
+	TabTitlesBold   bool   `yaml:"tab_titles_bold,omitempty"`
+	TabShowDisabled bool   `yaml:"tab_show_disabled,omitempty"` // Keep a disabled header for a page gated by hidden_when.
 	// EditableAdminOnly — поле редактирует только администратор, остальным оно
 	// нередактируемо всегда. В отличие от ReadOnlyWhen условие тут не от данных
 	// записи, а от того, кто смотрит, поэтому вычисляется на сервере при
