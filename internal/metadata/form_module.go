@@ -277,6 +277,7 @@ type FormElement struct {
 	Handlers  map[FormEventType]string `yaml:"events,omitempty"`
 	Props     map[string]any           `yaml:"props,omitempty"`
 
+	ImageUpload            bool   `yaml:"image_upload,omitempty"`              // managed button accepts one raster image
 	TabularProgress        string `yaml:"tabular_progress,omitempty"`          // result attribute for a processor button
 	WorkbookSavePicker     string `yaml:"workbook_save_picker,omitempty"`      // XLSX picker default for a field or an override on a save button
 	WorkbookUpdateOnAnswer bool   `yaml:"workbook_update_on_answer,omitempty"` // trusted processor button may replace workbook on its own answer

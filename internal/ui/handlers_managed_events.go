@@ -485,6 +485,11 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 		}
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, s.entityFormBodyLimit(r, entity))
+	defer func() {
+		if r.MultipartForm != nil {
+			_ = r.MultipartForm.RemoveAll()
+		}
+	}()
 	var rawID, formKind string
 	var form *metadata.FormModule
 	parseFormState := func() error {
@@ -1402,6 +1407,24 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 	if closeInv != nil {
 		vars["ПричинаЗакрытия"] = closeInv.reason
 		vars["CloseReason"] = closeInv.reason
+	}
+
+	if eventTarget.element != nil && eventTarget.element.ImageUpload && closeInv == nil &&
+		eventName == string(metadata.FormEventOnClick) {
+		if !canWrite || existingFormID == "" {
+			w.WriteHeader(http.StatusForbidden)
+			respondJSON(enc, formEventResponse{Error: "Для загрузки изображения нужна сохранённая запись и право записи"})
+			return
+		}
+		files := &processorTempFiles{createTemp: s.createProcessorTempFile}
+		defer files.Cleanup()
+		imagePath, imageErr := s.managedEventImage(r, files)
+		if imageErr != nil {
+			w.WriteHeader(uploadErrorStatus(imageErr))
+			respondJSON(enc, formEventResponse{Error: s.errText(r, imageErr)})
+			return
+		}
+		vars["ЗагруженноеИзображение"], vars["UploadedImage"] = imagePath, imagePath
 	}
 
 	// Подбор (план 46). Фаза 1: билтин ПоказатьПодбор копит payload в sink —

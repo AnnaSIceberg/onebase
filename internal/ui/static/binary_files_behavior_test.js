@@ -16,8 +16,8 @@ function slice(from, to) {
   assert.ok(start >= 0 && end > start, 'production slice not found: ' + from);
   return source.slice(start, end);
 }
-const context = {FormData, Blob, File, URLSearchParams};
-vm.runInNewContext(slice('  function obBinaryFileFields(form){', '  async function snapshotFormEvent(') +
+const context = {FormData, Blob, File, URLSearchParams, window: {}};
+vm.runInNewContext(slice('  function obBinaryFileFields(form, elementName){', '  function vtRowEditKey(') +
   slice('  function obFormEventRequest(body, files, headers){', '  window.obFire = function'), context);
 
 function fakeForm(inputs) {
@@ -58,4 +58,15 @@ test('event request: urlencoded without files, multipart with files', async () =
   const sent = multi.body.get('Сканы');
   assert.equal(sent.name, 'Заявка 1.jpg');
   assert.equal(await sent.text(), '12345');
+});
+
+test('a form image is sent only to its own button', () => {
+  const file = new File(['image'], 'photo.png');
+  const input = {name: '_ob_form_image', files: [file], dataset: {obFormImageButton: 'AddPhoto'}};
+  const form = fakeForm([input]);
+  assert.equal(context.obBinaryFileFields(form, 'Write').files.length, 0);
+  assert.equal(context.obBinaryFileFields(form).files.length, 0);
+  const own = context.obBinaryFileFields(form, 'AddPhoto');
+  assert.equal(own.files.length, 1);
+  assert.equal(own.files[0][1], file);
 });
