@@ -201,6 +201,8 @@ func (s *Server) executeFormReadHook(
 // Объект.Ссылка уже назначена до формовых хуков. У записанного объекта браузер
 // ссылку не присылает — она ставится здесь, иначе ПередЗаписью/ПриЗаписи не
 // могли бы сравнить объект с его записанной версией.
+type formClosingPlainSaveKey struct{}
+
 func (s *Server) runFormWriteHook(ctx context.Context, entity *metadata.Entity, form *metadata.FormModule, obj *runtime.Object, isNew bool, event metadata.FormEventType, msgs *[]string) error {
 	if form == nil || s.interp == nil || obj == nil {
 		return nil
@@ -261,6 +263,8 @@ func (s *Server) runFormWriteHook(ctx context.Context, entity *metadata.Entity, 
 	thisObj.writeBlocked = true
 	vars["Объект"] = thisObj
 	vars["ЭтотОбъект"] = thisObj
+	closingPlainSave, _ := ctx.Value(formClosingPlainSaveKey{}).(bool)
+	vars["СохранениеПриЗакрытии"], vars["SavingOnClose"] = closingPlainSave, closingPlainSave
 
 	if openingContext, _ := ctx.Value(formOpenWriteKey{}).(interpreter.BuiltinFunc); openingContext != nil {
 		vars["КонтекстОткрытияФормы"], vars["FormOpeningContext"] = openingContext, openingContext

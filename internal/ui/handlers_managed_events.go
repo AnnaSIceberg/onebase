@@ -307,6 +307,9 @@ func (s *Server) saveManagedCloseObject(r *http.Request, entity *metadata.Entity
 	if mode == "save_and_select" && r.FormValue("_popup") != "1" {
 		return nil, 0, &managedCloseSaveError{status: http.StatusBadRequest, kind: managedSaveValidation, message: "save_and_select разрешён только для popup-формы"}
 	}
+	if mode == "save" {
+		r = r.WithContext(context.WithValue(r.Context(), formClosingPlainSaveKey{}, true))
+	}
 	return s.saveManagedObject(r, entity, form, obj, isNew, action, true, func(id uuid.UUID, version int64) {
 		if inv == nil {
 			return
