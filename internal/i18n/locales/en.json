@@ -1688,6 +1688,7 @@
   "Структура группировок": "Grouping structure",
   "Удалить поле сортировки": "Remove sort field",
   "Удалить уровень": "Remove level",
+  "Строка {row}, «{column}». Значение не выбрано из списка.": "Row {row}, “{column}”. Select a value from the list.",
   "Табличный документ": "Spreadsheet document",
   "form.compact_width должна быть от 0 до 4000 пикселей": "form.compact_width must be between 0 and 4,000 pixels"
 }

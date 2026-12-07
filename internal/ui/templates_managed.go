@@ -625,6 +625,7 @@ const tplManagedForm = `
   {{if not $el.NoGrid}}
   {{/* Высота сетки по умолчанию считается по числу строк; ключ height (#1185)
        её перебивает — «покажи 15 строк» иначе задать нечем. */}}
+  {{if not $tpReadOnly}}<div class="ob-grid-validation" role="alert" data-ob-grid-validation="{{t (str $ctx.Lang) "Строка {row}, «{column}». Значение не выбрано из списка."}}" hidden></div>{{end}}
   <div id="sg-{{$tpName}}" class="ob-grid{{tableHeaderClass $el}}" style="{{tpGridCSS $tableLayout (len $tpRows)}}{{tableHeaderVars $el}}"
        data-sg-tp="{{$tpName}}"
        data-sg-el="{{$el.Name}}"{{if $el.HideTotals}} data-sg-hide-totals="1"{{end}}{{if and (not $ctx.LegacyEntityUI) $el.GridRowHeight}} data-sg-row-height="{{$el.GridRowHeight}}"{{end}}{{if $el.RowNumbers}} data-sg-row-numbers="1"{{end}}{{if $el.WrapHeaders}} data-sg-wrap-headers="1"{{end}}{{with $el.TotalsCaption}} data-sg-totals-caption="{{.}}"{{end}}{{if $tableLayout.FitWindow}}
@@ -1285,6 +1286,8 @@ main:has(#main-form .ob-equal-columns.ob-equal-columns-conditional)>.card,
 .ob-grid .slick-row:hover .slick-cell{background:#eef4ff}
 .ob-grid .slick-cell.selected{background:#dbeafe}
 .ob-grid .slick-cell.active{box-shadow:inset 0 0 0 2px #3b82f6}
+.ob-grid-validation{order:1;margin:0 0 4px;padding:4px 8px;border:1px solid #fca5a5;border-radius:4px;background:#fee2e2;color:#991b1b;font-size:13px}
+.ob-grid .slick-cell.editable.invalid{outline:2px solid #dc2626;outline-offset:-2px}
 /* Текущая строка — как в 1С: фон держится и после ухода мыши и фокуса.
    SlickGrid ставит класс active строке текущей ячейки и не снимает его при
    щелчке мимо таблицы. Условное оформление задаёт фон с !important, поэтому
