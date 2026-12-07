@@ -556,6 +556,17 @@ func (s *Service) checkScopedTablePartOwner(ctx context.Context, entity *metadat
 }
 
 func (s *Service) Save(ctx context.Context, req SaveRequest) (SaveResult, error) {
+	// The archived name comes from the source system. Do not let an ordinary
+	// editor repoint their record to another archived image.
+	if policy := req.Entity.RecordImages; policy != nil && policy.Legacy != nil {
+		if actor := auth.UserFromContext(ctx); actor != nil && !actor.IsAdmin {
+			for field := range req.Fields {
+				if strings.EqualFold(field, policy.Legacy.PathField) {
+					delete(req.Fields, field)
+				}
+			}
+		}
+	}
 	serverAssigned := req.ServerAssignments.Consume(req.Entity, req.ID)
 	if req.IsNew && !canInsert(ctx, req.Entity) {
 		return SaveResult{}, ErrCreatePermissionRequired

@@ -118,6 +118,8 @@ type rawStages struct {
 }
 
 type rawEntity struct {
+	RecordImages *RecordImagePolicy `yaml:"record_images"`
+
 	AudioPlayer        bool              `yaml:"audio_player"`
 	Name               string            `yaml:"name"`
 	Title              string            `yaml:"title"`
@@ -296,6 +298,7 @@ func LoadFile(path string, kind Kind) (*Entity, error) {
 	e.NoCopy = raw.AllowCopy != nil && !*raw.AllowCopy
 	e.ListFilters = trimStringList(raw.ListFilters)
 	e.AudioPlayer = raw.AudioPlayer
+	e.RecordImages = raw.RecordImages
 	if raw.TileView != nil {
 		e.TileView = &TileView{
 			Image:    strings.TrimSpace(raw.TileView.Image),

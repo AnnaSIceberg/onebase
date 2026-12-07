@@ -245,6 +245,9 @@ func (s *Server) checkBlobAccess(ctx context.Context, blobID uuid.UUID) error {
 	if entity == nil {
 		return fmt.Errorf("неизвестный владелец картинки %s", blob.OwnerEntity)
 	}
+	if entity.RecordImages != nil {
+		return fmt.Errorf("картинка доступна только из карточки объекта")
+	}
 	return s.checkDSLRowAccess(ctx, entity, "write", uuid.Nil, nil)
 }
 

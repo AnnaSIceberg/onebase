@@ -272,6 +272,7 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 			return template.JS(sheet.ColumnResizeScript())
 		},
 		"hasAudioPlayer":        hasAudioPlayer,
+		"legacyRecordImageURL":  legacyRecordImageURL,
 		"audioField":            metadata.FormTitleSourceName,
 		"audioValue":            audioValue,
 		"audioSource":           audioSource,
@@ -3729,10 +3730,10 @@ const tplForm = `
   {{else if isImage (str .Type)}}
     {{/* Поле-картинка: скрытый input хранит ссылку (UUID), превью + загрузка/очистка.
          Без JS остаётся скрытый input — значение не теряется при записи. */}}
-    {{$iv := index $.Values $fn}}
-    <div class="img-field" data-ob-image-field="{{$fn}}" data-ob-image-label="{{$flabel}}">
+    {{$iv := index $.Values $fn}}{{$legacy := legacyRecordImageURL $.Entity $fn $.ID $.Values}}
+    <div class="img-field" data-ob-image-field="{{$fn}}"{{if $legacy}} data-ob-image-fallback="{{$legacy}}"{{end}} data-ob-image-label="{{$flabel}}">
       <input type="hidden" name="{{$fn}}" value="{{$iv}}">
-      <div class="img-preview"{{if not $iv}} style="display:none"{{end}}><button type="button"{{if not (isImageRef $iv)}} disabled{{end}} data-ob-image-view data-ob-readonly-navigation="1" data-ob-image-ref="{{$iv}}" aria-label="{{$flabel}}"><img src="{{if $iv}}/ui/_image/{{$iv}}{{end}}" alt="{{$flabel}}"></button></div>
+      <div class="img-preview"{{if not (or $iv $legacy)}} style="display:none"{{end}}><button type="button"{{if not (isImageRef $iv)}} disabled{{end}} data-ob-image-view data-ob-readonly-navigation="1" data-ob-image-ref="{{$iv}}" aria-label="{{$flabel}}"><img src="{{if $iv}}/ui/_image/{{$iv}}{{else}}{{$legacy}}{{end}}" alt="{{$flabel}}"></button></div>
       {{if and (not $ro) $.CanWrite}}
       <div class="img-actions">
         <label class="btn btn-sm btn-secondary">{{t $.Lang "Загрузить…"}}<input type="file" accept="image/*" style="display:none" data-ob-image-upload="/ui/{{lower (str $.Entity.Kind)}}/{{lower $.Entity.Name}}/_image"></label>

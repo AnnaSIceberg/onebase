@@ -371,6 +371,23 @@ func allSchemas() map[string]map[string]any {
 
 				"write_hook_read_sources": arrayOf(stringSchema("Источник запроса в ПриЗаписи: catalog:Имя или inforeg:Имя")),
 
+				"record_images": map[string]any{
+					"type":                 "object",
+					"description":          "Изображения доступны по праву чтения сохранённой карточки",
+					"additionalProperties": false,
+					"properties": map[string]any{
+						"legacy": map[string]any{
+							"type":                 "object",
+							"additionalProperties": false,
+							"required":             []string{"image_field", "path_field", "directory_env"},
+							"properties": map[string]any{
+								"image_field":   stringSchema("Поле типа image"),
+								"path_field":    stringSchema("Строковое поле с именем архивного файла"),
+								"directory_env": stringSchema("Имя переменной с абсолютным путём к каталогу архива"),
+							},
+						},
+					},
+				},
 				"audio_player":   boolSchema("Аудиоплеер вместо общей панели вложений; по умолчанию false"),
 				"hierarchical":   map[string]any{"type": "boolean"},
 				"hierarchy_kind": stringSchema("folders_and_items|items_only"),

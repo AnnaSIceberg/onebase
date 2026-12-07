@@ -664,6 +664,7 @@ func (s *Server) Mount(r chi.Router) {
 	// отдача бинарника по UUID. Ссылка (UUID) хранится в самой колонке поля.
 	r.Post("/ui/{kind}/{entity}/_image", s.imageUpload)
 	r.Get("/ui/_image/{id}", s.imageServe)
+	r.Get("/ui/{kind}/{entity}/{id}/_legacy_image", s.legacyRecordImage)
 
 	// Excel exports
 	r.Get("/ui/{kind}/{entity}/excel", s.listExcel)

@@ -190,7 +190,8 @@ type saveEntity struct {
 	NotifyChanges bool      `yaml:"notify_changes,omitempty"`
 	// AudioPlayer — аудиоплеер вместо панели вложений (редактируется в YAML):
 	// без поля сохранение объекта из конфигуратора теряло ключ.
-	AudioPlayer bool `yaml:"audio_player,omitempty"`
+	AudioPlayer  bool      `yaml:"audio_player,omitempty"`
+	RecordImages yaml.Node `yaml:"record_images,omitempty"`
 	// InteractiveCreate — указатель: явное `false` обязано пережить round-trip.
 	InteractiveCreate *bool `yaml:"interactive_create,omitempty"`
 	AllowCopy         *bool `yaml:"allow_copy,omitempty"`

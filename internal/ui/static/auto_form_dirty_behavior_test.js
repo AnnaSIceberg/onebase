@@ -17,7 +17,7 @@ const cancelCode = source.slice(cancelStart, cancelEnd);
 const imageStart = source.indexOf('function obImageClear(btn)');
 const imageEnd = source.indexOf('function obSplitDataList', imageStart);
 assert.ok(imageStart >= 0 && imageEnd > imageStart, 'image clear slice not found');
-const imageFieldStart = source.indexOf('function obSetImageField(wrap, ref)');
+const imageFieldStart = source.indexOf('function obSetImageField(');
 const imageFieldEnd = source.indexOf('window.obSetImageField = obSetImageField;', imageFieldStart);
 assert.ok(imageFieldStart >= 0 && imageFieldEnd > imageFieldStart, 'image field helper slice not found');
 const imageCode = source.slice(imageFieldStart, imageFieldEnd) + '\n' + source.slice(imageStart, imageEnd);
