@@ -200,6 +200,7 @@ type Document struct {
 	XLSXSheetName       string
 	XLSXPrintMargins    bool
 	FreezeRows          int
+	ViewHeaderStart     int // First sticky header row in a full-height HTML viewer (1-based).
 	FreezeCols          int
 	HideGrid            bool
 	FittedTableFirstRow int               // 1-based, zero for layouts without table fitting.
