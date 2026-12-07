@@ -4140,7 +4140,7 @@ const tplReport = `
 {{if $reportTitlebar}}<div class="ob-report-titlebar">
 <h2>{{.Report.DisplayName $.Lang}}</h2>
 <div class="ob-report-commandbar">
-  {{if not (or $showReportParams $hasReportSettings)}}<form id="ob-report-params" method="POST"{{if and $headerActions (not $inlineResult)}} data-ob-report-result-form{{end}}{{if .ReportAutoResult}} data-ob-report-auto-result{{end}} hidden>{{if .UserSettings}}<input type="hidden" name="__settings" value="{{if .ReportSettingsJSON}}{{.ReportSettingsJSON}}{{else}}{{.UserSettings.JSON}}{{end}}">{{end}}</form>{{end}}
+  {{if not (or $showReportParams $hasReportSettings)}}<form id="ob-report-params" method="POST"{{if .CompactReport}} data-ob-busy="{{t $.Lang "Выполняется…"}}"{{end}}{{if and $headerActions (not $inlineResult)}} data-ob-report-result-form{{end}}{{if .ReportAutoResult}} data-ob-report-auto-result{{end}} hidden>{{if .UserSettings}}<input type="hidden" name="__settings" value="{{if .ReportSettingsJSON}}{{.ReportSettingsJSON}}{{else}}{{.UserSettings.JSON}}{{end}}">{{end}}</form>{{end}}
   {{if or $headerActions (not .Report.FormActions)}}<button class="btn btn-primary" type="submit" form="ob-report-params"{{with reportPrimaryStyle .Report.FormActions}} style="{{.}}"{{end}}>{{t $.Lang "Сформировать"}}</button>{{end}}
   {{if and (not $inlineResult) (or .Cols .ComposedHTML)}}{{template "report-export-buttons" .}}{{end}}
   <a class="btn btn-sm" href="/ui/export-jobs">{{t $.Lang "Мои выгрузки"}}</a>
@@ -4153,7 +4153,7 @@ const tplReport = `
 </div>{{end}}
 {{end}}
 {{if or $showReportParams $hasReportSettings}}
-<form method="POST" id="ob-report-params" data-ob-report-params{{if $hasReportSettings}} data-ob-rs-before-submit{{end}}>
+<form method="POST" id="ob-report-params" data-ob-report-params{{if .CompactReport}} data-ob-busy="{{t $.Lang "Выполняется…"}}"{{end}}{{if $hasReportSettings}} data-ob-rs-before-submit{{end}}>
   {{if $inlineResult}}<input type="hidden" name="__ob_inline_tabular" value="1">{{end}}
   {{if $hasReportSettings}}<input type="hidden" name="__settings" id="rs-json" value="{{.ReportSettingsJSON}}" data-base="{{.ReportSettingsJSON}}">
   {{else if .UserSettings}}<input type="hidden" name="__settings" value="{{if .ReportSettingsJSON}}{{.ReportSettingsJSON}}{{else}}{{.UserSettings.JSON}}{{end}}">{{end}}

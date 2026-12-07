@@ -67,6 +67,9 @@ func TestCompactReportsRoleScopeThroughHTTP(t *testing.T) {
 					if strings.Contains(after, `class="ob-report-compact`) != profile.active || strings.Contains(after, `/static/report-controls.js`) != profile.active {
 						t.Fatal("report scope differs")
 					}
+					if strings.Contains(after, `data-ob-busy=`) != profile.active {
+						t.Fatal("busy indicator must be scoped to compact reports")
+					}
 					if !profile.active && after != before {
 						t.Fatal("excluded operator report HTML changed")
 					}
