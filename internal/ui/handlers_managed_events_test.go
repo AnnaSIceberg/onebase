@@ -533,6 +533,46 @@ func TestManagedFormEventPublishesAuthoritativeDirtyForCommands(t *testing.T) {
 	}
 }
 
+func TestManagedFormEventModifiedSavesOnlyChangedRecord(t *testing.T) {
+	for _, tc := range []struct {
+		name, submitted string
+		wantVersion     int64
+	}{
+		{name: "clean", submitted: "before", wantVersion: 1},
+		{name: "modified", submitted: "after", wantVersion: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, ent := setupManagedEventsServer(t, `
+Процедура КомандаНажатие()
+	Если Модифицированность() Тогда
+		Объект.Записать();
+	КонецЕсли;
+	Если Модифицированность() Тогда
+		ВызватьИсключение("Форма осталась измененной");
+	КонецЕсли;
+КонецПроцедуры
+`, nil, []*metadata.FormElement{
+				{Kind: metadata.FormElementField, Name: "Наименование", DataPath: "Объект.Наименование"},
+				{Kind: metadata.FormElementButton, Name: "Команда",
+					Handlers: map[metadata.FormEventType]string{metadata.FormEventOnClick: "КомандаНажатие"}},
+			})
+			id := insertContragent(t, srv, ent, "before")
+			res := decodeFormEventResponse(t, executeFormEvent(t, srv, ent, url.Values{
+				"_element": {"Команда"}, "_event": {string(metadata.FormEventOnClick)},
+				"_kind": {"object"}, "_id": {id.String()}, "_version": {"1"},
+				"Наименование": {tc.submitted},
+			}).Body.Bytes())
+			if !res.OK {
+				t.Fatalf("command result: %+v", res)
+			}
+			stored, err := srv.store.GetByID(t.Context(), ent.Name, id, ent)
+			if err != nil || stored["Наименование"] != tc.submitted || persistedEntityVersion(stored) != tc.wantVersion {
+				t.Fatalf("saved value %v, version %d, error %v", stored["Наименование"], persistedEntityVersion(stored), err)
+			}
+		})
+	}
+}
+
 // #621: обработчик события управляемой формы оставил открытую DSL-транзакцию и
 // вышел с ошибкой. Граница выполнения обязана отменить её до перечитывания и
 // ответа: на SQLite пул — одно соединение, и иначе событие вешало бы всю базу
