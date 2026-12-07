@@ -41,6 +41,7 @@ type tabularResult struct {
 	scope      tabularScope
 	expires    time.Time
 	generation uint64
+	viewCells  int
 }
 
 // Keep the same snapshot available while the user reviews the table and
@@ -116,7 +117,14 @@ func (s *Server) publishTabular(w http.ResponseWriter, r *http.Request, scope ta
 	// splitting the 1C grid. The rectangle and payload limits still bound
 	// the result independently of its shape.
 	const maxTabularColumns = 1024
-	if maxRow > 20000 || maxCol >= maxTabularColumns || len(doc.Cells) > 100000 || (maxRow+1)*(maxCol+1) > 100000 {
+	limit := reportpkg.DefaultTabularViewCells
+	if scope.Kind == "report" {
+		if rep := s.reg.GetReport(scope.Name); rep != nil && !rep.External && rep.TabularViewCells > limit {
+			limit = min(rep.TabularViewCells, reportpkg.MaxTabularViewCells)
+		}
+	}
+	viewCells := max(len(doc.Cells), (maxRow+1)*(maxCol+1))
+	if maxRow > 20000 || maxCol >= maxTabularColumns || viewCells > limit {
 		return "", fmt.Errorf("табличный документ превышает предел просмотра")
 	}
 	bytes := 0
@@ -172,21 +180,28 @@ func (s *Server) publishTabular(w http.ResponseWriter, r *http.Request, scope ta
 		store.items = make(map[string]*tabularResult)
 	}
 	now := time.Now()
-	oldest := ""
+	const maxSnapshots = 16
+	const maxStoredCells = maxSnapshots * reportpkg.DefaultTabularViewCells
+	storedCells := 0
 	for k, v := range store.items {
 		if now.After(v.expires) {
 			delete(store.items, k)
 			continue
 		}
-		if oldest == "" || v.expires.Before(store.items[oldest].expires) {
-			oldest = k
-		}
+		storedCells += v.viewCells
 	}
-	if len(store.items) >= 16 && oldest != "" {
+	for len(store.items) >= maxSnapshots || storedCells+viewCells > maxStoredCells {
+		oldest := ""
+		for k, v := range store.items {
+			if oldest == "" || v.expires.Before(store.items[oldest].expires) {
+				oldest = k
+			}
+		}
+		storedCells -= store.items[oldest].viewCells
 		delete(store.items, oldest)
 	}
 	token := uuid.NewString()
-	store.items[token] = &tabularResult{doc: frozen, scope: scope, owner: owner, expires: now.Add(tabularResultLifetime), generation: s.reg.Generation()}
+	store.items[token] = &tabularResult{doc: frozen, scope: scope, owner: owner, expires: now.Add(tabularResultLifetime), generation: s.reg.Generation(), viewCells: viewCells}
 	tabularLookupLog(r, token, "published")
 	return "/ui/tabular/" + token, nil
 }

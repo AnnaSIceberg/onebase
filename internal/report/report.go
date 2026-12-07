@@ -87,6 +87,9 @@ type FormPeriod struct {
 	End   string `yaml:"end"`
 }
 
+const DefaultTabularViewCells = 100_000
+const MaxTabularViewCells = 250_000
+
 type Report struct {
 	FormPeriod       *FormPeriod       `yaml:"form_period,omitempty"`
 	FormHideVariants bool              `yaml:"form_hide_variants,omitempty"`
@@ -98,6 +101,8 @@ type Report struct {
 	Query            string            `yaml:"query"`
 	ChartProc        string            `yaml:"chart_proc"`
 	ResultProc       string            `yaml:"result_proc,omitempty"`
+	// TabularViewCells opts a built-in report into a larger interactive sheet.
+	TabularViewCells int `yaml:"tabular_view_cells,omitempty"`
 	// MandatoryReadExceptRoles applies only in this built-in report.
 	MandatoryReadExceptRoles []string `yaml:"mandatory_read_except_roles,omitempty"`
 	// SourceRead permits a built-in result procedure to query its listed sources
@@ -454,6 +459,9 @@ func ParseBytes(data []byte) (*Report, error) {
 	var r Report
 	if err := yaml.Unmarshal(data, &r); err != nil {
 		return nil, err
+	}
+	if r.TabularViewCells != 0 && (r.TabularViewCells < DefaultTabularViewCells || r.TabularViewCells > MaxTabularViewCells) {
+		return nil, fmt.Errorf("tabular_view_cells: expected %d to %d", DefaultTabularViewCells, MaxTabularViewCells)
 	}
 	for _, variant := range r.Variants {
 		for name := range variant.ParamDefaults {
