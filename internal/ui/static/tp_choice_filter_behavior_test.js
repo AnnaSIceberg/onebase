@@ -138,7 +138,7 @@ test('the grid reference editor sends row context and never falls back to anothe
  vm.runInContext(managed.slice(editorStart,editorEnd),env.sandbox);
  const container=env.sandbox.document.createElement('div');
  const column={field:'Выбор',refEntity:'Цель',choiceContext:env.context};
- const args={row:1,item:env.rows[1],column,container,commitChanges(){},cancelChanges(){},grid:{getOptions(){return {};}}};
+ const args={item:env.rows[1],column,container,commitChanges(){},cancelChanges(){},grid:{getOptions(){return {};},getActiveCell(){return {row:1,cell:2};}}};
  const editor=new env.sandbox.ObRefEditor('Выбор',[{id:'foreign',_label:'Чужая строка'}],args);
  editor.loadValue(args.item);await new Promise(setImmediate);
  const query=new URLSearchParams(calls[0].split('?')[1]);
@@ -314,6 +314,7 @@ for (const existing of [false,true]) {
   };
   doc.getElementById=id=>ids[id]||null;
   const sel=doc.createElement('select');sel.setAttribute('data-ref-entity','Направления');
+  if (!existing) { sel.isConnected=false; sel._obPickerHost={isConnected:true}; }
   sel.dispatchEvent=()=>{};
   if(existing){const opt=doc.createElement('option');opt.value='remote';opt.text='Старая подпись';sel.appendChild(opt);}
   env.sandbox.Event=class {};
@@ -337,6 +338,11 @@ for (const existing of [false,true]) {
   opt=await select();
   assert.equal(opt.getAttribute('style'),null,'a new unstyled result clears a stale style');
   assert.equal(opt.getAttribute('data-ob-bg'),null);
+  if (!existing) {
+   sel._obPickerHost.isConnected=false;
+   env.sandbox.openRefPicker(sel);await new Promise(setImmediate);
+   assert.equal(ids['_rp-preview'].textContent,undefined,'ignore the server preview after the grid editor is removed');
+  }
  });
 }
 

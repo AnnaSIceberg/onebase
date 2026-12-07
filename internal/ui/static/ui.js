@@ -7081,7 +7081,7 @@ function openRefPicker(selOrId) {
     // старого запроса (тело дочитывается уже после нового ответа) стирал бы
     // свежий результат поиска.
     var responseIsCurrent = function () {
-      if (pickerRequests[parent] !== request || !obChoiceSelectIsLive(sel) ||
+      if (pickerRequests[parent] !== request || !obChoiceSelectIsLive(sel._obPickerHost || sel) ||
           !obChoiceSelectIsLive(modal) || obRefFilterParam(sel) !== filterParam) return false;
       if (!choiceSnapshot) return true;
       var currentSnapshot = obRefChoiceSnapshot(sel);

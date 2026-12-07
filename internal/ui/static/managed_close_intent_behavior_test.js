@@ -2016,6 +2016,41 @@ test('before-post: no objection continues with the post close intent', async () 
   assert.equal(calls[1].options.body.get('Наименование'), 'Проверено');
 });
 
+test('grid question answer preserves the table and row event context', async () => {
+  const {app, calls} = beforePostRuntime([
+    {ok: true, question: {text: 'Сумма округлена до 330', variants: ['ОК', 'Отмена']}},
+    {ok: true},
+  ]);
+  let dialog;
+  app.context.obOpenQuestion = (question, element, handlers) => { dialog = {question, element, handlers}; };
+
+  await app.context.obFire('Детали', 'ПриИзмененииСтроки', {
+    _tp: 'Детали',
+    _tp_row: '1',
+    _tp_row_number: '2',
+    _tp_col: 'Стоимость',
+    _tp_col_index: '4',
+  });
+  assert.equal(dialog.element, 'Детали');
+  assert.match(dialog.question.text, /330/);
+  await dialog.handlers.onAnswer('ОК', {
+    _question_answer: 'ОК',
+    _question_fields: JSON.stringify({Сумма: '330'}),
+  });
+
+  assert.equal(calls.length, 2);
+  const answer = calls[1].options.body;
+  assert.equal(formEventName(calls[1]), 'Ответ');
+  assert.equal(answer.get('_element'), 'Детали');
+  assert.equal(answer.get('_tp'), 'Детали');
+  assert.equal(answer.get('_tp_row'), '1');
+  assert.equal(answer.get('_tp_row_number'), '2');
+  assert.equal(answer.get('_tp_col'), 'Стоимость');
+  assert.equal(answer.get('_tp_col_index'), '4');
+  assert.equal(answer.get('_question_answer'), 'ОК');
+  assert.deepEqual(JSON.parse(answer.get('_question_fields')), {Сумма: '330'});
+});
+
 test('before-post: question answer re-fires the same event, dismiss cancels', async () => {
   const opened = [];
   const {app, calls} = beforePostRuntime([
