@@ -487,6 +487,10 @@ func tabularAttribute(form *metadata.FormModule, entity *metadata.Entity, name s
 }
 
 type reportDSLQueryReadsKey struct{}
+type reportDSLQueryReads struct {
+	allowed               map[string]bool
+	withoutMandatoryScope map[string]bool
+}
 
 func reportMandatoryReadContext(ctx context.Context, rep *reportpkg.Report) context.Context {
 	if rep.External {
@@ -496,26 +500,33 @@ func reportMandatoryReadContext(ctx context.Context, rep *reportpkg.Report) cont
 }
 
 func reportDSLQueryContext(ctx context.Context, rep *reportpkg.Report) context.Context {
-	if _, inherited := ctx.Value(reportDSLQueryReadsKey{}).(map[string]bool); inherited {
-		ctx = context.WithValue(ctx, reportDSLQueryReadsKey{}, map[string]bool(nil))
-	}
+	var reads reportDSLQueryReads
 	user := auth.UserFromContext(ctx)
-	if rep.External || len(rep.SourceRead) == 0 || user == nil || user.IsAdmin {
+	if !rep.External && len(rep.SourceRead) > 0 && user != nil && !user.IsAdmin && user.Has("report", rep.Name, "run") {
+		reads.allowed = make(map[string]bool)
+		reads.withoutMandatoryScope = make(map[string]bool)
+		for role, sources := range rep.SourceRead {
+			if !user.HasAnyRole([]string{role}) {
+				continue
+			}
+			grantedByRole := make(map[string]bool, len(sources))
+			for _, source := range sources {
+				key := strings.ToLower(strings.TrimSpace(source))
+				grantedByRole[key] = true
+				reads.allowed[key] = true
+			}
+			for _, source := range rep.SourceReadWithoutMandatoryScope[role] {
+				key := strings.ToLower(strings.TrimSpace(source))
+				if grantedByRole[key] {
+					reads.withoutMandatoryScope[key] = true
+				}
+			}
+		}
+	}
+	if len(reads.allowed) == 0 && ctx.Value(reportDSLQueryReadsKey{}) == nil {
 		return ctx
 	}
-	allowed := make(map[string]bool)
-	for role, sources := range rep.SourceRead {
-		if !user.HasAnyRole([]string{role}) {
-			continue
-		}
-		for _, source := range sources {
-			allowed[strings.ToLower(strings.TrimSpace(source))] = true
-		}
-	}
-	if len(allowed) == 0 {
-		return ctx
-	}
-	return context.WithValue(ctx, reportDSLQueryReadsKey{}, allowed)
+	return context.WithValue(ctx, reportDSLQueryReadsKey{}, reads)
 }
 
 type tabularReportDocument struct {

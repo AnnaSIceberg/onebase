@@ -32,7 +32,7 @@ func reportChoiceSourceRead(ctx context.Context, target *metadata.Entity) bool {
 }
 
 func (p reportParamUI) ChoiceContext(reportName string, allParams ...[]reportpkg.Param) string {
-	if !p.NativeChoice && !p.DocumentChoice && len(p.Choice.ChoiceFilter) == 0 && p.Choice.ChoiceLabelSuffix == "" {
+	if !p.NativeChoice && !p.DocumentChoice && len(p.Choice.ChoiceFilter) == 0 && p.Choice.ChoiceLabelSuffix == "" && p.Choice.ChoiceOrderBy == "" {
 		return ""
 	}
 	sources := map[string]string{}
@@ -185,6 +185,10 @@ func (s *Server) reportReferenceOptions(ctx context.Context, p reportpkg.Param, 
 		return nil, err
 	}
 	listParams := storage.ListParams{Limit: refPickerDefaultLimit, ChoicePredicates: predicates}
+	if p.ChoiceMultiple {
+		listParams.Limit = storage.MaxListPageSize
+	}
+	applyReportChoiceOrder(ctx, p, target, &listParams)
 	if access.ReportOutputLabelProtected(target) {
 		listParams.Sort, listParams.Dir = "id", "asc"
 	}
@@ -192,13 +196,19 @@ func (s *Server) reportReferenceOptions(ctx context.Context, p reportpkg.Param, 
 	if err != nil {
 		return nil, err
 	}
-	selected := refValueString(values[p.Name])
-	if selected != "" {
-		id, err := uuid.Parse(selected)
-		if err == nil {
+	selected, _ := reportSelectedReferences(p, values[p.Name])
+	if len(selected) != 0 {
+		listed := make(map[string]bool, len(rows))
+		for _, row := range rows {
+			listed[refValueString(row["id"])] = true
+		}
+		for _, id := range selected {
+			if listed[id.String()] {
+				continue
+			}
 			allowed, err := s.reportChoiceSelectedAllowedWithParams(ctx, target, id, storage.ListParams{ChoicePredicates: predicates})
 			if err == nil && allowed {
-				rows = s.appendSelectedRefOptions(ctx, rows, target, []string{selected})
+				rows = s.appendSelectedRefOptions(ctx, rows, target, []string{id.String()})
 			}
 		}
 	}
@@ -235,7 +245,7 @@ func (s *Server) resolveReportChoiceRequest(r *http.Request, target *metadata.En
 		return nil, fmt.Errorf("invalid report choice target")
 	}
 	documentChoice := target.Kind == metadata.KindDocument && p.FormReferenceChoice != ""
-	if !documentChoice && !s.reportUsesNativeChoice(r.Context(), target.Name) && len(p.ChoiceFilter) == 0 && p.ChoiceLabelSuffix == "" {
+	if !documentChoice && !s.reportUsesNativeChoice(r.Context(), target.Name) && len(p.ChoiceFilter) == 0 && p.ChoiceLabelSuffix == "" && p.ChoiceOrderBy == "" {
 		return nil, fmt.Errorf("invalid report choice target")
 	}
 	if _, ok := q["row_id"]; ok {
@@ -304,7 +314,7 @@ func (s *Server) validateReportChoiceValues(ctx context.Context, rep *reportpkg.
 		return err
 	}
 	for _, p := range rep.Params {
-		if len(p.ChoiceFilter) == 0 && p.FormReferenceChoice == "" {
+		if len(p.ChoiceFilter) == 0 && p.FormReferenceChoice == "" && !p.ChoiceMultiple {
 			continue
 		}
 		target := s.reg.GetEntity(strings.TrimPrefix(p.Type, "reference:"))
@@ -315,24 +325,69 @@ func (s *Server) validateReportChoiceValues(ctx context.Context, rep *reportpkg.
 		if err != nil {
 			return err
 		}
-		selected := refValueString(values[p.Name])
-		if selected == "" {
-			continue
-		}
-		id, err := uuid.Parse(selected)
+		selected, err := reportSelectedReferences(p, values[p.Name])
 		if err != nil {
 			return fmt.Errorf("invalid report choice: %s", p.Name)
 		}
 		choiceCtx := s.reportChoiceSourceContext(ctx, rep, p, target)
-		allowed, err := s.reportChoiceSelectedAllowedWithParams(choiceCtx, target, id, storage.ListParams{ChoicePredicates: predicates})
-		if err != nil {
-			return err
-		}
-		if !allowed {
-			return fmt.Errorf("report parameter does not match its choice filter: %s", p.Name)
+		for _, id := range selected {
+			allowed, err := s.reportChoiceSelectedAllowedWithParams(choiceCtx, target, id, storage.ListParams{ChoicePredicates: predicates})
+			if err != nil {
+				return err
+			}
+			if !allowed {
+				return fmt.Errorf("report parameter does not match its choice filter: %s", p.Name)
+			}
 		}
 	}
 	return nil
+}
+
+func reportSelectedReferences(p reportpkg.Param, value any) ([]uuid.UUID, error) {
+	if !p.ChoiceMultiple {
+		text := refValueString(value)
+		if text == "" {
+			return nil, nil
+		}
+		id, err := uuid.Parse(text)
+		return []uuid.UUID{id}, err
+	}
+	items, alreadyParsed := value.([]any)
+	if !alreadyParsed {
+		parsed, err := reportpkg.ParseParamValue(refValueString(value), p, reportpkg.ParamParseForm)
+		if err != nil {
+			return nil, err
+		}
+		items, _ = parsed.([]any)
+	}
+	ids := make([]uuid.UUID, 0, len(items))
+	for _, item := range items {
+		id, err := uuid.Parse(refValueString(item))
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
+func (p reportParamUI) SelectedReferences(value any) map[string]bool {
+	ids, _ := reportSelectedReferences(p.Choice, value)
+	selected := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		selected[id.String()] = true
+	}
+	return selected
+}
+
+func applyReportChoiceOrder(ctx context.Context, p reportpkg.Param, target *metadata.Entity, params *storage.ListParams) {
+	if p.ChoiceOrderBy == "" {
+		return
+	}
+	f, ok := entityFieldByName(target, p.ChoiceOrderBy)
+	if ok && !f.PII && !f.ReportPII && !access.ListPrivateFields(auth.UserFromContext(ctx), target)[strings.ToLower(f.Name)] {
+		params.Sort, params.Dir = f.Name, "asc"
+	}
 }
 
 // Reports search history, including inactive records. Selected/source/suffix

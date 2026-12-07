@@ -4028,6 +4028,13 @@ const tplReport = `
 {{end}}
 {{define "report-reference-param"}}
   {{$page := .Page}}{{$p := .Input}}{{$pname := $p.Name}}{{$pval := str (index $page.ParamValues $pname)}}
+  {{if $p.Choice.ChoiceMultiple}}
+        {{$selected := $p.SelectedReferences (index $page.ParamValues $pname)}}
+        <input type="hidden" name="__has.{{$pname}}" value="1">
+        <select name="{{$pname}}" id="rp-{{$pname}}" aria-label="{{$p.Label}}" multiple size="5" style="width:100%">
+          {{range $p.Opts}}<option value="{{index . "id"}}"{{refOptionStyle .}}{{if index $selected (str (index . "id"))}} selected{{end}}>{{index . "_label"}}</option>{{end}}
+        </select>
+  {{else}}
         <div style="display:flex;gap:4px;align-items:center">
           <select name="{{$pname}}" id="rp-{{$pname}}" style="flex:1;min-width:0" data-ref-entity="{{$p.RefEntity}}" data-ref-empty-label="{{t $page.Lang "— все —"}}"{{refPickAttrs (not $p.NativeChoice) $p.ChoiceShowDeleted}}{{with $p.ChoiceContext $page.Report.Name $page.Report.Params}} data-ref-choice-context="{{.}}"{{end}}>
             <option value="">{{t $page.Lang "— все —"}}</option>
@@ -4038,6 +4045,7 @@ const tplReport = `
           <button type="button" data-ob-ref-picker="rp-{{$pname}}" style="padding:6px 10px;border:1px solid #e2e8f0;border-radius:7px;background:#f8fafc;cursor:pointer;font-size:13px;flex-shrink:0" title="{{t $page.Lang "Выбрать из списка"}}">...</button>
           <button type="button" data-ob-ref-current="rp-{{$pname}}" style="padding:6px 9px;border:1px solid #e2e8f0;border-radius:7px;background:#f8fafc;cursor:pointer;font-size:13px;flex-shrink:0" title="{{t $page.Lang "Открыть карточку"}}">🔍</button>
         </div>
+  {{end}}
 {{end}}
 {{define "report-param-grid"}}
   {{$page := .Page}}

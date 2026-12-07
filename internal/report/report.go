@@ -19,6 +19,10 @@ type Param struct {
 	// помеченные на удаление (`choice_show_deleted`). nil — показывать с
 	// отметкой: параметр отчёта ищет по истории, а не вводит данные.
 	ChoiceShowDeleted *bool `yaml:"choice_show_deleted"`
+	// ChoiceMultiple accepts a list of catalog references for an IN condition.
+	ChoiceMultiple bool `yaml:"choice_multiple,omitempty"`
+	// ChoiceOrderBy sets an ascending field order for this report's picker.
+	ChoiceOrderBy string `yaml:"choice_order_by,omitempty"`
 	// ChoiceFilter связывает ссылочный выбор с другими параметрами отчёта.
 	// Пустой ведущий параметр не ограничивает выбор (поиск по всем филиалам).
 	ChoiceFilter []ParamChoiceFilter `yaml:"choice_filter,omitempty"`
@@ -98,6 +102,9 @@ type Report struct {
 	// SourceRead permits a built-in result procedure to query its listed sources
 	// for the named roles. It grants no direct object permission.
 	SourceRead map[string][]string `yaml:"source_read,omitempty"`
+	// SourceReadWithoutMandatoryScope names a subset of SourceRead for each role.
+	// Only result procedure queries use the exception. Role policies still apply.
+	SourceReadWithoutMandatoryScope map[string][]string `yaml:"source_read_without_mandatory_scope,omitempty"`
 	// FixedQuerySourceRead grants access to explicitly named sources of the
 	// built-in report query, including separately named table parts.
 	FixedQuerySourceRead map[string][]string `yaml:"fixed_query_source_read,omitempty"`

@@ -206,13 +206,24 @@ func reportParamPresenceKey(name string) string { return "__has." + name }
 // маркера «снял галку» неотличимо от «не задавал», и умолчание true возвращало
 // бы галку на место сразу после того, как её сняли.
 func reportParamRequestValue(r *http.Request, p reportpkg.Param) (string, bool) {
-	if val, ok := requestFormValue(r, p.Name); ok {
+	value := func(name string) (string, bool) {
+		val, ok := requestFormValue(r, name)
+		if ok && p.ChoiceMultiple {
+			items, posted := r.PostForm[name]
+			if !posted {
+				items = r.Form[name]
+			}
+			val = strings.Join(items, ",")
+		}
+		return val, ok
+	}
+	if val, ok := value(p.Name); ok {
 		return val, true
 	}
 	// DSL structures sent by ui.открытьФорму serialize their keys in lowercase.
 	name := strings.ToLower(p.Name)
 	if name != p.Name {
-		if val, ok := requestFormValue(r, name); ok {
+		if val, ok := value(name); ok {
 			return val, true
 		}
 	}
@@ -1037,6 +1048,9 @@ func (s *Server) reportExportParamValues(ctx context.Context, r *http.Request, r
 			continue
 		}
 		val := qs.Get(p.Name)
+		if p.ChoiceMultiple {
+			val = strings.Join(qs[p.Name], ",")
+		}
 		if _, ok := qs[p.Name]; !ok {
 			d, derr := reportParamDefault(p, s.constantResolver(ctx))
 			if derr != nil {

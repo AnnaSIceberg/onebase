@@ -6664,7 +6664,14 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 			normalizeDate := tr.sqliteDateParamComparedToField(tr.pos)
 			utcDate := normalizeDate && tr.useSQLiteUTCDateKey(tr.sqliteDateParamField(tr.pos))
 			tr.advance()
-			if normalizeDate {
+			list, isList := tr.paramValues[t.val].([]any)
+			if isList && tr.nullCheckTripleAhead() {
+				if len(list) == 0 {
+					tr.emit("NULL")
+				} else {
+					tr.emit("1")
+				}
+			} else if normalizeDate {
 				tr.emit(tr.addSQLiteDateParam(t.val, utcDate))
 			} else if tr.emptyRefParamAt(tr.pos - 1) {
 				tr.emit("NULL")
