@@ -2211,7 +2211,22 @@ window.obManagedApplyHints = obManagedApplyHints;
       releaseUnusedIdleResult();
       if (data.question && !beforePostSnapshot(snapshot)) {
         if (window.obOpenTabularQuestion && window.obOpenTabularQuestion(data.question, elementName, snapshot.eventName, extraParams, fireFormEvent)) return;
-        if (window.obOpenQuestion) window.obOpenQuestion(data.question, elementName);
+        if (window.obOpenQuestion) {
+          if (extraParams && extraParams._tp) {
+            // Ответ должен указать ту же таблицу и строку, что и исходное событие.
+            var tableContext = {};
+            ['_tp', '_tp_row', '_tp_row_number', '_tp_col', '_tp_col_index', '_tp_selected'].forEach(function(key){
+              if (Object.prototype.hasOwnProperty.call(extraParams, key)) tableContext[key] = extraParams[key];
+            });
+            window.obOpenQuestion(data.question, elementName, {
+              onAnswer: function(variant, fields){
+                return fireFormEvent(elementName, 'Ответ', Object.assign({}, fields || {_question_answer: variant}, tableContext));
+              }
+            });
+          } else {
+            window.obOpenQuestion(data.question, elementName);
+          }
+        }
         return;
       }
       if (data.question && beforePostSnapshot(snapshot) && beforePostState) {
