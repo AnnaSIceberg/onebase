@@ -5429,6 +5429,7 @@ function openItemPicker(payload, elementName, eventContext, request) {
   var tbody = document.createElement('tbody');
   function rowText(r) {
     return cols.map(function (c) {
+      if (c.type === 'image') return '';
       var v = (r.data || {})[c.name];
       return v == null ? '' : String(v);
     }).join(' ').toLowerCase();
@@ -5449,7 +5450,8 @@ function openItemPicker(payload, elementName, eventContext, request) {
     cb.type = single ? 'radio' : 'checkbox';
     if (single) cb.name = '_ip-choice';
     cb.className = '_ip-cb';
-    if (!single && (cfg.checkAll || (r.checked && (!searchResponse || cfg.resetChecks)))) cb.checked = true;
+    if ((single && !noSelect && !searchResponse && r.checked) ||
+        (!single && (cfg.checkAll || (r.checked && (!searchResponse || cfg.resetChecks))))) cb.checked = true;
     cb.onchange = function () {
       if (serverMode) rememberRow(tr);
       updateCounter();
@@ -5485,6 +5487,15 @@ function openItemPicker(payload, elementName, eventContext, request) {
         inp.setAttribute('data-col', c.name);
         inp.style.cssText = 'width:90px;padding:3px 6px';
         td.appendChild(inp);
+      } else if (c.type === 'image') {
+        if (typeof v === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v)) {
+          var preview = document.createElement('img');
+          preview.src = '/ui/attachments/' + v + '/download';
+          preview.alt = c.title || c.name;
+          preview.loading = 'lazy';
+          preview.style.cssText = 'display:block;max-width:48px;max-height:36px;object-fit:contain';
+          td.appendChild(preview);
+        }
       } else {
         td.textContent = (v == null ? '' : String(v));
         td.setAttribute('data-col', c.name);
@@ -5600,6 +5611,11 @@ function openItemPicker(payload, elementName, eventContext, request) {
   box.appendChild(foot);
   modal.appendChild(box);
   document.body.appendChild(modal);
+  if (single && !noSelect && !searchResponse) {
+    var initialChoice = checkedRows()[0];
+    var initialRow = initialChoice && initialChoice.closest('tr');
+    if (initialRow && initialRow.scrollIntoView) initialRow.scrollIntoView({ block: 'nearest' });
+  }
   function checkedRows() {
     return Array.prototype.slice.call(tbody.querySelectorAll('._ip-cb')).filter(function (cb) {
       return cb.checked && (bulkChecks || cb.closest('tr').style.display !== 'none');

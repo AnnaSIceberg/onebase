@@ -42,7 +42,7 @@ type pickerPayload struct {
 type pickerColumn struct {
 	Name     string `json:"name"`
 	Title    string `json:"title"`
-	Type     string `json:"type"`     // string | number | reference
+	Type     string `json:"type"`     // string | number | reference | image (attachment UUID)
 	Editable bool   `json:"editable"` // редактируемое поле (обычно количество)
 }
 
