@@ -4596,7 +4596,12 @@ function obGridColumnWidths(columns) {
     var refEntity = (args.column && args.column.refEntity) || '';
     var refFilter = (args.column && args.column.refFilter) || '';
     var choiceContext = (args.column && args.column.choiceContext) || '';
-    function choiceCarrier() { return window.obTPChoiceCarrier(choiceContext, args.item, args.row, args.container.closest('form'), args.column.field, refEntity, refFilter); }
+    var choiceRow = args.row;
+    if (choiceContext && choiceRow == null) {
+      var activeCell = args.grid.getActiveCell();
+      choiceRow = activeCell && activeCell.row;
+    }
+    function choiceCarrier() { return window.obTPChoiceCarrier(choiceContext, args.item, choiceRow, args.container.closest('form'), args.column.field, refEntity, refFilter); }
     function requestParam() { return choiceContext ? window.obRefChoiceSnapshot(choiceCarrier()).query : filterParam(); }
     var initialFilter = '';
     try {
@@ -4855,7 +4860,7 @@ function obGridColumnWidths(columns) {
       var selEl = document.createElement('select');
       selEl.setAttribute('data-ref-entity', refEntity);
       if (args.column && args.column.refMarked) selEl.setAttribute('data-ref-marked', args.column.refMarked);
-      if(choiceContext) { selEl.setAttribute('data-ref-choice-context',choiceContext); selEl.setAttribute('data-ref-row-id',String(args.row)); selEl._obChoiceRow=args.item; selEl._obChoiceForm=args.container.closest('form'); }
+      if(choiceContext) { selEl.setAttribute('data-ref-choice-context',choiceContext); selEl.setAttribute('data-ref-row-id',String(choiceRow)); selEl._obChoiceRow=args.item; selEl._obChoiceForm=args.container.closest('form'); }
       if (refFilter) selEl.setAttribute('data-ref-filter', refFilter);
       // «+ Создать» в форме подбора включается тем же признаком колонки, что и
       // в автоформе (allow_inline_create у поля ТЧ). Без переноса на временный

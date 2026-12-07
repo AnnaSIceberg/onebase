@@ -138,7 +138,7 @@ test('the grid reference editor sends row context and never falls back to anothe
  vm.runInContext(managed.slice(editorStart,editorEnd),env.sandbox);
  const container=env.sandbox.document.createElement('div');
  const column={field:'Выбор',refEntity:'Цель',choiceContext:env.context};
- const args={row:1,item:env.rows[1],column,container,commitChanges(){},cancelChanges(){},grid:{getOptions(){return {};}}};
+ const args={item:env.rows[1],column,container,commitChanges(){},cancelChanges(){},grid:{getOptions(){return {};},getActiveCell(){return {row:1,cell:2};}}};
  const editor=new env.sandbox.ObRefEditor('Выбор',[{id:'foreign',_label:'Чужая строка'}],args);
  editor.loadValue(args.item);await new Promise(setImmediate);
  const query=new URLSearchParams(calls[0].split('?')[1]);
