@@ -45,6 +45,9 @@ func (s *Server) attachmentsList(w http.ResponseWriter, r *http.Request) {
 	}
 	items := make([]attachmentListItem, 0, len(atts))
 	for _, a := range atts {
+		if s.CheckAttachmentPolicy(r.Context(), &a, "read") != nil {
+			continue
+		}
 		items = append(items, attachmentListItem{Attachment: a, Audio: attachmentAudioType(a.MimeType, a.Filename)})
 	}
 
@@ -120,22 +123,36 @@ func (s *Server) attachmentDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	f, att, err := s.store.OpenAttachment(r.Context(), aid)
+	att, err := s.store.GetAttachment(r.Context(), aid)
 	if err != nil {
 		http.Error(w, s.tr(s.resolveLang(r), "Файл не найден"), 404)
 		return
 	}
-	defer closeRead("загруженный файл", f)
 
 	// Авторизация (защита от IDOR): по умолчанию требуется право ЧТЕНИЯ родителя
 	// — как в REST v2 и DSL. Право «запись» БОЛЬШЕ не даёт скачивание (SEC-02,
 	// #777): раньше «read OR write» позволяло роли «только запись» получить
 	// содержимое любого вложения по UUID. Узкое исключение — предпросмотр
 	// пользователем ТОЛЬКО ЧТО ЗАГРУЖЕННОГО им файла (см. uploaderPreviewAllowed).
-	if !s.rowAllowsOwnerID(r, att.OwnerKind, att.OwnerName, "read", att.OwnerID) &&
-		!s.uploaderPreviewAllowed(r, att) {
+	ownerRead := s.rowAllowsOwnerID(r, att.OwnerKind, att.OwnerName, "read", att.OwnerID)
+	if !ownerRead && !s.uploaderPreviewAllowed(r, att) {
 		http.Error(w, s.tr(s.resolveLang(r), "Нет доступа"), http.StatusForbidden)
 		return
+	}
+
+	if err := s.attachmentDownloadAllowed(r.Context(), att, !ownerRead); err != nil {
+		w.Header().Set("Cache-Control", "private, no-store")
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+	f, _, err := s.store.OpenAttachment(r.Context(), aid)
+	if err != nil {
+		http.Error(w, s.tr(s.resolveLang(r), "Файл не найден"), 404)
+		return
+	}
+	defer closeRead("загруженный файл", f)
+	if entity := s.ownerEntity(att.OwnerKind, att.OwnerName); att.Purpose != "" || (entity != nil && entity.AttachmentAccessHook != "") {
+		w.Header().Set("Cache-Control", "private, no-store")
 	}
 
 	setFileSecurityHeaders(w.Header())
@@ -194,6 +211,10 @@ func (s *Server) attachmentDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := s.CheckAttachmentPolicy(r.Context(), att, "delete"); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
 	if err := s.store.DeleteAttachment(r.Context(), aid); err != nil {
 		s.serverError(w, r, err)
 		return

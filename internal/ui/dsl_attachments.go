@@ -84,6 +84,9 @@ func (s *Server) emailAttachmentPathResolver(ctxFn func() context.Context) inter
 			if accessErr := s.checkDSLRowAccess(ctx, entity, "read", att.OwnerID, nil); accessErr != nil {
 				return "", accessErr
 			}
+			if accessErr := s.CheckAttachmentPolicy(ctx, att, "read"); accessErr != nil {
+				return "", accessErr
+			}
 			storedPath, cleanup, matAtt, matErr := s.store.MaterializeAttachment(ctx, id)
 			if matErr != nil {
 				return "", matErr
@@ -160,8 +163,16 @@ func (s *Server) registerAttachmentBuiltins(vars map[string]any, ctxFn func() co
 		if u := auth.UserFromContext(ctx); u != nil {
 			uploadedBy = u.Login
 		}
-		att, err := s.store.UploadAttachment(ctx, string(entity.Kind), entity.Name, ownerID,
-			name, mimeType, uploadedBy, f, s.attachmentMaxBytes())
+		purpose := ""
+		if len(args) > 3 {
+			var ok bool
+			purpose, ok = args[3].(string)
+			if !ok || len(purpose) > 64 || (purpose != "" && entity.AttachmentAccessHook == "") {
+				return nil, fmt.Errorf("ПрисоединитьФайл: некорректное назначение вложения")
+			}
+		}
+		att, err := s.store.UploadAttachmentWithPurpose(ctx, string(entity.Kind), entity.Name, ownerID,
+			name, mimeType, uploadedBy, f, s.attachmentMaxBytes(), purpose)
 		if err != nil {
 			return nil, fmt.Errorf("ПрисоединитьФайл: %w", err)
 		}
@@ -186,6 +197,9 @@ func (s *Server) registerAttachmentBuiltins(vars map[string]any, ctxFn func() co
 		}
 		items := make([]any, 0, len(atts))
 		for _, a := range atts {
+			if s.CheckAttachmentPolicy(ctx, &a, "read") != nil {
+				continue
+			}
 			items = append(items, interpreter.NewStructFromMap(map[string]any{
 				"ИД":       a.ID.String(),
 				"ИмяФайла": a.Filename,
@@ -215,6 +229,9 @@ func (s *Server) registerAttachmentBuiltins(vars map[string]any, ctxFn func() co
 			return nil, fmt.Errorf("ПутьКВложению: %w", err)
 		}
 		if err := s.checkDSLRowAccess(ctx, entity, "read", att.OwnerID, nil); err != nil {
+			return nil, fmt.Errorf("ПутьКВложению: %w", err)
+		}
+		if err := s.CheckAttachmentPolicy(ctx, att, "read"); err != nil {
 			return nil, fmt.Errorf("ПутьКВложению: %w", err)
 		}
 		p, cleanup, _, err := s.store.MaterializeAttachment(ctx, id)
@@ -256,11 +273,19 @@ func (s *Server) registerAttachmentBuiltins(vars map[string]any, ctxFn func() co
 			if user := auth.UserFromContext(ctx); user != nil && !user.IsAdmin {
 				return nil, fmt.Errorf("УдалитьВложение: постановка в очередь доступна только администратору")
 			}
+			if err := s.CheckAttachmentPolicy(ctx, att, "queue_delete:"+queue); err != nil {
+				return nil, fmt.Errorf("УдалитьВложение: %w", err)
+			}
 			if err := s.store.QueueAttachmentDeletion(ctx, id, queue); err != nil {
 				return nil, fmt.Errorf("УдалитьВложение: %w", err)
 			}
-		} else if err := s.store.DeleteAttachment(ctx, id); err != nil {
-			return nil, fmt.Errorf("УдалитьВложение: %w", err)
+		} else {
+			if err := s.CheckAttachmentPolicy(ctx, att, "delete"); err != nil {
+				return nil, fmt.Errorf("УдалитьВложение: %w", err)
+			}
+			if err := s.store.DeleteAttachment(ctx, id); err != nil {
+				return nil, fmt.Errorf("УдалитьВложение: %w", err)
+			}
 		}
 		return nil, nil
 	})

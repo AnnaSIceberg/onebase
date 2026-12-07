@@ -122,6 +122,12 @@ func (s *Server) publicFileServe(w http.ResponseWriter, r *http.Request) {
 			name = "image"
 		}
 	} else {
+		att, aerr := s.store.GetAttachment(r.Context(), pf.AttachmentID)
+		if aerr != nil || s.CheckAttachmentPolicy(r.Context(), att, "publish") != nil {
+			w.Header().Set("Cache-Control", "no-store")
+			http.NotFound(w, r)
+			return
+		}
 		f, att, aerr := s.store.OpenAttachment(r.Context(), pf.AttachmentID)
 		if aerr != nil {
 			http.NotFound(w, r)

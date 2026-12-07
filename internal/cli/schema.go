@@ -371,6 +371,7 @@ func allSchemas() map[string]map[string]any {
 
 				"write_hook_read_sources": arrayOf(stringSchema("Источник запроса в ПриЗаписи: catalog:Имя или inforeg:Имя")),
 
+				"attachment_access_hook": stringSchema("Функция политики доступа к вложениям Модуль.Функция"),
 				"record_images": map[string]any{
 					"type":                 "object",
 					"description":          "Изображения доступны по праву чтения сохранённой карточки",

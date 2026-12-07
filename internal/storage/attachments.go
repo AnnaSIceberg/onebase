@@ -32,6 +32,8 @@ type Attachment struct {
 	// Loc — где лежит содержимое: 'disk' (по умолчанию/легаси) или 's3'. Пусто в
 	// строке = легаси до появления колонки → трактуется как disk. План 110, этап 2b.
 	Loc string `json:"-"`
+	// Purpose is set by trusted application code and is never accepted from an upload request.
+	Purpose string `json:"-"`
 }
 
 // SanitizeAttachmentName нормализует имя загружаемого файла, пришедшее из
@@ -125,6 +127,9 @@ func (db *DB) EnsureAttachmentTable(ctx context.Context) error {
 	if err := db.AddColumnIfMissing(ctx, "_attachments", "loc", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return fmt.Errorf("attachments: loc: %w", err)
 	}
+	if err := db.AddColumnIfMissing(ctx, "_attachments", "purpose", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return fmt.Errorf("attachments: purpose: %w", err)
+	}
 	return db.ensureAttachmentDeletionQueue(ctx)
 }
 
@@ -132,7 +137,7 @@ func (db *DB) EnsureAttachmentTable(ctx context.Context) error {
 func (db *DB) ListAttachments(ctx context.Context, ownerKind, ownerName string, ownerID uuid.UUID) ([]Attachment, error) {
 	d := db.dialect
 	q := fmt.Sprintf(`
-		SELECT id, owner_kind, owner_name, owner_id, filename, mime_type, size_bytes, uploaded_at, uploaded_by, loc
+		SELECT id, owner_kind, owner_name, owner_id, filename, mime_type, size_bytes, uploaded_at, uploaded_by, loc, purpose
 		FROM _attachments
 		WHERE owner_kind=%s AND owner_name=%s AND owner_id=%s
 		ORDER BY uploaded_at DESC
@@ -157,6 +162,11 @@ func (db *DB) ListAttachments(ctx context.Context, ownerKind, ownerName string, 
 // file_storage=s3) and records metadata. In s3 mode the content is staged to a
 // temp file to bound memory, then uploaded; the row records loc='s3'.
 func (db *DB) UploadAttachment(ctx context.Context, ownerKind, ownerName string, ownerID uuid.UUID, filename, mimeType, uploadedBy string, r io.Reader, maxSizeBytes int64) (Attachment, error) {
+	return db.UploadAttachmentWithPurpose(ctx, ownerKind, ownerName, ownerID, filename, mimeType, uploadedBy, r, maxSizeBytes, "")
+}
+
+// UploadAttachmentWithPurpose records a trusted policy marker atomically with the file metadata.
+func (db *DB) UploadAttachmentWithPurpose(ctx context.Context, ownerKind, ownerName string, ownerID uuid.UUID, filename, mimeType, uploadedBy string, r io.Reader, maxSizeBytes int64, purpose string) (Attachment, error) {
 	if err := writeAllowed(ctx); err != nil {
 		return Attachment{}, err
 	}
@@ -222,12 +232,12 @@ func (db *DB) UploadAttachment(ctx context.Context, ownerKind, ownerName string,
 	}
 
 	q := fmt.Sprintf(`
-			INSERT INTO _attachments (id, owner_kind, owner_name, owner_id, filename, mime_type, size_bytes, uploaded_by, loc)
-			VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+			INSERT INTO _attachments (id, owner_kind, owner_name, owner_id, filename, mime_type, size_bytes, uploaded_by, loc, purpose)
+			VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
 		`, d.Placeholder(1), d.Placeholder(2), d.Placeholder(3), d.Placeholder(4),
-		d.Placeholder(5), d.Placeholder(6), d.Placeholder(7), d.Placeholder(8), d.Placeholder(9))
+		d.Placeholder(5), d.Placeholder(6), d.Placeholder(7), d.Placeholder(8), d.Placeholder(9), d.Placeholder(10))
 	if _, err := db.Exec(ctx, q,
-		idArg(d, id), ownerKind, ownerName, idArg(d, ownerID), filename, mimeType, n, uploadedBy, loc,
+		idArg(d, id), ownerKind, ownerName, idArg(d, ownerID), filename, mimeType, n, uploadedBy, loc, purpose,
 	); err != nil {
 		compensate()
 		return Attachment{}, err
@@ -290,7 +300,7 @@ func stagePutAttachmentS3(ctx context.Context, store BlobObjectStore, key, mime 
 func (db *DB) GetAttachment(ctx context.Context, id uuid.UUID) (*Attachment, error) {
 	d := db.dialect
 	q := fmt.Sprintf(`
-		SELECT id, owner_kind, owner_name, owner_id, filename, mime_type, size_bytes, uploaded_at, uploaded_by, loc
+		SELECT id, owner_kind, owner_name, owner_id, filename, mime_type, size_bytes, uploaded_at, uploaded_by, loc, purpose
 		FROM _attachments WHERE id=%s
 	`, d.Placeholder(1))
 	row := db.QueryRow(ctx, q, idArg(d, id))
@@ -529,7 +539,7 @@ func scanAttachment(row attachmentScanner) (*Attachment, error) {
 	var idStr, ownerIDStr string
 	var uploadedAtRaw any
 	var a Attachment
-	if err := row.Scan(&idStr, &a.OwnerKind, &a.OwnerName, &ownerIDStr, &a.Filename, &a.MimeType, &a.SizeBytes, &uploadedAtRaw, &a.UploadedBy, &a.Loc); err != nil {
+	if err := row.Scan(&idStr, &a.OwnerKind, &a.OwnerName, &ownerIDStr, &a.Filename, &a.MimeType, &a.SizeBytes, &uploadedAtRaw, &a.UploadedBy, &a.Loc, &a.Purpose); err != nil {
 		return nil, err
 	}
 	if err := validateAttachmentOwnerName(a.OwnerName); err != nil {
