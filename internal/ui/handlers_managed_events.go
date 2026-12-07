@@ -1559,6 +1559,18 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 		tpDBBefore = s.tablePartRowsFromDB(dslCtx, entity, obj.ID)
 	}
 
+	// Функция сверяет отправленное состояние формы с записью. До первого
+	// вызова сравнение не выполняется и не добавляет запросов к обычным формам.
+	vars["Модифицированность"] = interpreter.ReadOnlyBuiltinFunc(func(args []any, _ string, _ int) (any, error) {
+		if len(args) != 0 {
+			return nil, fmt.Errorf("Модифицированность: параметры не поддерживаются")
+		}
+		if thisObj.saved {
+			return transientManagedFormDirty(obj, thisObj.lastSavedFields, thisObj.lastSavedTableParts, formViewStateFields(form, entity)), nil
+		}
+		return s.managedCloseStateDirtyWithRows(txState.Ctx(), entity, form, obj, fieldsBefore, tpBefore, tpDBBefore), nil
+	})
+
 	// Выполнение процедуры. Ошибка DSL отдаётся в JSON, не как 500 —
 	// клиент покажет красный баннер и не закроет форму.
 	var runErr error

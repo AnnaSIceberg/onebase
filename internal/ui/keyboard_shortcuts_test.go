@@ -594,12 +594,13 @@ func TestManagedNoGridShortcutsAndReadOnlyRender(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		name, marker       string
-		readOnly, canWrite bool
+		name, marker               string
+		readOnly, canWrite, legacy bool
 	}{
 		{name: "element readonly", readOnly: true, canWrite: true, marker: "1"},
 		{name: "permission readonly", readOnly: false, canWrite: false, marker: "1"},
 		{name: "editable", readOnly: false, canWrite: true, marker: "0"},
+		{name: "operator readonly", readOnly: true, canWrite: true, marker: "1", legacy: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			el := &metadata.FormElement{
@@ -611,7 +612,7 @@ func TestManagedNoGridShortcutsAndReadOnlyRender(t *testing.T) {
 				},
 			}
 			ctx := map[string]any{
-				"Entity": ent, "CanWrite": tc.canWrite,
+				"Entity": ent, "CanWrite": tc.canWrite, "LegacyEntityUI": tc.legacy,
 				"TablePartRows": map[string][]map[string]any{"Строки": {{"Товар": "A"}}},
 				"TPRefOptions":  map[string]any{},
 				"TPEnumLabels":  map[string]map[string]map[string]string{},
@@ -664,21 +665,30 @@ func TestManagedNoGridShortcutsAndReadOnlyRender(t *testing.T) {
 				style, _ := keyboardHTMLAttr(node, "style")
 				return node.Type == html.ElementNode && node.Data == "button" && strings.Contains(style, "margin:0 0 12px")
 			})
-			if field == nil || remove == nil || add == nil {
-				t.Fatal("rendered NoGrid table lost a field or structural button")
+			if field == nil {
+				t.Fatal("rendered NoGrid table lost a field")
 			}
 			wantDisabled := tc.marker == "1"
+			wantRowButtons := tc.legacy || !wantDisabled
+			if (remove != nil) != wantRowButtons || (add != nil) != wantRowButtons {
+				t.Fatalf("row buttons present: add=%v remove=%v, want %v", add != nil, remove != nil, wantRowButtons)
+			}
+			_, noDeleteCol := keyboardHTMLAttr(table, "data-ob-no-delete-col")
+			if noDeleteCol == wantRowButtons {
+				t.Errorf("no-delete-column marker=%v, want %v", noDeleteCol, !wantRowButtons)
+			}
 			_, fieldDisabled := keyboardHTMLAttr(field, "disabled")
 			if fieldDisabled != wantDisabled {
 				t.Errorf("field disabled=%v, want %v", fieldDisabled, wantDisabled)
 			}
 			for label, node := range map[string]*html.Node{"remove": remove, "add": add} {
+				if node == nil {
+					continue
+				}
 				_, disabled := keyboardHTMLAttr(node, "disabled")
 				if disabled != wantDisabled {
 					t.Errorf("%s disabled=%v, want %v", label, disabled, wantDisabled)
 				}
-			}
-			for label, node := range map[string]*html.Node{"remove": remove, "add": add} {
 				_, hasShortcut := keyboardHTMLAttr(node, "aria-keyshortcuts")
 				if hasShortcut == wantDisabled {
 					t.Errorf("%s shortcut marker present=%v for readonly=%v", label, hasShortcut, wantDisabled)

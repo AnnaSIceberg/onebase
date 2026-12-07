@@ -371,6 +371,23 @@ func allSchemas() map[string]map[string]any {
 
 				"write_hook_read_sources": arrayOf(stringSchema("Источник запроса в ПриЗаписи: catalog:Имя или inforeg:Имя")),
 
+				"record_images": map[string]any{
+					"type":                 "object",
+					"description":          "Изображения доступны по праву чтения сохранённой карточки",
+					"additionalProperties": false,
+					"properties": map[string]any{
+						"legacy": map[string]any{
+							"type":                 "object",
+							"additionalProperties": false,
+							"required":             []string{"image_field", "path_field", "directory_env"},
+							"properties": map[string]any{
+								"image_field":   stringSchema("Поле типа image"),
+								"path_field":    stringSchema("Строковое поле с именем архивного файла"),
+								"directory_env": stringSchema("Имя переменной с абсолютным путём к каталогу архива"),
+							},
+						},
+					},
+				},
 				"audio_player":   boolSchema("Аудиоплеер вместо общей панели вложений; по умолчанию false"),
 				"hierarchical":   map[string]any{"type": "boolean"},
 				"hierarchy_kind": stringSchema("folders_and_items|items_only"),
@@ -780,6 +797,7 @@ func managedFormSchema() map[string]any {
 					"instance_context":            boolSchema("Выдать подписанный контекст экземпляра управляемой формы для ИдЭкземпляраФормы()"),
 					"write_actions_readonly_when": stringSchema("При истинном условии блокировать стандартные команды записи и проведения управляемой формы объекта"),
 					"order_by":                    arrayOf(stringSchema("Реквизит порядка по умолчанию формы kind: list, необязательный суффикс desc")),
+					"list_wrap_columns":           boolSchema("Перенос текста в колонках стандартного списка и дерева, без изменения сохранённых ширин"),
 					"row_style": map[string]any{"type": "object", "properties": map[string]any{
 						"background_from": stringSchema("Путь цвета фона"), "bold_from": stringSchema("Путь признака жирного"), "color_from": stringSchema("Путь цвета текста"),
 						"rules": arrayOf(map[string]any{"type": "object", "properties": map[string]any{"field": stringSchema("Путь значения"), "equals": stringSchema("Литерал или @ТекущийПользователь (ID учётки)"), "background": stringSchema("#RGB/#RRGGBB"), "color": stringSchema("#RGB/#RRGGBB"), "bold": boolSchema("Жирный шрифт")}}),

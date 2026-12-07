@@ -70,3 +70,20 @@ test('скрытый контейнер (ширина 0) решение не п�
   const g = grid([{id: 'День1', width: 30, obWidth: 52}]);
   assert.equal(obGridKeepDeclaredWidths(g, 0), false);
 });
+
+test('зазор помещающейся сетки занимают данные, а не скрытая или служебная колонка', () => {
+  const g = grid([
+    {id: 'N', width: 30, obWidth: 30, obRowNumber: true, resizable: false},
+    {id: 'Работа', width: 574, obWidth: 574, resizable: true},
+    {id: 'Стоим3', width: 77, obWidth: 77, resizable: true},
+    {id: 'Скрыто', width: 40, obWidth: 40, resizable: true, hidden: true},
+  ]);
+  g.autosizeColumns = function() {};
+  obGridAutosize(g, 723);
+  assert.deepEqual(g.columns.map(c => c.width), [30, 574, 119, 40]);
+  assert.equal(g.columns[2].obWidth, 77);
+  obGridAutosize(g, 694);
+  assert.deepEqual(g.columns.map(c => c.width), [30, 574, 90, 40]);
+  obGridAutosize(g);
+  assert.deepEqual(g.columns.map(c => c.width), [30, 574, 77, 40]);
+});

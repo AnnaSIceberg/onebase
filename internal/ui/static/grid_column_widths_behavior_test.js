@@ -17,6 +17,7 @@ function mountedGrid(cols, savedWidths) {
   };
   const div = {
     offsetParent: {}, parentNode: {querySelector() { return reset; }},
+    closest() { return null; },
     getAttribute(name) { return attrs[name] || null; },
     addEventListener() {}, querySelectorAll() { return []; }, contains() { return false; }
   };

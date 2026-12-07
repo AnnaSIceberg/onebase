@@ -50,7 +50,10 @@ func ValidateParamChoices(rep *Report, entities []*metadata.Entity) error {
 			}
 			group[e.Name] = true
 		}
-		if len(p.ChoiceFilter) == 0 && p.ChoiceLabelSuffix == "" {
+		if p.ChoiceMultiple && (p.FormReferenceChoice != "" || p.SaveInPreset || p.Context != nil || p.DefaultIfUserCard != nil) {
+			return fmt.Errorf("parameter %s: choice_multiple requires an independent catalog parameter", p.Name)
+		}
+		if len(p.ChoiceFilter) == 0 && p.ChoiceLabelSuffix == "" && !p.ChoiceMultiple && p.ChoiceOrderBy == "" {
 			continue
 		}
 		if !strings.HasPrefix(p.Type, "reference:") {
@@ -59,6 +62,12 @@ func ValidateParamChoices(rep *Report, entities []*metadata.Entity) error {
 		e := byEntity[strings.ToLower(strings.TrimPrefix(p.Type, "reference:"))]
 		if e == nil || e.Kind != metadata.KindCatalog {
 			return fmt.Errorf("parameter %s: choice target must be a catalog", p.Name)
+		}
+		if p.ChoiceOrderBy != "" {
+			f := field(e, p.ChoiceOrderBy)
+			if f == nil || (f.Type != metadata.FieldTypeString && f.Type != metadata.FieldTypeNumber) {
+				return fmt.Errorf("parameter %s: choice_order_by must name a string or number field", p.Name)
+			}
 		}
 		for _, c := range p.ChoiceFilter {
 			if c.ExcludeIfReferencedBy != "" {
@@ -72,7 +81,7 @@ func ValidateParamChoices(rep *Report, entities []*metadata.Entity) error {
 			}
 			f := field(e, c.Field)
 			src, ok := byParam[c.Param]
-			if f == nil || f.RefEntity == "" || !ok || !strings.EqualFold(src.Type, "reference:"+f.RefEntity) {
+			if f == nil || f.RefEntity == "" || !ok || src.ChoiceMultiple || !strings.EqualFold(src.Type, "reference:"+f.RefEntity) {
 				return fmt.Errorf("parameter %s: invalid choice field/parameter %s/%s", p.Name, c.Field, c.Param)
 			}
 		}

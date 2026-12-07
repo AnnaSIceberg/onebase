@@ -65,6 +65,18 @@ func formTextareaRows(el *metadata.FormElement, legacy any) int {
 	return 5
 }
 
+func formGroupHorizontal(el *metadata.FormElement, legacy any) bool {
+	if legacy != true && el.Enhanced != nil {
+		switch el.Enhanced.Orientation {
+		case "horizontal":
+			return true
+		case "vertical":
+			return false
+		}
+	}
+	return el.Orientation == "horizontal"
+}
+
 func enhancedTableLayout(el *metadata.FormElement, legacy any) *metadata.FormElement {
 	if legacy == true || el.Enhanced == nil {
 		return el
@@ -72,6 +84,9 @@ func enhancedTableLayout(el *metadata.FormElement, legacy any) *metadata.FormEle
 	layout := *el
 	if el.Enhanced.Height > 0 && el.Enhanced.Height <= metadata.FormLayoutMaxSize {
 		layout.Height = el.Enhanced.Height
+	}
+	if el.Enhanced.Rows > 0 {
+		layout.Rows = el.Enhanced.Rows
 	}
 	layout.FitWindow = layout.FitWindow || el.Enhanced.FitWindow
 	return &layout
@@ -179,7 +194,7 @@ const tplManagedForm = `
   </div>
   {{end}}
 {{else if eq (str $el.Kind) "ГруппаФормы"}}
-  <fieldset class="form-group-box{{if eq $el.Orientation "horizontal"}} managed-group-horizontal{{end}}{{if $el.ScrollX}} managed-group-scrollx{{end}}{{if $el.CompactRow}} managed-group-compact-row{{end}}{{if elEqualColumns $ctx $el}} ob-equal-columns{{end}}{{if $el.EqualColumnsWhen}} ob-equal-columns-conditional{{end}}{{if $el.Frameless}} ob-group-plain{{end}}"{{if $el.FitWindow}} data-ob-fit-group="1"{{end}}{{if hasHandler $el "ПослеОткрытия"}} data-ob-after-open="{{$el.Name}}"{{end}} data-ob-el="{{$el.Name}}"{{with elPath $ctx $el}} data-ob-el-path="{{.}}"{{end}}{{if $el.HiddenWhen}} data-ob-hidden-group="1"{{if elHiddenStyle $ctx $el}} disabled{{end}}{{end}} style="{{elHiddenStyle $ctx $el}}{{if $el.Frameless}}border:0;padding:0;margin:0;min-width:0;{{else}}border:1px solid var(--ob-form-standard-border,#e2e8f0);border-radius:8px;padding:12px 14px;margin-bottom:14px;{{elGroupBorderColor $el}}{{end}}{{elPanelBackground $el}}{{elLayout $el}}">
+  <fieldset class="form-group-box{{if and (not $ctx.LegacyEntityUI) $el.Enhanced $el.Enhanced.Compact}} ob-compact-section{{end}}{{if and (not $ctx.LegacyEntityUI) $el.Enhanced $el.Enhanced.CompactLabels}} ob-compact-labels{{end}}{{if formGroupHorizontal $el $ctx.LegacyEntityUI}} managed-group-horizontal{{end}}{{if $el.ScrollX}} managed-group-scrollx{{end}}{{if $el.CompactRow}} managed-group-compact-row{{end}}{{if elEqualColumns $ctx $el}} ob-equal-columns{{end}}{{if $el.EqualColumnsWhen}} ob-equal-columns-conditional{{end}}{{if $el.Frameless}} ob-group-plain{{end}}"{{if $el.FitWindow}} data-ob-fit-group="1"{{end}}{{if hasHandler $el "ПослеОткрытия"}} data-ob-after-open="{{$el.Name}}"{{end}} data-ob-el="{{$el.Name}}"{{with elPath $ctx $el}} data-ob-el-path="{{.}}"{{end}}{{if $el.HiddenWhen}} data-ob-hidden-group="1"{{if elHiddenStyle $ctx $el}} disabled{{end}}{{end}} style="{{elHiddenStyle $ctx $el}}{{if $el.Frameless}}border:0;padding:0;margin:0;min-width:0;{{else}}border:1px solid var(--ob-form-standard-border,#e2e8f0);border-radius:8px;padding:12px 14px;margin-bottom:14px;{{elGroupBorderColor $el}}{{end}}{{elPanelBackground $el}}{{elLayout $el}}">
     {{/* frame: false — только раскладка: без рамки, отступов и заголовка. */}}
     {{if and $el.TitleMap (not $el.Frameless)}}<legend class="ob-group-title" style="{{groupTitleStyle $ctx.Form}}padding:0 6px;font-size:13px">{{fieldTitleRU $el.TitleMap $el.Name}}</legend>{{end}}
     <div class="managed-group-body">
@@ -205,7 +220,8 @@ const tplManagedForm = `
   {{/* equal_height — область страниц высотой с самую высокую (obEqualizeTabs);
        fit_window — страницы занимают остаток окна, рамка формы без прокрутки (obFitTabsToWindow);
        height — постоянная высота набора, длинная страница прокручивается внутри. */}}
-  <div class="managed-tabs{{if elFill $el}} managed-tabs-fill{{end}}" data-tabs="{{$el.Name}}"{{if $el.EqualHeight}} data-ob-equal-height="1"{{end}}{{if $el.FitWindow}} data-ob-fit-window="1"{{end}}{{if hasHandler $el "ПриСменеСтраницы"}} data-ob-fire-pagechange="{{$el.Name}}"{{end}} style="border:1px solid var(--ob-form-standard-border,#e2e8f0);border-radius:8px;padding:12px 14px;margin-bottom:14px;{{elPanelBackground $el}}{{elLayout $el}}">
+  {{$enhancedGrow := and (not $ctx.LegacyEntityUI) $el.Enhanced $el.Enhanced.Grow}}
+  <div class="managed-tabs{{if and (not $ctx.LegacyEntityUI) $el.Enhanced $el.Enhanced.Compact}} ob-compact-section{{end}}{{if elFill $el}} managed-tabs-fill{{end}}{{if $enhancedGrow}} ob-managed-tabs-grow{{end}}" data-tabs="{{$el.Name}}"{{if $el.EqualHeight}} data-ob-equal-height="1"{{end}}{{if $el.FitWindow}} data-ob-fit-window="1"{{end}}{{if hasHandler $el "ПриСменеСтраницы"}} data-ob-fire-pagechange="{{$el.Name}}"{{end}} style="border:1px solid var(--ob-form-standard-border,#e2e8f0);border-radius:8px;padding:12px 14px;margin-bottom:14px;{{elPanelBackground $el}}{{elLayout $el}}{{if $enhancedGrow}}flex:1 1 0;min-width:0;{{end}}">
     <div class="managed-tab-headers" style="display:flex;gap:2px;border-bottom:2px solid var(--ob-form-standard-border,#e2e8f0);margin-bottom:12px">
       {{range $i, $page := $pages}}
         <button type="button" class="managed-tab-btn{{if eq $i $first}} active{{end}}" data-tab-idx="{{$i}}" data-tab-page="{{$page.Name}}"{{if $page.TabShowDisabled}} data-ob-tab-show-disabled="1"{{if elHidden $ctx $page}} disabled{{end}}{{end}}{{with elPath $ctx $page}} data-ob-tab-path="{{.}}"{{end}}{{with tabTitleStyle $el $page}} style="{{.}}"{{end}} data-ob-readonly-navigation="1">
@@ -329,11 +345,11 @@ const tplManagedForm = `
              Эндпоинт общий: POST /ui/<kind>/<name>/_image, показ — /ui/_image/<uuid>.
              JS (data-ob-image-upload / data-ob-image-clear) уже поддерживает эту
              разметку. Без JS остаётся скрытый input — значение не теряется. */}}
-        {{$iv := index $ctx.Values $fn}}
+        {{$iv := index $ctx.Values $fn}}{{$legacy := legacyRecordImageURL $ctx.Entity $fn $ctx.ID $ctx.Values}}
         {{$imageLabel := $f.DisplayName $ctx.Lang}}{{if $el.TitleMap}}{{$imageLabel = fieldTitleRU $el.TitleMap $imageLabel}}{{end}}
-        <div class="img-field" data-ob-image-field="{{$fn}}" data-ob-image-label="{{$imageLabel}}">
+        <div class="img-field" data-ob-image-field="{{$fn}}"{{if $legacy}} data-ob-image-fallback="{{$legacy}}"{{end}} data-ob-image-label="{{$imageLabel}}">
           <input type="hidden" name="{{$fn}}" value="{{$iv}}">
-          <div class="img-preview"{{if not $iv}} style="display:none"{{end}}><button type="button"{{if not (isImageRef $iv)}} disabled{{end}} data-ob-image-view data-ob-readonly-navigation="1" data-ob-image-ref="{{$iv}}" aria-label="{{$imageLabel}}"><img src="{{if $iv}}/ui/_image/{{$iv}}{{end}}" alt="{{$imageLabel}}"></button></div>
+          <div class="img-preview"{{if not (or $iv $legacy)}} style="display:none"{{end}}><button type="button"{{if not (isImageRef $iv)}} disabled{{end}} data-ob-image-view data-ob-readonly-navigation="1" data-ob-image-ref="{{$iv}}" aria-label="{{$imageLabel}}"><img src="{{if $iv}}/ui/_image/{{$iv}}{{else}}{{$legacy}}{{end}}" alt="{{$imageLabel}}"></button></div>
           {{if and (not $ro) $ctx.CanWrite}}
           <div class="img-actions">
             <label class="btn btn-sm btn-secondary">{{t $ctx.Lang "Загрузить…"}}<input type="file" accept="image/*" style="display:none" data-ob-image-upload="/ui/{{lower (str $ctx.Entity.Kind)}}/{{lower $ctx.Entity.Name}}/_image"></label>
@@ -587,7 +603,7 @@ const tplManagedForm = `
        родительской группой, клиент включил бы добавление строк там, где сервер
        его запретил. Каскад от группы табличную часть достаёт, но на отрисовке:
        $ro уже содержит условие предка (#1184). */}}
-  <div class="managed-tp{{if not $ctx.LegacyEntityUI}} ob-managed-table{{end}}{{if and (not $ctx.LegacyEntityUI) $tableLayout.FitWindow}} ob-managed-table-fit{{end}}" data-ob-tp="{{$el.Name}}"{{if hasHandler $el "ПослеОткрытия"}} data-ob-after-open="{{$el.Name}}"{{end}}>
+  <div class="managed-tp{{if and (not $ctx.LegacyEntityUI) $el.Enhanced $el.Enhanced.Compact}} ob-compact-table{{end}}{{if not $ctx.LegacyEntityUI}} ob-managed-table{{end}}{{if and (not $ctx.LegacyEntityUI) $tableLayout.FitWindow}} ob-managed-table-fit{{end}}" data-ob-tp="{{$el.Name}}"{{if hasHandler $el "ПослеОткрытия"}} data-ob-after-open="{{$el.Name}}"{{end}}>
   {{if $tpMeta}}
   {{if not $el.TitleHidden}}<h3 class="ob-table-title" style="margin:18px 0 8px;font-size:14px;{{tableTitleStyle $ctx.Form}}">{{fieldTitleRU $el.TitleMap (or (tablePartTitle $tpMeta) $tpName)}}</h3>{{end}}
   {{$tpVirtualCols := managedTPVirtualColumns $tpMeta.Fields $el.VirtualColumns}}
@@ -612,6 +628,7 @@ const tplManagedForm = `
   {{if not $el.NoGrid}}
   {{/* Высота сетки по умолчанию считается по числу строк; ключ height (#1185)
        её перебивает — «покажи 15 строк» иначе задать нечем. */}}
+  {{if not $tpReadOnly}}<div class="ob-grid-validation" role="alert" data-ob-grid-validation="{{t (str $ctx.Lang) "Строка {row}, «{column}». Значение не выбрано из списка."}}" hidden></div>{{end}}
   <div id="sg-{{$tpName}}" class="ob-grid{{tableHeaderClass $el}}" style="{{tpGridCSS $tableLayout (len $tpRows)}}{{tableHeaderVars $el}}"
        data-sg-tp="{{$tpName}}"
        data-sg-el="{{$el.Name}}"{{if $el.HideTotals}} data-sg-hide-totals="1"{{end}}{{if and (not $ctx.LegacyEntityUI) $el.GridRowHeight}} data-sg-row-height="{{$el.GridRowHeight}}"{{end}}{{if $el.RowNumbers}} data-sg-row-numbers="1"{{end}}{{if $el.WrapHeaders}} data-sg-wrap-headers="1"{{end}}{{with $el.TotalsCaption}} data-sg-totals-caption="{{.}}"{{end}}{{if $tableLayout.FitWindow}}
@@ -667,8 +684,10 @@ const tplManagedForm = `
      не было (скрыта hidden_when). Различает эти случаи только маркер. */}}
 {{if not $tpReadOnly}}<input type="hidden" name="tp_present.{{$tpName}}" value="1">{{end}}
 {{$capped := and (not $ctx.LegacyEntityUI) (gt $el.MaxHeight 0)}}
-{{if or $ctx.ObjectFormLayout (not $ctx.LegacyEntityUI)}}<div class="ob-object-table-scroll{{if not $ctx.LegacyEntityUI}} ob-table-rows{{end}}"{{if and (not $ctx.LegacyEntityUI) $tableLayout.FitWindow}} data-ob-fit-grid="1"{{end}}{{if and (not $ctx.LegacyEntityUI) (or $capped (gt $tableLayout.Height 0))}} style="{{if gt $tableLayout.Height 0}}height:{{$tableLayout.Height}}px;{{end}}{{if $capped}}max-height:{{$el.MaxHeight}}px;min-height:0;{{end}}overflow:auto"{{end}}>{{end}}
-<table class="tp-table{{tableHeaderClass $el}}" data-tp="{{$tpName}}" data-ob-dom-table="{{$tpName}}"{{if $el.FixedRows}} data-ob-fixed-rows="1"{{end}} data-ob-readonly="{{if $tpReadOnly}}1{{else}}0{{end}}"{{$thLay := elLayout $el}}{{$thVars := tableHeaderVars $el}}{{if or $thLay $thVars $capped}} style="{{$thLay}}{{$thVars}}{{if $capped}}max-width:100%;{{end}}"{{end}}
+{{$deleteCol := and $rowActions (or $ctx.LegacyEntityUI (not $tpReadOnly))}}
+{{$visibleRows := 0}}{{if and (not $ctx.LegacyEntityUI) $el.Enhanced (gt $el.Enhanced.Rows 0) (not $tableLayout.FitWindow)}}{{$visibleRows = managedVTVisibleRows $tableLayout}}{{end}}
+{{if or $ctx.ObjectFormLayout (not $ctx.LegacyEntityUI)}}<div class="ob-object-table-scroll{{if not $ctx.LegacyEntityUI}} ob-table-rows{{end}}"{{if and (not $ctx.LegacyEntityUI) $tableLayout.FitWindow}} data-ob-fit-grid="1"{{end}}{{if gt $visibleRows 0}} data-ob-tp-visible-rows="{{$visibleRows}}"{{end}}{{if and (not $ctx.LegacyEntityUI) (or $capped (gt $tableLayout.Height 0) (gt $visibleRows 0))}} style="{{if gt $visibleRows 0}}height:{{managedVTRowsHeight $visibleRows}}px;{{else if gt $tableLayout.Height 0}}height:{{$tableLayout.Height}}px;{{end}}{{if $capped}}max-height:{{$el.MaxHeight}}px;min-height:0;{{end}}overflow:auto"{{end}}>{{end}}
+<table class="tp-table{{tableHeaderClass $el}}" data-tp="{{$tpName}}" data-ob-dom-table="{{$tpName}}"{{if and $rowActions (not $deleteCol)}} data-ob-no-delete-col{{end}}{{if $el.FixedRows}} data-ob-fixed-rows="1"{{end}} data-ob-readonly="{{if $tpReadOnly}}1{{else}}0{{end}}"{{$thLay := elLayout $el}}{{$thVars := tableHeaderVars $el}}{{if or $thLay $thVars $capped}} style="{{$thLay}}{{$thVars}}{{if $capped}}max-width:100%;{{end}}"{{end}}
   data-ob-element="{{$el.Name}}"{{if and $rowActions (not $tpReadOnly) (hasHandler $el "ПриДобавленииСтроки")}} data-ob-rowadd="1"{{end}}{{if and $rowActions (not $tpReadOnly) (hasHandler $el "ПриУдаленииСтроки")}} data-ob-rowdel="1"{{end}}
   {{if and $rowActions (not $tpReadOnly)}}title="Insert; F9; Delete; Ctrl+↑/↓" aria-keyshortcuts="Insert F9 Delete Control+ArrowUp Control+ArrowDown"{{end}}>
     <thead>
@@ -676,7 +695,7 @@ const tplManagedForm = `
         {{if $tpHasCommands}}<th style="width:30px"></th>{{end}}
         {{range $c := $tpPlan}}<th{{if $c.Hidden}} style="display:none"{{else if $c.Width}} style="width:{{$c.Width}}px"{{end}}>{{$c.Field.DisplayName (str $ctx.Lang)}}</th>{{end}}
         {{range $tpVirtualCols}}<th>{{.ColumnTitle (str $ctx.Lang)}}</th>{{end}}
-        {{if $rowActions}}<th style="width:40px"></th>{{end}}
+        {{if $deleteCol}}<th{{if not $ctx.LegacyEntityUI}} data-ob-row-delete-col{{end}} style="width:40px"></th>{{end}}
       </tr>
     </thead>
     <tbody id="tp-body-{{$tpName}}" {{if $ctx.HideRefCard}}data-tp-hide-ref-card="1" {{end}}{{if $tpHasCommands}}data-tp-cmd="1" {{end}}{{if $tpReadOnly}}data-ob-table-readonly="1" {{end}}data-tp-choice="{{jsJSON (tpChoiceContexts $ctx $el)}}" data-tp-ref-options="{{jsJSON (tpChoiceRefOverrides $ctx $el)}}" data-tp-ref-marked="{{jsJSON (managedTPMarked $tpPlan)}}" data-tp-fields="{{managedTPFieldsAttr $tpPlan}}" data-tp-hidden-cols="{{managedTPHiddenColsJSON $tpPlan}}" data-tp-virtual-cols="{{managedTPVirtualNamesJSON $tpVirtualCols}}">
@@ -728,17 +747,17 @@ const tplManagedForm = `
         {{/* Виртуальная колонка — только текст: значение не хранится, и поля
              ввода у неё быть не должно, иначе правка выглядела бы сохраняемой. */}}
         {{range $vc := $tpVirtualCols}}<td data-ob-virtual-col="{{$vc.Name}}">{{displayValue (index $row $vc.Name)}}</td>{{end}}
-        {{if $rowActions}}<td><button type="button" class="del-btn"{{if $tpReadOnly}} disabled{{else}} data-ob-remove-row title="Delete" aria-keyshortcuts="Delete"{{end}}>×</button></td>{{end}}
+        {{if $deleteCol}}<td><button type="button" class="del-btn"{{if $tpReadOnly}} disabled{{else}} data-ob-remove-row title="Delete" aria-keyshortcuts="Delete"{{end}}>×</button></td>{{end}}
       </tr>
     {{end}}
     </tbody>
     {{if not $el.HideTotals}}<tfoot id="tp-foot-{{$tpName}}" class="tp-footer" style="display:none"><tr>
       {{if $tpHasCommands}}<td></td>{{end}}
-      {{range $c := $tpPlan}}{{$f := $c.Field}}{{if $c.Hidden}}<td style="display:none"></td>{{else if eq (str $f.Type) "number"}}<td class="tp-total" data-tp-total="{{$tpName}}.{{$f.Name}}" style="text-align:right;font-variant-numeric:tabular-nums">0</td>{{else}}<td></td>{{end}}{{end}}{{range $tpVirtualCols}}<td></td>{{end}}{{if $rowActions}}<td></td>{{end}}
+      {{range $c := $tpPlan}}{{$f := $c.Field}}{{if $c.Hidden}}<td style="display:none"></td>{{else if eq (str $f.Type) "number"}}<td class="tp-total" data-tp-total="{{$tpName}}.{{$f.Name}}" style="text-align:right;font-variant-numeric:tabular-nums">0</td>{{else}}<td></td>{{end}}{{end}}{{range $tpVirtualCols}}<td></td>{{end}}{{if $deleteCol}}<td{{if not $ctx.LegacyEntityUI}} data-ob-row-delete-col{{end}}></td>{{end}}
     </tr></tfoot>{{end}}
   </table>
 {{if or $ctx.ObjectFormLayout (not $ctx.LegacyEntityUI)}}</div>{{end}}
-  {{if $rowActions}}
+  {{if and $rowActions (or $ctx.LegacyEntityUI (not $tpReadOnly))}}
   <button type="button" class="btn btn-sm{{if not $ctx.LegacyEntityUI}} ob-table-row-toolbar{{end}}" style="background:#e2e8f0;color:#475569;margin:0 0 12px"{{if $tpReadOnly}} disabled{{else}}
     data-ob-add-tp="{{$tpName}}" data-ob-element="{{$el.Name}}" title="Insert" aria-keyshortcuts="Insert"{{end}}>
     + Добавить строку
@@ -762,6 +781,7 @@ const tplManagedForm = `
   {{if not $el.TitleHidden}}<h3 class="ob-table-title" style="font-size:14px;font-weight:600;margin:0 0 8px;{{tableTitleStyle $ctx.Form}}">{{fieldTitleRU $el.TitleMap $tpName}}{{if $el.ShowCount}} <span data-ob-vt-count="{{$tpName}}">({{len $vtRows}})</span>{{end}}</h3>{{end}}
   {{$vtPlan := managedVTColumnsHiddenWhen (managedVTColumnPlan $el $vtCols) $ctx}}
   {{$vtEditable := and $rowActions (managedVTEditable $vtPlan)}}
+  {{$vtDeleteCol := and $vtEditable (or $ctx.LegacyEntityUI (not $tpReadOnly))}}
   {{$vtActivate := hasHandler $el "ПриАктивизацииСтроки"}}
   {{$vtChange := hasHandler $el "ПриИзмененииСтроки"}}
   {{if $vtCmds}}
@@ -789,10 +809,10 @@ const tplManagedForm = `
     <thead>
       <tr>
         {{range $vtPlan}}{{if not .Hidden}}<th{{if $vtWidthKey}} data-ob-vt-width-field="{{.Column.Name}}"{{end}}{{with .ElPath}} data-ob-vt-col="{{.}}"{{end}}{{with .HeaderStyle}} style="{{.}}"{{end}}>{{.Title}}</th>{{end}}{{end}}
-        {{if $vtEditable}}<th style="width:40px"></th>{{end}}
+        {{if $vtDeleteCol}}<th{{if not $ctx.LegacyEntityUI}} data-ob-row-delete-col{{end}} style="width:40px"></th>{{end}}
       </tr>
     </thead>
-    <tbody id="vt-body-{{$tpName}}" {{if $tpReadOnly}}data-ob-table-readonly="1" {{end}}{{if $vtActivate}}data-ob-vt-activate="{{$el.Name}}" {{end}}{{if $vtChange}}data-ob-vt-rowchange="{{$el.Name}}" {{with $el.RowKey}}data-ob-vt-row-key="{{.}}" {{end}}{{end}}{{if or $vtActivate $vtChange}}data-ob-vt-name="{{$tpName}}" {{end}}data-vt-editable="{{if $vtEditable}}1{{else}}0{{end}}"{{with $el.EmptyText}} data-vt-empty="{{.}}"{{end}} data-vt-flags="{{range $i, $col := $vtPlan}}{{if $i}},{{end}}{{$col.Column.Name}}:{{if $col.ReadOnly}}r{{end}}{{if or $col.Hidden $col.CondHidden}}h{{end}}{{end}}"{{with managedVTCondAttr $vtPlan}} data-vt-cond="{{.}}"{{end}} data-vt-fields="{{range $i, $col := $vtPlan}}{{if $i}},{{end}}{{$col.Column.Name}}|{{$col.Column.TypeRef}}{{end}}">
+    <tbody id="vt-body-{{$tpName}}" {{if $tpReadOnly}}data-ob-table-readonly="1" {{end}}{{if $vtActivate}}data-ob-vt-activate="{{$el.Name}}" {{end}}{{if $vtChange}}data-ob-vt-rowchange="{{$el.Name}}" {{with $el.RowKey}}data-ob-vt-row-key="{{.}}" {{end}}{{end}}{{if or $vtActivate $vtChange}}data-ob-vt-name="{{$tpName}}" {{end}}data-vt-editable="{{if $vtDeleteCol}}1{{else}}0{{end}}"{{with $el.EmptyText}} data-vt-empty="{{.}}"{{end}} data-vt-flags="{{range $i, $col := $vtPlan}}{{if $i}},{{end}}{{$col.Column.Name}}:{{if $col.ReadOnly}}r{{end}}{{if or $col.Hidden $col.CondHidden}}h{{end}}{{end}}"{{with managedVTCondAttr $vtPlan}} data-vt-cond="{{.}}"{{end}} data-vt-fields="{{range $i, $col := $vtPlan}}{{if $i}},{{end}}{{$col.Column.Name}}|{{$col.Column.TypeRef}}{{end}}">
     {{range $i, $row := $vtRows}}
       <tr{{with formRowClass $row}} class="{{.}}"{{end}}{{if $vtActivate}} data-ob-vt-row="{{$i}}" style="cursor:pointer"{{end}}>
         {{range $col := $vtPlan}}{{$c := $col.Column}}
@@ -809,10 +829,10 @@ const tplManagedForm = `
           {{end}}
         </td>
         {{end}}
-        {{if $vtEditable}}<td><button type="button" class="del-btn"{{if $tpReadOnly}} disabled{{else}} data-ob-remove-row{{end}}>×</button></td>{{end}}
+        {{if $vtDeleteCol}}<td><button type="button" class="del-btn"{{if $tpReadOnly}} disabled{{else}} data-ob-remove-row{{end}}>×</button></td>{{end}}
       </tr>
     {{end}}
-    {{if and (not $vtRows) $el.EmptyText}}<tr class="ob-vt-empty"><td colspan="{{managedVTVisibleCount $vtPlan $vtEditable}}">{{$el.EmptyText}}</td></tr>{{end}}
+    {{if and (not $vtRows) $el.EmptyText}}<tr class="ob-vt-empty"><td colspan="{{managedVTVisibleCount $vtPlan (and $vtDeleteCol (eq $ctx.LegacyEntityUI true))}}">{{$el.EmptyText}}</td></tr>{{end}}
     </tbody>
   </table>
   {{if or $vtRowsN (not $ctx.LegacyEntityUI) $vtWidthKey}}</div>{{end}}
@@ -991,23 +1011,23 @@ main.ob-object-form:has(#main-form[data-ob-compact-labels])>.ob-object-form-card
 #main-form[data-ob-compact-labels] .ob-view-text{display:flex;align-items:baseline;gap:5px;margin:0;min-width:0}
 #main-form[data-ob-compact-labels] .ob-view-text-label{margin:0}
 #main-form[data-ob-compact-labels] .ob-view-text-value{white-space:nowrap}
-#main-form[data-ob-compact-labels] .form-group:has(>label):not(.managed-checkbox,.ob-el-fill){
+:is(#main-form[data-ob-compact-labels],#main-form .ob-compact-labels) .form-group:has(>label):not(.managed-checkbox,.ob-el-fill){
   display:flex;align-items:center;gap:5px;margin:0;min-width:0
 }
-#main-form[data-ob-compact-labels] .form-group:has(>label):not(.managed-checkbox)>label{
+:is(#main-form[data-ob-compact-labels],#main-form .ob-compact-labels) .form-group:has(>label):not(.managed-checkbox)>label{
   flex:0 0 auto;max-width:66%;line-height:1.05;margin:0
 }
-#main-form[data-ob-compact-labels] .form-group:has(>label)>:is(input:not([type=checkbox]),select,textarea,.managed-control-row){
+:is(#main-form[data-ob-compact-labels],#main-form .ob-compact-labels) .form-group:has(>label)>:is(input:not([type=checkbox]),select,textarea,.managed-control-row){
   flex:1 1 0;min-width:0;max-width:100%;width:0;margin:0
 }
-#main-form[data-ob-compact-labels] .managed-control-row>select{min-width:0}
-#main-form[data-ob-compact-labels] :is(input[type=text],input[type=number],input[type=date],input[type=datetime-local],select,.managed-control-row>button){
+:is(#main-form[data-ob-compact-labels],#main-form .ob-compact-labels) .managed-control-row>select{min-width:0}
+:is(#main-form[data-ob-compact-labels],#main-form .ob-compact-labels) :is(input[type=text],input[type=number],input[type=date],input[type=datetime-local],select,.managed-control-row>button){
   min-height:20px;height:21px;padding-block:0
 }
-#main-form[data-ob-compact-labels] .managed-group-horizontal>.managed-group-body{
+:is(#main-form[data-ob-compact-labels] .managed-group-horizontal,#main-form .managed-group-horizontal.ob-compact-labels)>.managed-group-body{
   align-items:center;gap:4px
 }
-#main-form[data-ob-compact-labels] .managed-group-horizontal>.managed-group-body>:is(.managed-checkbox,.managed-btn,.managed-btn-layout){
+:is(#main-form[data-ob-compact-labels] .managed-group-horizontal,#main-form .managed-group-horizontal.ob-compact-labels)>.managed-group-body>:is(.managed-checkbox,.managed-btn,.managed-btn-layout){
   align-self:center;margin-top:0
 }
 #main-form[data-ob-compact-labels] .managed-tabs{padding:5px!important;margin-bottom:5px!important}
@@ -1090,7 +1110,22 @@ body .ob-managed-table .ob-grid .slick-header-columns{border-bottom-color:#93c5f
 .ob-managed-table :is(.ob-grid,.ob-table-rows){order:1;width:100%;box-sizing:border-box;background:var(--ob-table-paper)}
 .ob-managed-table :is(.tp-table tbody,.slick-viewport){background:var(--ob-table-paper);color:#0f172a}
 .ob-managed-table .ob-table-rows{position:relative;min-height:120px;border:1px solid var(--ob-table-rule);border-radius:5px}
-.ob-managed-table .ob-table-rows[data-ob-vt-rows]{min-height:0}
+.ob-managed-table .ob-table-rows:is([data-ob-vt-rows],[data-ob-tp-visible-rows]){min-height:0}
+#main-form .ob-compact-section{padding:3px 6px!important;margin-bottom:3px!important}
+#main-form .ob-compact-section.ob-group-plain{padding:0!important;margin-bottom:0!important}
+#main-form .ob-compact-section>.managed-tab-headers{margin-bottom:3px!important}
+#main-form .ob-compact-section>.managed-tab-headers .managed-tab-btn{padding-block:3px}
+#main-form .ob-compact-section.managed-group-horizontal>.managed-group-body{
+  column-gap:8px;row-gap:3px;
+}
+#main-form .ob-compact-section.ob-equal-columns>.managed-group-body>.form-group{
+  min-width:0;
+}
+#main-form .ob-compact-table{display:grid;grid-template-columns:auto 1fr;gap:3px 8px;align-items:center}
+#main-form .ob-compact-table>.ob-table-title{margin:0!important}
+#main-form .ob-compact-table>.ob-table-row-toolbar{justify-self:start;margin:0!important}
+#main-form .ob-compact-table>:is(.ob-grid,.ob-table-rows){grid-column:1/-1}
+
 .ob-managed-vt>.ob-table-rows:not([data-ob-fit-grid]){flex:1 1 auto}
 .ob-managed-table .tp-table{display:table;margin-bottom:0;border:0;border-radius:0;overflow:visible}
 .ob-managed-table .tp-table :is(th,td),.ob-managed-table .slick-cell{border-right:1px solid var(--ob-table-rule)}
@@ -1126,6 +1161,32 @@ main>.card{max-width:none}
 /* Кнопка формы: отступы задаются классом, а не inline-стилем — иначе правило
    выравнивания в горизонтальной группе ниже проигрывало бы по приоритету. */
 .managed-btn{margin:6px 4px 6px 0}
+[data-ob-accent-tab-buttons]{
+  --ob-tab-action-bg:#d5e6fc;--ob-tab-action-border:#85a9d2;
+  --ob-tab-action-text:#163655;--ob-tab-action-hover:#bdd9fa;
+}
+@media(prefers-color-scheme:dark){
+  body:not([data-theme="light"]) [data-ob-accent-tab-buttons]{
+    --ob-tab-action-bg:#25466c;--ob-tab-action-border:#5b84b5;
+    --ob-tab-action-text:#eaf4ff;--ob-tab-action-hover:#305882;
+  }
+}
+body[data-theme="dark"] [data-ob-accent-tab-buttons]{
+  --ob-tab-action-bg:#25466c;--ob-tab-action-border:#5b84b5;
+  --ob-tab-action-text:#eaf4ff;--ob-tab-action-hover:#305882;
+}
+[data-ob-accent-tab-buttons] .managed-tab-content .managed-btn{
+  font-weight:650;
+}
+[data-ob-accent-tab-buttons] .managed-tab-content .managed-btn:is(.btn-secondary,.btn-app-secondary):not([style*="background"]){
+  background:var(--ob-tab-action-bg);border:1px solid var(--ob-tab-action-border);color:var(--ob-tab-action-text);
+}
+[data-ob-accent-tab-buttons] .managed-tab-content .managed-btn:is(.btn-secondary,.btn-app-secondary):disabled:not([style*="background"]){
+  opacity:.64;
+}
+[data-ob-accent-tab-buttons] .managed-tab-content .managed-btn:is(.btn-secondary,.btn-app-secondary):hover:not(:disabled,[style*="background"]){
+  background:var(--ob-tab-action-hover);
+}
 /* Кнопка со своим фоном (ключ background): цвет задан inline, поэтому
    наведение стандартной кнопки его не меняет — затемняем фильтром. */
 .managed-btn[style*="background"]:hover:not(:disabled){filter:brightness(.94)}
@@ -1230,6 +1291,8 @@ main:has(#main-form .ob-equal-columns.ob-equal-columns-conditional)>.card,
 .ob-grid .slick-row:hover .slick-cell{background:#eef4ff}
 .ob-grid .slick-cell.selected{background:#dbeafe}
 .ob-grid .slick-cell.active{box-shadow:inset 0 0 0 2px #3b82f6}
+.ob-grid-validation{order:1;margin:0 0 4px;padding:4px 8px;border:1px solid #fca5a5;border-radius:4px;background:#fee2e2;color:#991b1b;font-size:13px}
+.ob-grid .slick-cell.editable.invalid{outline:2px solid #dc2626;outline-offset:-2px}
 /* Текущая строка — как в 1С: фон держится и после ухода мыши и фокуса.
    SlickGrid ставит класс active строке текущей ячейки и не снимает его при
    щелчке мимо таблицы. Условное оформление задаёт фон с !important, поэтому
@@ -1407,7 +1470,7 @@ main:has(#main-form .ob-equal-columns.ob-equal-columns-conditional)>.card,
 {{end}}
 
 <div class="card{{if .ObjectFormLayout}} ob-object-form-card{{end}}">
-<form id="main-form"{{if and .Form .Form.CompactLabels}} data-ob-compact-labels{{end}}{{with .WriteActionsReadOnly}} data-ob-managed-write-readonly="{{.}}"{{end}}{{if not .LegacyEntityUI}} class="ob-form-action-spacing"{{end}} method="POST" autocomplete="off"{{with .FormInstance}} data-ob-form-instance="{{.}}"{{end}}{{with .FormInstanceReloadScope}} data-ob-retain-instance="{{.}}"{{end}}{{if .ConcealContext}} data-ob-conceal-context="{{.ConcealContext}}" action="{{.ConcealAction}}"{{else if .ListFormAction}} action="{{.ListFormAction}}"{{end}} data-ob-grid-sync{{if enterSubmitsForm (index . "Form")}} data-ob-enter-submits="1"{{end}}{{formKeyboardAttrs (index . "Form")}} {{if .IsProcessor}}action="/ui/processor/{{lower .Processor.Name}}" enctype="multipart/form-data"{{end}}>
+<form id="main-form"{{if and .Form .Form.AccentTabButtons (not .LegacyEntityUI)}} data-ob-accent-tab-buttons{{end}}{{if and .Form .Form.CompactLabels}} data-ob-compact-labels{{end}}{{with .WriteActionsReadOnly}} data-ob-managed-write-readonly="{{.}}"{{end}}{{if not .LegacyEntityUI}} class="ob-form-action-spacing"{{end}} method="POST" autocomplete="off"{{with .FormInstance}} data-ob-form-instance="{{.}}"{{end}}{{with .FormInstanceReloadScope}} data-ob-retain-instance="{{.}}"{{end}}{{if .ConcealContext}} data-ob-conceal-context="{{.ConcealContext}}" action="{{.ConcealAction}}"{{else if .ListFormAction}} action="{{.ListFormAction}}"{{end}} data-ob-grid-sync{{if enterSubmitsForm (index . "Form")}} data-ob-enter-submits="1"{{end}}{{formKeyboardAttrs (index . "Form")}} {{if .IsProcessor}}action="/ui/processor/{{lower .Processor.Name}}" enctype="multipart/form-data"{{end}}>
 {{with .FormOpeningInstanceField}}<input type="hidden" name="{{.}}" value="{{$.FormInstance}}">{{end}}
 {{if and (not .IsNew) (index .Values "_version")}}<input type="hidden" name="_version" value="{{index .Values "_version"}}">{{end}}
 {{with .CallFormBusinessProof}}<input type="hidden" name="_ob_call_business" value="{{.}}">{{end}}
@@ -1578,6 +1641,7 @@ window.MonacoEnvironment = window.MonacoEnvironment || { getWorkerUrl: function 
      видом, а .active переопределяет цвет/border (выше по специфичности
      не получается без !important — поэтому используем именно класс). */}}
 <style>
+.ob-managed-tabs-grow>.managed-tab-headers{flex-wrap:wrap}
 .managed-tabs-fill{display:flex;flex-direction:column}
 .managed-tabs-fill>.managed-tab-headers{flex:0 0 auto}
 .managed-tabs-fill>.managed-tab-content{flex:1 1 auto;min-height:0;overflow-y:auto}

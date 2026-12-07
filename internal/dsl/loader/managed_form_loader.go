@@ -199,9 +199,10 @@ type formYAMLDoc struct {
 		// true его отличать не нужно, а от явного false — нужно.
 		RefCardButton *bool `yaml:"ref_card_button"`
 		// Постоянный отбор формы списка (metadata.FormListCondition).
-		ListFilter     []metadata.FormListCondition `yaml:"filter"`
-		ListProcessors []metadata.FormListProcessor `yaml:"list_processors"`
-		ListOrderBy    []string                     `yaml:"order_by"`
+		ListFilter      []metadata.FormListCondition `yaml:"filter"`
+		ListProcessors  []metadata.FormListProcessor `yaml:"list_processors"`
+		ListOrderBy     []string                     `yaml:"order_by"`
+		ListWrapColumns bool                         `yaml:"list_wrap_columns"`
 		// Оформление строк формы списка (metadata.FormListRowStyle).
 		RowStyle *metadata.FormListRowStyle `yaml:"row_style"`
 		// «🔍 только администратору» (#1876).
@@ -218,7 +219,8 @@ type formYAMLDoc struct {
 		// GroupTitles — оформление заголовков групп и таблиц ("" | "bold").
 		GroupTitles string `yaml:"group_titles"`
 		// HeaderInline — заголовок и строка команд одной строкой.
-		HeaderInline bool `yaml:"header_inline"`
+		HeaderInline     bool `yaml:"header_inline"`
+		AccentTabButtons bool `yaml:"accent_tab_buttons"`
 
 		WriteActionsReadOnlyWhen string `yaml:"write_actions_readonly_when"`
 		CompactLabels            bool   `yaml:"compact_labels"`
@@ -281,6 +283,7 @@ func (mfl *ManagedFormLoader) parseYAML(data []byte, entityNameFallback string) 
 		RefCardButton:          doc.Form.RefCardButton,
 		ListFilter:             doc.Form.ListFilter,
 		ListOrderBy:            doc.Form.ListOrderBy,
+		ListWrapColumns:        doc.Form.ListWrapColumns,
 		ListProcessors:         doc.Form.ListProcessors,
 		ListRowStyle:           doc.Form.RowStyle,
 		RefCardButtonAdminOnly: doc.Form.RefCardButtonAdminOnly,
@@ -293,6 +296,7 @@ func (mfl *ManagedFormLoader) parseYAML(data []byte, entityNameFallback string) 
 		Autofocus:              doc.Form.Autofocus,
 		GroupTitles:            doc.Form.GroupTitles,
 		HeaderInline:           doc.Form.HeaderInline,
+		AccentTabButtons:       doc.Form.AccentTabButtons,
 		Attributes:             doc.Attributes,
 		Commands:               doc.Commands,
 		AutoCommandBar:         doc.CommandBar,

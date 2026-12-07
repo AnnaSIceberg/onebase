@@ -35,6 +35,7 @@ form:
   entity: MasterOrder
   except_roles: [ОператорКЦ, ОператорМессенджера]
   order_by: [Ранг, Наименование]
+  list_wrap_columns: true
 elements:
   - kind: ПолеВвода
     name: Имя
@@ -118,6 +119,9 @@ elements:
 		pinnedSecond := url.Values{"limit": {"2"}, "page": {"2"}, "sort_default": {"1"}}
 		opening := request(user, list, page).Body.String()
 		assertDefaultSortRows(t, opening, byRank[:2])
+		if !strings.Contains(opening, `class="ob-list-wrap-columns"`) {
+			t.Fatal("configured list columns do not wrap")
+		}
 		excelLink := regexp.MustCompile(`href="([^"]+/excel[^"]*)"`).FindStringSubmatch(opening)
 		if len(excelLink) != 2 {
 			t.Fatal("missing Excel action")
@@ -152,7 +156,11 @@ elements:
 		for _, role := range s.cfg.UIExceptRoles {
 			mixed := leader(role)
 			mixed.Roles = append(mixed.Roles, &auth.Role{Name: role})
-			assertDefaultSortRows(t, request(mixed, list, page).Body.String(), byName[:2])
+			body := request(mixed, list, page).Body.String()
+			assertDefaultSortRows(t, body, byName[:2])
+			if strings.Contains(body, `class="ob-list-wrap-columns"`) {
+				t.Fatalf("unexpected column wrapping for %s", role)
+			}
 			checkOrder(excelNames(mixed, list+"/excel", url.Values{"limit": {"4"}}), byName)
 		}
 		options := request(user, "/ui/_ref-options/masterorder", nil)
@@ -184,6 +192,9 @@ elements:
 		checkTree := func(query url.Values, rootNames, childNames []string) {
 			t.Helper()
 			body := request(user, list, query).Body.String()
+			if !strings.Contains(body, `class="ob-list-scroll ob-list-fit-tree"`) {
+				t.Fatal("configured tree lacks a scrollable viewport")
+			}
 			var renderedRoot []string
 			folderFound := false
 			for _, row := range regexp.MustCompile(`data-tree-id="([^"]+)"`).FindAllStringSubmatch(body, -1) {

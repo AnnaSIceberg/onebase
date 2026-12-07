@@ -726,7 +726,7 @@ func formModuleYAMLSchema() *yamlLintSchema {
 	// потребитель, говорит CheckFormProps — там есть, кем именно ключ не
 	// используется, а здесь было бы только «неизвестный ключ» (#1492).
 	element.keys["props"] = freeMap()
-	element.keys["enhanced"] = obj("primary", "height", "rows", "fit_window")
+	element.keys["enhanced"] = obj("primary", "height", "rows", "fit_window", "orientation", "grow", "compact", "compact_labels")
 	element.keys["children"] = seq(element)
 	element.keys["choices"] = seq(with(obj("value"), map[string]*yamlLintSchema{"title": freeMap()}))
 	element.keys["options"] = seq(with(obj("value"), map[string]*yamlLintSchema{"label": freeMap()}))
@@ -753,7 +753,7 @@ func formModuleYAMLSchema() *yamlLintSchema {
 
 	// filter — постоянный отбор формы списка (поле ListFilter), читается
 	// загрузчиком внутри блока form:.
-	formHeader := with(obj("entity", "name", "kind", "title_proc", "original_id", "auto_save_settings", "auto_save_data_in_settings", "vertical_scroll", "ref_card_button", "ref_card_button_admin_only", "enter_submits_form", "density", "tab_skip_readonly", "autofocus", "group_titles", "header_inline", "close_confirmation", "instance_context", "retain_instance_on_reload", "write_actions_readonly_when", "order_by"), map[string]*yamlLintSchema{
+	formHeader := with(obj("entity", "name", "kind", "title_proc", "original_id", "auto_save_settings", "auto_save_data_in_settings", "vertical_scroll", "ref_card_button", "ref_card_button_admin_only", "enter_submits_form", "density", "tab_skip_readonly", "autofocus", "group_titles", "header_inline", "accent_tab_buttons", "close_confirmation", "instance_context", "retain_instance_on_reload", "write_actions_readonly_when", "order_by", "list_wrap_columns"), map[string]*yamlLintSchema{
 		"saved_phone_match": obj("source_fields", "target_document", "target_fields", "link_command", "link_menu", "link_menu_read_only"),
 		"roles":             seq(obj()),
 		"except_roles":      seq(obj()),

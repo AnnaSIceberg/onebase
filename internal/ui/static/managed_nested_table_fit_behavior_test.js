@@ -12,9 +12,12 @@ const end = source.indexOf("\nobManagedReady(", start);
 assert.ok(start >= 0 && end > start, "managed table fit functions must be loaded");
 
 function fixture() {
+  const layoutParent = {classList: {contains: () => false}};
+  const child = (bottom) => ({getClientRects: () => [{bottom: bottom()}], getBoundingClientRect: () => ({bottom: bottom()})});
   const main = {
+    parentElement: layoutParent,
     clientHeight: 720, scrollHeight: 735, scrollTop: 0,
-    children: [{getBoundingClientRect: () => ({bottom: 720})}],
+    children: [child(() => 720)],
     getBoundingClientRect: () => ({top: 0}),
   };
   const top = 110;
@@ -26,18 +29,18 @@ function fixture() {
     style: {height: "430px"},
     paddingBottom: 8,
     get clientHeight() { return parseFloat(this.style.height); },
-    parentElement: {closest: () => null},
+    parentElement: {...layoutParent, closest: () => null},
     getBoundingClientRect: () => ({top}),
-    children: [{getBoundingClientRect: () => ({bottom: inner.bottom + action})}],
+    children: [child(() => inner.bottom + action)],
   };
   const inner = {
     style: {height: ""},
     paddingBottom: 8,
     get clientHeight() { return parseFloat(this.style.height); },
     get bottom() { return top + headers + (this.clientHeight || grid.offsetHeight + note); },
-    parentElement: {closest: () => outer},
+    parentElement: {...layoutParent, closest: () => outer},
     getBoundingClientRect: () => ({top: top + headers}),
-    children: [{getBoundingClientRect: () => ({bottom: top + headers + grid.offsetHeight + note})}],
+    children: [child(() => top + headers + grid.offsetHeight + note)],
   };
   const grid = {
     style: {height: ""},

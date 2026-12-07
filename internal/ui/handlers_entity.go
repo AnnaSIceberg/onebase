@@ -1511,6 +1511,7 @@ func (s *Server) refOptionsJSON(w http.ResponseWriter, r *http.Request) {
 		if choice != nil {
 			if choice.ReportParam != nil {
 				mode = s.reportChoiceMode(optCtx, ent.Name, choice.ShowDeleted)
+				applyReportChoiceOrder(optCtx, *choice.ReportParam, ent, &extra)
 			} else {
 				mode = mode.withMarked(choice.ShowDeleted)
 			}

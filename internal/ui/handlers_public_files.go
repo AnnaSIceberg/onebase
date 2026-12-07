@@ -95,6 +95,12 @@ func (s *Server) publicFileServe(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
+		if entity := s.ownerEntity(blob.OwnerKind, blob.OwnerEntity); entity != nil && entity.RecordImages != nil {
+			closeRead("изображение карточки", rc)
+			w.Header().Set("Cache-Control", "no-store")
+			http.NotFound(w, r)
+			return
+		}
 		if rs, seekable := rc.(io.ReadSeeker); seekable {
 			// Файловый стор отдаёт *os.File: ServeContent работает по Seek,
 			// копия в память не нужна — блоб может весить до maxFileSizeBytes.

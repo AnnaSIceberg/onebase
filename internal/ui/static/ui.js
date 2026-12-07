@@ -4587,7 +4587,7 @@ obReady(obInitRichText);
 // Keep repeated managed elements of one field in sync after upload/clear.
 // The caller supplies the new authorized value; gallery collection still reads
 // only the visible projection, never hidden backing fields.
-function obSetImageField(wrap, ref) {
+function obSetImageField(wrap, ref, localFile) {
   if (!wrap) return;
   var owner = wrap.closest('form');
   var field = wrap.getAttribute('data-ob-image-field');
@@ -4595,24 +4595,31 @@ function obSetImageField(wrap, ref) {
   Array.prototype.forEach.call(wraps, function (candidate) {
     if (candidate !== wrap && candidate.getAttribute('data-ob-image-field') !== field) return;
     var hidden = candidate.querySelector('input[type=hidden]');
+    var unchanged = hidden && hidden.value === ref;
     if (hidden) hidden.value = ref;
     var prev = candidate.querySelector('.img-preview');
     if (prev) {
-      prev.style.display = ref ? '' : 'none';
       var img = prev.querySelector('img');
+      var oldLocal = img && String(img.src || '').indexOf('blob:') === 0;
+      var keepLocal = !localFile && ref && unchanged && oldLocal;
+      var fallback = !ref && candidate.dataset && candidate.dataset.obImageFallback;
+      var src = fallback || (ref ? '/ui/_image/' + encodeURIComponent(ref) : '');
+      if (img && (keepLocal || localFile)) src = keepLocal ? img.src : URL.createObjectURL(localFile);
       if (img) {
-        if (ref) img.src = '/ui/_image/' + encodeURIComponent(ref);
+        if (oldLocal && !keepLocal) URL.revokeObjectURL(img.src);
+        if (src) img.src = src;
         else img.removeAttribute('src');
       }
+      prev.style.display = src ? '' : 'none';
       var trigger = prev.querySelector('[data-ob-image-view]');
       if (trigger) {
         trigger.setAttribute('data-ob-image-ref', ref);
-        trigger.disabled = !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(ref);
+        trigger.disabled = !!(localFile || keepLocal) || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(ref);
       }
     }
     var download = candidate.querySelector('[data-ob-image-download]');
     if (download) {
-      var validRef = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(ref);
+      var validRef = !localFile && !keepLocal && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(ref);
       download.style.display = validRef ? '' : 'none';
       if (validRef) download.href = '/ui/_image/' + encodeURIComponent(ref) + '?download=1';
       else download.removeAttribute('href');
@@ -4638,7 +4645,7 @@ function obImageUpload(input, url) {
     })
     .then(function (data) {
       if (!wrap || !data || !data.ref) return;
-      obSetImageField(wrap, data.ref);
+      obSetImageField(wrap, data.ref, data.local_preview ? file : null);
       if (typeof window.obSetManagedFormDirty === 'function') window.obSetManagedFormDirty(true);
       else if (typeof window.obSetAutoFormDirty === 'function') window.obSetAutoFormDirty(true);
     })
@@ -7794,6 +7801,7 @@ window.onebaseDevice = {
   }
 
   function openFormTab(link,sourceTab) {
+    if (link && link['полерезультата']) return;
     var url = formURL(link);
     if (!url) return;
     var title = (link && (link['заголовок'] || link.title || link['сущность'] || link.entity)) || '';
@@ -7935,7 +7943,30 @@ window.onebaseDevice = {
       forwardOnebaseEvent({name:'__oblive_refresh_all__',data:null});
     }
   }
+  function showReportInField(link) {
+    var field = String(link['полерезультата']).toLowerCase();
+    var url = formURL(link);
+    if (!url) return;
+    var target = new URL(url, window.location.origin);
+    if (target.origin !== window.location.origin || !/^\/ui\/report\/[^/]+$/.test(target.pathname) ||
+        target.searchParams.get('__run') !== '1') return;
+    var frame = Array.from(document.querySelectorAll('iframe[data-ob-tabular-field]:not([data-ob-tabular-result-tab])')).find(function (el) {
+      return el.getAttribute('data-ob-tabular-field').toLowerCase() === field;
+    });
+    if (!frame) return;
+    target.searchParams.set('__ob_embed_result', '1');
+    frame.src = target.pathname + target.search;
+    frame.hidden = false;
+  }
   window.obApplyUIResponse = function (commands, refreshLive) {
+    // The form which issued the request owns this field. Its SSE copy is
+    // ignored by openFormTab, including when it arrives before the response.
+    commands = (Array.isArray(commands) ? commands : []).slice(0,64).filter(function (msg) {
+      if (!msg || msg.name !== 'ui.открытьФорму' || !msg.data || !msg.data['полерезультата']) return true;
+      showReportInField(msg.data);
+      return false;
+    });
+    if (!commands.length && !refreshLive) return;
     if (window.__obEmbedded) {
       window.parent.postMessage({source:'obUIResponse',commands:commands,refreshLive:!!refreshLive},window.location.origin);
     } else applyUIResponse(commands,refreshLive);

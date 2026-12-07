@@ -139,6 +139,9 @@ func (s *Server) listSettingsData(r *http.Request, entity *metadata.Entity, data
 	st := s.loadListSettings(r, entity)
 	cols := listSettingsColumns(entity, st)
 	data["ListColumns"] = visibleListColumns(cols)
+	if form := pickManagedForm(entity, "list"); form != nil {
+		data["ListWrapColumns"] = form.ListWrapColumns
+	}
 	data["ListSettingsColumns"] = cols
 	data["ListSettingsJSON"] = canonicalListSettingsJSON(entity, st)
 	data["ListSettingsActive"] = st != nil

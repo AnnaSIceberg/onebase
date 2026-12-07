@@ -1190,7 +1190,7 @@ window.obManagedApplyHints = obManagedApplyHints;
           td.textContent = typeof value === 'boolean' ? obManagedBoolLabel(value) : (value == null ? '' : String(value));
           tr.appendChild(td);
         });
-        if (!fixedRows) {
+        if (!fixedRows && !(domTable && domTable.hasAttribute('data-ob-no-delete-col'))) {
           const tdDel = document.createElement('td');
           const btn = document.createElement('button');
           btn.type = 'button';
@@ -1342,7 +1342,11 @@ window.obManagedApplyHints = obManagedApplyHints;
     if (!text || count > 0) return;
     var table = tbody.parentNode;
     var cols = 0;
-    if (table && table.tHead && table.tHead.rows[0]) cols = table.tHead.rows[0].cells.length;
+    if (table && table.tHead && table.tHead.rows[0]) {
+      cols = Array.from(table.tHead.rows[0].cells).filter(function(cell) {
+        return !cell.hasAttribute('data-ob-row-delete-col');
+      }).length;
+    }
     var tr = document.createElement('tr');
     tr.className = 'ob-vt-empty';
     var td = document.createElement('td');
@@ -4276,13 +4280,30 @@ function obGridKeepDeclaredWidths(grid, available) {
 // растягивает пропорционально все resizable-колонки, и `width: 130` у «Даты»
 // превращался бы в 200 с лишним. На время подгонки объявленные колонки
 // исключаются из неё (resizable=false), затем перетаскивание им возвращается.
-function obGridAutosize(grid) {
+function obGridAutosize(grid, fillWidth) {
   var cols = grid.getColumns(), locked = [];
+  var fixedWidth = 0, flexible = false, lastDataColumn = null;
+  if (fillWidth > 0) {
+    for (var c of cols) {
+      if (c.hidden) continue;
+      fixedWidth += c.obWidth || c.width;
+      if (c.resizable !== false) {
+        if (!c.obWidth) flexible = true;
+        if (!c.obRowNumber) lastDataColumn = c;
+      }
+    }
+  }
   for (var i = 0; i < cols.length; i++) {
     if (!cols[i].obWidth || cols[i].resizable === false) continue;
     cols[i].width = cols[i].obWidth;
     cols[i].resizable = false;
     locked.push(cols[i]);
+  }
+  // With every data width supplied, SlickGrid has no column to distribute
+  // the remainder to. Grow the last visible data column for this render.
+  if (!flexible && lastDataColumn && fixedWidth < fillWidth) {
+    lastDataColumn.width = Math.min(lastDataColumn.maxWidth || fillWidth,
+      lastDataColumn.obWidth + fillWidth - fixedWidth);
   }
   try {
     grid.autosizeColumns();
@@ -4346,8 +4367,13 @@ function obGridColumnWidths(columns) {
   function resizeGrid(g) {
     if (!g || !g.div || g.div.offsetParent === null) return;
     g.grid.resizeCanvas();
-    if (g.fitColumns) g.grid.autosizeColumns();
-    else if (!obGridKeepDeclaredWidths(g.grid, g.div.clientWidth)) obGridAutosize(g.grid);
+    if (g.fitColumns) {
+      g.grid.autosizeColumns();
+    } else {
+      var viewport = g.fillWidth && g.grid.getViewportNode(0, 0);
+      var available = (viewport && viewport.clientWidth) || g.div.clientWidth;
+      if (!obGridKeepDeclaredWidths(g.grid, available)) obGridAutosize(g.grid, viewport ? available : 0);
+    }
     updateTotals(g); // footer-ячейки пересоздаются при re-render — обновляем суммы
   }
 
@@ -5015,6 +5041,10 @@ function obGridColumnWidths(columns) {
       if (wrapper && wrapper.parentElement) wrapper.remove();
     };
     this.focus = function() { if (input) input.focus(); };
+    this.showValidationError = function() {
+      input.setAttribute("aria-invalid", "true");
+      if (isOpen) positionList();
+    };
     this.getValue = function() { return selectedId; };
     this.setValue = function(val) { selectedId = refId(val); input.value = label(selectedId); };
     this.loadValue = function(item) {
@@ -5035,7 +5065,7 @@ function obGridColumnWidths(columns) {
     };
     this.validate = function() {
       if (resolveTyped()) return {valid: true, msg: null};
-      return {valid: false, msg: (currentSearch(input.value) && serverError) || 'Не найдено: «' + String(input.value).trim() + '». ↑/↓ и Enter — выбрать, F4 — форма выбора'};
+      return {valid: false, unselectedReference: true, msg: (currentSearch(input.value) && serverError) || null};
     };
     this.init();
   }
@@ -6245,6 +6275,7 @@ function obGridColumnWidths(columns) {
       grid: grid, dataView: dataView, columns: columns,
       columnsMeta: colsRaw, refOpts: refOpts, div: div, readOnly: readOnly,
       fixedRows: div.getAttribute("data-sg-fixed-rows") === "1",
+      fillWidth: !!div.closest('.ob-managed-table'),
       fitColumns: div.getAttribute("data-sg-fit-columns") === "1",
       pickRowsOnly: div.getAttribute("data-sg-pick-rows-only") === "1",
       tpName: tpName
@@ -6335,13 +6366,27 @@ function obGridColumnWidths(columns) {
       if(window.obRefreshTPChoiceFilters)window.obRefreshTPChoiceFilters();
     });
 
-    // Ячейка не прошла проверку (например, в колонке-ссылке набрано то, чего нет
-    // в справочнике). SlickGrid сам только подсвечивает ячейку классом invalid и
-    // держит курсор в ней — без текста причины это выглядит как «залипание».
+    // Обратная связь о ссылке принадлежит таблице. Она остаётся доступна
+    // при отключённых всплывающих сообщениях и до завершения правки.
+    var validationNotice = div.previousElementSibling;
+    if (validationNotice && !validationNotice.hasAttribute("data-ob-grid-validation")) validationNotice = null;
     grid.onValidationError.subscribe(function(e, args) {
-      var msg = args && args.validationResults && args.validationResults.msg;
-      if (msg && window.obFlash) window.obFlash(msg, "err");
-      if (div.getAttribute("data-sg-restore-invalid-ref") !== "1" || !args || !args.column || !args.column.refLabels) return;
+      var result = args && args.validationResults;
+      if (!result) return;
+      var restore = div.getAttribute("data-sg-restore-invalid-ref") === "1" && args.column && args.column.refLabels;
+      if (!restore && result.unselectedReference && validationNotice) {
+        var message = validationNotice.getAttribute("data-ob-grid-validation")
+          .replace(/\{(row|column)\}/g, function(_, field) {
+            return field === "row" ? String(args.row + 1) : args.column.name;
+          });
+        if (result.msg) message += " " + result.msg;
+        validationNotice.hidden = false;
+        if (validationNotice.textContent !== message) validationNotice.textContent = message;
+        args.editor.showValidationError();
+      } else if (result.msg && window.obFlash) {
+        window.obFlash(result.msg, "err");
+      }
+      if (!restore) return;
       var editor = grid.getCellEditor();
       if (!editor) return;
       // SlickGrid завершает обработку ошибки раньше, чем можно отменить редактор.
@@ -6351,6 +6396,12 @@ function obGridColumnWidths(columns) {
         if (grid.focus) grid.focus();
       }, 0);
     });
+    if (validationNotice) {
+      grid.onBeforeCellEditorDestroy.subscribe(function() {
+        validationNotice.hidden = true;
+        validationNotice.textContent = "";
+      });
+    }
 
     // Delete uses the same mutation path as the toolbar. This keeps the
     // no-SelectionModel fallback and row event ordering identical.
@@ -6483,6 +6534,18 @@ function obGridColumnWidths(columns) {
     // Растягиваем колонки на ширину контейнера, если грид уже виден. Для ТЧ на
     // скрытой вкладке ресайз отложится до её показа (см. хук на .managed-tab-btn).
     resizeGrid(gridState);
+    if (gridState.fillWidth && typeof ResizeObserver === "function") {
+      var viewport = grid.getViewportNode(0, 0);
+      if (viewport) {
+        var lastWidth = viewport.clientWidth;
+        new ResizeObserver(function () {
+          var width = viewport.clientWidth;
+          if (!width || width === lastWidth || grid.getEditorLock().isActive()) return;
+          lastWidth = width;
+          resizeGrid(gridState);
+        }).observe(viewport);
+      }
+    }
   }
 
   function setupValueTableWidths(table) {
@@ -7028,7 +7091,11 @@ function obFitGroupToWindow(group) {
 function obFitNaturalHeight(box) {
   var top = box.getBoundingClientRect().top, bottom = top;
   for (var i = 0; i < box.children.length; i++) {
-    var b = box.children[i].getBoundingClientRect().bottom;
+    var child = box.children[i];
+    if (!child.getClientRects().length) continue;
+    var margin = box.parentElement.classList.contains('ob-managed-tabs-grow')
+      ? (parseFloat(getComputedStyle(child).marginBottom) || 0) : 0;
+    var b = child.getBoundingClientRect().bottom + margin;
     if (b > bottom) bottom = b;
   }
   var cs = window.getComputedStyle ? window.getComputedStyle(box) : null;
@@ -7100,6 +7167,15 @@ function obEqualizeAllTabs() {
   // Pages now have their final height. Fit their grids once, without resizing
   // the canvas to a temporary height that the overflow pass would undo.
   pageGrids.forEach(obFitGridToWindow);
+  document.querySelectorAll('[data-ob-tp-visible-rows]').forEach(function (box) {
+    if (box.offsetParent === null) return;
+    var table = box.querySelector('table');
+    if (!table || !table.tHead || !table.tBodies.length) return;
+    var count = parseInt(box.getAttribute('data-ob-tp-visible-rows'), 10);
+    var rows = table.tBodies[0].rows;
+    var rowHeight = rows.length ? rows[0].offsetHeight : 30;
+    obFitSetGridHeight(box, table.tHead.offsetHeight + count * rowHeight + 2);
+  });
 }
 window.obEqualizeAllTabs = obEqualizeAllTabs;
 // obTrimFitOverflow — сверка подгонки с тем, что видит браузер. Подгонка

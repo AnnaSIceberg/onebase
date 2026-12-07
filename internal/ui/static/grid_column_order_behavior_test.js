@@ -76,6 +76,7 @@ function mountedGrid(ids, savedOrder, fetchOrder) {
   };
   const div = {
     offsetParent: {}, parentNode: {querySelector() { return reset; }},
+    closest() { return null; },
     getAttribute(name) { return attrs[name] || null; },
     addEventListener(type, fn) { listeners[type] = fn; },
     querySelectorAll() { return headers; }, contains(h) { return headers.includes(h); }

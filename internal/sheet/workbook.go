@@ -44,6 +44,21 @@ func NewWorkbook() *Workbook { return &Workbook{} }
 
 func (b *Workbook) SheetCount() int { return len(b.sheets) }
 
+// WorkbookSheet is a named snapshot suitable for individual browsing and export.
+type WorkbookSheet struct {
+	Name     string
+	Document *Document
+}
+
+// Sheets returns the independent document snapshots in workbook order.
+func (b *Workbook) Sheets() []WorkbookSheet {
+	out := make([]WorkbookSheet, 0, len(b.sheets))
+	for _, s := range b.sheets {
+		out = append(out, WorkbookSheet{Name: s.name, Document: s.doc.Snapshot()})
+	}
+	return out
+}
+
 func validWorkbookSheetName(name string) bool {
 	if !utf8.ValidString(name) || strings.TrimSpace(name) == "" || utf8.RuneCountInString(name) > 31 ||
 		strings.HasPrefix(name, "'") || strings.HasSuffix(name, "'") ||

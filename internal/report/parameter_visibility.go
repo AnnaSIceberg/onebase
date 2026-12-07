@@ -1,6 +1,9 @@
 package report
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 type ParamVisibility struct {
 	Param  string `yaml:"param" json:"param"`
@@ -41,6 +44,15 @@ func ValidateParamVisibility(rep *Report) error {
 	byName := map[string][]Param{}
 	for _, p := range rep.Params {
 		byName[p.Name] = append(byName[p.Name], p)
+	}
+	if rep.FormActions != nil && rep.FormActions.Write != nil {
+		action := rep.FormActions.Write
+		flags := byName[action.EnabledBy]
+		if rep.External || strings.TrimSpace(rep.Query) == "" || rep.ResultProc == "" || action.Label == "" ||
+			action.Register == "" || action.Procedure == "" || strings.EqualFold(action.Procedure, rep.ResultProc) ||
+			len(flags) != 1 || flags[0].Type != "bool" || flags[0].Context != nil || flags[0].FormHidden {
+			return fmt.Errorf("form_actions.write requires a project result procedure, a separate write procedure, a register and a visible boolean control")
+		}
 	}
 	if period := rep.FormPeriod; period != nil {
 		if period.Label == "" || period.Start == period.End {

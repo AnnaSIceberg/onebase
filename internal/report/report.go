@@ -20,6 +20,10 @@ type Param struct {
 	// помеченные на удаление (`choice_show_deleted`). nil — показывать с
 	// отметкой: параметр отчёта ищет по истории, а не вводит данные.
 	ChoiceShowDeleted *bool `yaml:"choice_show_deleted"`
+	// ChoiceMultiple accepts a list of catalog references for an IN condition.
+	ChoiceMultiple bool `yaml:"choice_multiple,omitempty"`
+	// ChoiceOrderBy sets an ascending field order for this report's picker.
+	ChoiceOrderBy string `yaml:"choice_order_by,omitempty"`
 	// ChoiceFilter связывает ссылочный выбор с другими параметрами отчёта.
 	// Пустой ведущий параметр не ограничивает выбор (поиск по всем филиалам).
 	ChoiceFilter []ParamChoiceFilter `yaml:"choice_filter,omitempty"`
@@ -84,20 +88,24 @@ type FormPeriod struct {
 }
 
 type Report struct {
-	FormPeriod  *FormPeriod       `yaml:"form_period,omitempty"`
-	FormActions *FormActions      `yaml:"form_actions,omitempty"`
-	Name        string            `yaml:"name"`
-	Title       string            `yaml:"title"`
-	Titles      map[string]string `yaml:"titles"`
-	Params      []Param           `yaml:"params"`
-	Query       string            `yaml:"query"`
-	ChartProc   string            `yaml:"chart_proc"`
-	ResultProc  string            `yaml:"result_proc,omitempty"`
+	FormPeriod       *FormPeriod       `yaml:"form_period,omitempty"`
+	FormHideVariants bool              `yaml:"form_hide_variants,omitempty"`
+	FormActions      *FormActions      `yaml:"form_actions,omitempty"`
+	Name             string            `yaml:"name"`
+	Title            string            `yaml:"title"`
+	Titles           map[string]string `yaml:"titles"`
+	Params           []Param           `yaml:"params"`
+	Query            string            `yaml:"query"`
+	ChartProc        string            `yaml:"chart_proc"`
+	ResultProc       string            `yaml:"result_proc,omitempty"`
 	// MandatoryReadExceptRoles applies only in this built-in report.
 	MandatoryReadExceptRoles []string `yaml:"mandatory_read_except_roles,omitempty"`
 	// SourceRead permits a built-in result procedure to query its listed sources
 	// for the named roles. It grants no direct object permission.
 	SourceRead map[string][]string `yaml:"source_read,omitempty"`
+	// SourceReadWithoutMandatoryScope names a subset of SourceRead for each role.
+	// Only result procedure queries use the exception. Role policies still apply.
+	SourceReadWithoutMandatoryScope map[string][]string `yaml:"source_read_without_mandatory_scope,omitempty"`
 	// FixedQuerySourceRead grants access to explicitly named sources of the
 	// built-in report query, including separately named table parts.
 	FixedQuerySourceRead map[string][]string `yaml:"fixed_query_source_read,omitempty"`
@@ -136,8 +144,24 @@ func (r *Report) AllowsRequestPhoneJoin() bool {
 
 // FormActions configures the action row below the report parameters.
 type FormActions struct {
-	PrimaryBackground string `yaml:"primary_background,omitempty"`
-	Cancel            bool   `yaml:"cancel,omitempty"`
+	PrimaryBackground string           `yaml:"primary_background,omitempty"`
+	Cancel            bool             `yaml:"cancel,omitempty"`
+	Links             []FormActionLink `yaml:"links,omitempty"`
+	Write             *FormActionWrite `yaml:"write,omitempty"`
+}
+
+type FormActionLink struct {
+	Label  string `yaml:"label"`
+	Target string `yaml:"target"`
+}
+
+// FormActionWrite uses the evaluated report rows in an explicit POST action.
+// Register is both the required write permission and the destination after success.
+type FormActionWrite struct {
+	Label     string `yaml:"label"`
+	Procedure string `yaml:"procedure"`
+	Register  string `yaml:"register"`
+	EnabledBy string `yaml:"enabled_by"`
 }
 
 // ReportVariant — именованный вариант компоновки и данных отчёта. Пустой Query

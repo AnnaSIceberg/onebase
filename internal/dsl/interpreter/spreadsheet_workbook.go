@@ -25,6 +25,8 @@ func newSpreadsheetWorkbook(args []any) any {
 
 func (b *SpreadsheetWorkbook) XLSX() ([]byte, error) { return b.book.XLSX() }
 
+func (b *SpreadsheetWorkbook) Sheets() []sheet.WorkbookSheet { return b.book.Sheets() }
+
 func (b *SpreadsheetWorkbook) UpdateXLSXFile(ctx context.Context, dir, filename string) ([]byte, error) {
 	return b.book.UpdateXLSXFile(ctx, dir, filename)
 }
