@@ -16,8 +16,8 @@ type ChoicePredicate struct {
 	Op    metadata.FormChoiceOperator
 	Value any
 	// ByIDs — условие choice_filter запросом (query): допустимы только записи
-	// с id из IDs. Список строит сервер из результата запроса, Field и Op не
-	// используются. Пустой IDs — ни одной записи.
+	// с id из IDs или со ссылкой из IDs в реквизите Field. Список строит
+	// сервер из запроса. Пустой IDs — ни одной записи.
 	ByIDs     bool
 	IDs       []uuid.UUID
 	Exclusion *ChoiceExclusion
@@ -72,6 +72,14 @@ func choicePredicateSQL(d Dialect, entity *metadata.Entity, predicates []ChoiceP
 			continue
 		}
 		if predicate.ByIDs {
+			column := "id"
+			if fieldName := strings.TrimSpace(predicate.Field); fieldName != "" {
+				field, name := choiceField(entity, fieldName)
+				if field == nil || field.RefEntity == "" {
+					return "", nil, startArg, fmt.Errorf("choice filter %d: query field %q must be a reference", i, fieldName)
+				}
+				column = name
+			}
 			if len(predicate.IDs) == 0 {
 				parts = append(parts, "1 = 0")
 				continue
@@ -82,7 +90,7 @@ func choicePredicateSQL(d Dialect, entity *metadata.Entity, predicates []ChoiceP
 				args = append(args, idArg(d, id))
 				next++
 			}
-			parts = append(parts, "id IN ("+strings.Join(holders, ", ")+")")
+			parts = append(parts, column+" IN ("+strings.Join(holders, ", ")+")")
 			continue
 		}
 		fieldName := strings.TrimSpace(predicate.Field)

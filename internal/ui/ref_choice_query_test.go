@@ -45,6 +45,7 @@ func newChoiceQueryFixture(t *testing.T, db *storage.DB, extra ...metadata.FormC
 	group := &metadata.Entity{Name: "ТоварнаяГруппа", Kind: metadata.KindCatalog, Fields: []metadata.Field{
 		{Name: "Наименование", Type: metadata.FieldTypeString},
 		{Name: "Активна", Type: metadata.FieldTypeBool},
+		{Name: "Филиал", Type: metadata.FieldType("reference:" + branch.Name), RefEntity: branch.Name},
 	}}
 	mapping := &metadata.Entity{Name: "Соответствие", Kind: metadata.KindCatalog, Fields: []metadata.Field{
 		{Name: "Наименование", Type: metadata.FieldTypeString},
@@ -92,7 +93,14 @@ func newChoiceQueryFixture(t *testing.T, db *storage.DB, extra ...metadata.FormC
 	}{{"Холодильники", true}, {"Стиральные", true}, {"Плиты", false}, {"Чужая база", true}, {"Скрытая", true}, {"Нет в соответствии", true}} {
 		gid := id(0x20, i+1)
 		f.groups[g.name] = gid
-		if err := db.Upsert(ctx, group.Name, gid, map[string]any{"Наименование": g.name, "Активна": g.active}, group); err != nil {
+		data := map[string]any{"Наименование": g.name, "Активна": g.active}
+		switch g.name {
+		case "Холодильники", "Стиральные":
+			data["Филиал"] = f.branchA.String()
+		case "Чужая база":
+			data["Филиал"] = f.branchB.String()
+		}
+		if err := db.Upsert(ctx, group.Name, gid, data, group); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -196,6 +204,31 @@ func TestRefOptionsChoiceQueryFiltersByQueryResult(t *testing.T) {
 		}
 		if r := f.fetch(t, user, f.branchEmpty.String(), nil); r.Total != 0 {
 			t.Fatalf("филиал без строки подключения: %v", choiceQueryLabels(r))
+		}
+	})
+}
+
+func TestRefOptionsChoiceQueryFiltersReferenceField(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		f := newChoiceQueryFixture(t, db)
+		condition := &f.owner.Forms[0].Elements[1].ChoiceFilter[0]
+		condition.Field = "Филиал"
+		condition.Query = "ВЫБРАТЬ С.Филиал ИЗ Справочник.Соответствие КАК С ГДЕ С.База = &База И С.Филиал = &Филиал"
+
+		user := choiceQueryUser()
+		if got := choiceQueryLabels(f.fetch(t, user, f.branchA.String(), nil)); fmt.Sprint(got) != "[Стиральные Холодильники]" {
+			t.Fatalf("фильтр ссылок филиала вернул %v", got)
+		}
+		for name, want := range map[string]bool{"Холодильники": true, "Чужая база": false, "Нет в соответствии": false} {
+			r := f.fetch(t, user, f.branchA.String(), url.Values{"selected_id": {f.groups[name].String()}})
+			if r.SelectedAllowed == nil || *r.SelectedAllowed != want {
+				t.Errorf("selected %s: %v, ждали %v", name, r.SelectedAllowed, want)
+			}
+		}
+
+		user.Login = "bob"
+		if r := f.fetch(t, user, f.branchB.String(), nil); r.Total != 0 {
+			t.Fatalf("фильтр обошёл права источника: %v", choiceQueryLabels(r))
 		}
 	})
 }

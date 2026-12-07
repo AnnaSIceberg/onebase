@@ -33,8 +33,11 @@ func TestRunFullChoiceFilterQuery(t *testing.T) {
 	for _, tc := range []struct {
 		name, yaml, want string
 	}{
-		{"query с field", `      - query: ВЫБРАТЬ Н.Ссылка ИЗ Справочник.Неисправность КАК Н
-        field: Направление`, "несовместим"},
+		{"query с нессылочным field", `      - query: ВЫБРАТЬ Н.Ссылка ИЗ Справочник.Неисправность КАК Н
+        field: Муниципальный`, "должен быть ссылочным реквизитом"},
+		{"query с op", `      - query: ВЫБРАТЬ Н.Направление ИЗ Справочник.Неисправность КАК Н
+        field: Направление
+        op: eq`, "несовместим с op"},
 		{"params без query", `      - field: Муниципальный
         op: eq
         value: false

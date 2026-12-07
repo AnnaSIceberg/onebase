@@ -259,6 +259,11 @@ func (s *Server) choicePredicates(ctx context.Context, owner *metadata.Entity, f
 			}
 		}
 		if condition.IsQuery() {
+			if fieldName := strings.TrimSpace(condition.Field); fieldName != "" {
+				if choiceAttrMasked(targetDecisions, fieldName) {
+					return nil, true, nil
+				}
+			}
 			predicate, closed, err := s.choiceQueryPredicate(ctx, owner, form, condition, sources)
 			if err != nil || closed {
 				return nil, closed, err
@@ -428,7 +433,7 @@ func (s *Server) choiceQueryPredicate(ctx context.Context, owner *metadata.Entit
 		}
 		return storage.ChoicePredicate{}, true, nil
 	}
-	predicate := storage.ChoicePredicate{ByIDs: true, IDs: make([]uuid.UUID, 0, len(ids))}
+	predicate := storage.ChoicePredicate{ByIDs: true, Field: strings.TrimSpace(condition.Field), IDs: make([]uuid.UUID, 0, len(ids))}
 	for _, raw := range ids {
 		if id, err := uuid.Parse(raw); err == nil {
 			predicate.IDs = append(predicate.IDs, id)
