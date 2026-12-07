@@ -85,6 +85,7 @@ func (d *Document) Snapshot() *Document {
 type numberStyle struct {
 	digits, minimum          int
 	group, percent           bool
+	percentSuffix            bool
 	decimal, separator, zero string
 	hasZero                  bool
 	// oneC — формат 1С (ЧДЦ/ЧГ/ЧН…), как Формат() модуля: без ЧДЦ число
@@ -121,7 +122,9 @@ func parseNumberStyle(format string) numberStyle {
 		st.zero, st.hasZero = options["ЧН"]
 	} else {
 		st.group = strings.Contains(format, "#,##")
-		st.percent = strings.Contains(format, "%")
+		st.percentSuffix = strings.Contains(format, "%")
+		multiplierMask := strings.NewReplacer("\"%\"", "", "\\%", "").Replace(format)
+		st.percent = strings.Contains(multiplierMask, "%")
 		if dot := strings.IndexByte(format, '.'); dot >= 0 {
 			for _, r := range format[dot+1:] {
 				if r == '0' || r == '#' {
@@ -192,7 +195,7 @@ func (c *Cell) DisplayText() string {
 	if fraction != "" {
 		text += st.decimal + fraction
 	}
-	if st.percent {
+	if st.percentSuffix {
 		text += "%"
 	}
 	return text
