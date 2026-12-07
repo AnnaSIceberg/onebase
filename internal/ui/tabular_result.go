@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"mime"
 	"net/http"
@@ -47,6 +48,8 @@ type tabularResult struct {
 // Keep the same snapshot available while the user reviews the table and
 // later downloads it, subject to the result store's capacity and access checks.
 const tabularResultLifetime = time.Hour
+
+var errLargeTabularStoreFull = errors.New("Достигнут предел хранения больших отчётов. Попробуйте позже или уточните период и отборы.")
 
 type tabularResultStore struct {
 	mu              sync.Mutex
@@ -180,24 +183,29 @@ func (s *Server) publishTabular(w http.ResponseWriter, r *http.Request, scope ta
 		store.items = make(map[string]*tabularResult)
 	}
 	now := time.Now()
+	// Large results must not displace open exports of ordinary reports.
 	const maxSnapshots = 16
-	const maxStoredCells = maxSnapshots * reportpkg.DefaultTabularViewCells
-	storedCells := 0
+	const maxLargeSnapshots = 3
+	large := viewCells > reportpkg.DefaultTabularViewCells
+	count := 0
+	oldest := ""
 	for k, v := range store.items {
 		if now.After(v.expires) {
 			delete(store.items, k)
 			continue
 		}
-		storedCells += v.viewCells
-	}
-	for len(store.items) >= maxSnapshots || storedCells+viewCells > maxStoredCells {
-		oldest := ""
-		for k, v := range store.items {
-			if oldest == "" || v.expires.Before(store.items[oldest].expires) {
-				oldest = k
-			}
+		if (v.viewCells > reportpkg.DefaultTabularViewCells) != large {
+			continue
 		}
-		storedCells -= store.items[oldest].viewCells
+		count++
+		if oldest == "" || v.expires.Before(store.items[oldest].expires) {
+			oldest = k
+		}
+	}
+	if large && count >= maxLargeSnapshots {
+		return "", errLargeTabularStoreFull
+	}
+	if !large && count >= maxSnapshots {
 		delete(store.items, oldest)
 	}
 	token := uuid.NewString()

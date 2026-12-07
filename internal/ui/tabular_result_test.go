@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"embed"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -452,6 +453,43 @@ func TestTabularResultProcedureForReportVariant(t *testing.T) {
 		checkWorkbook(location+"/download", nativeCell)
 		if report.ResultProc != originalResultProc {
 			t.Fatal("variant modified the shared report")
+		}
+	})
+}
+
+func TestLargeTabularResultsPreserveOpenExports(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		s, user, small := tabularFixture(t, db)
+		big := &reportpkg.Report{Name: "LargeSheet", Title: "Large sheet", ResultProc: "Build", TabularViewCells: 250000}
+		user.Roles[0].Permissions.Reports[big.Name] = []string{"run"}
+		ordinary := mustParse(t, "Функция Build()\nД=Новый ТабличныйДокумент;\nД.Ячейка(1,1).Значение=42;\nВозврат Д;\nКонецФункции")
+		large := mustParse(t, "Функция Build()\nД=Новый ТабличныйДокумент;\nД.Ячейка(8000,30).Значение=42;\nВозврат Д;\nКонецФункции")
+		s.reg.Load(runtime.LoadOptions{Reports: []*reportpkg.Report{small, big}, Programs: map[string]*ast.Program{small.Name: ordinary, big.Name: large}})
+		first := tabularHTTP(s, user, "ordinary-session", "POST", "/ui/report/"+small.Name, nil)
+		if first.Code != http.StatusSeeOther {
+			t.Fatal(first.Code, first.Body.String())
+		}
+		var firstLargeURL string
+		for n := 0; n < 7; n++ {
+			view := tabularHTTP(s, user, fmt.Sprintf("other-session-%d", n), "POST", "/ui/report/"+big.Name, nil)
+			if n < 3 {
+				if view.Code != http.StatusSeeOther {
+					t.Fatal(view.Code, view.Body.String())
+				}
+				if n == 0 {
+					firstLargeURL = view.Header().Get("Location") + "/xlsx"
+				}
+				continue
+			}
+			if view.Code != http.StatusServiceUnavailable || !strings.Contains(view.Body.String(), "предел хранения больших отчётов") {
+				t.Fatal(view.Code, view.Body.String())
+			}
+		}
+		if download := tabularHTTP(s, user, "ordinary-session", "GET", first.Header().Get("Location")+"/xlsx", nil); download.Code != http.StatusOK {
+			t.Fatal(download.Code, download.Body.String())
+		}
+		if download := tabularHTTP(s, user, "other-session-0", "GET", firstLargeURL, nil); download.Code != http.StatusOK {
+			t.Fatal(download.Code, download.Body.String())
 		}
 	})
 }
