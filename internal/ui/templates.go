@@ -2010,6 +2010,13 @@ const tplHead = `
 .ob-report-compact .report-block>.ob-report-block-body{padding:4px 8px}
 .ob-report-compact [data-block="params"]>.ob-report-block-body{display:flex;flex-wrap:wrap;align-items:end;gap:4px 8px}
 .ob-report-compact .ob-report-param-grid{display:contents!important}
+.ob-report-compact .rs-filter-row>.rs-f-field{width:auto;min-width:0;flex:0 1 min(36%,22rem)}
+.ob-report-compact .rs-filter-row>.rs-f-op{width:auto;max-width:34%;flex:0 0 auto}
+.ob-report-compact .rs-filter-row>.rs-f-value,.ob-report-compact .rs-filter-row>.rs-f-editor{width:auto;min-width:0;flex:1}
+.ob-report-compact .rs-f-editor>.rs-f-value,.ob-report-compact .rs-f-editor>input[type=search]{width:auto;min-width:0;flex:1 1 12rem}
+.ob-report-compact .ob-report-result-compact{align-items:center!important;flex-wrap:wrap;gap:4px!important;margin:4px 0}
+.ob-report-compact .ob-report-result-compact>div{margin:0!important;gap:4px!important}
+.ob-report-compact .ob-report-result-compact output{margin-inline-end:auto;font-weight:600}
 .ob-report-compact .form-group{margin-bottom:4px!important}
 .ob-report-compact [data-block="params"] .form-group{flex:0 1 180px;min-width:120px;max-width:240px!important}
 .ob-report-compact label{font-size:12px;line-height:16px;margin-bottom:2px}
@@ -3949,7 +3956,8 @@ const tplReport = `
   main .ob-report-fit {overflow:visible!important;max-width:none!important}
 }
 </style>
-<div class="ob-report-result-actions" data-ob-report-actions style="display:flex;justify-content:flex-end;align-items:flex-start;gap:8px">
+<div class="ob-report-result-actions{{if .CompactReport}} ob-report-result-compact{{end}}" data-ob-report-actions style="display:flex;justify-content:flex-end;align-items:flex-start;gap:8px">
+  {{if .CompactReport}}{{with .ReportRowCount}}<output data-ob-report-row-count>{{.}}</output>{{end}}{{end}}
   <button type="button" class="btn btn-sm" onclick="window.print()">{{t $.Lang "Печать"}}</button>
   {{template "report-export-buttons" .}}
 </div>
@@ -4248,7 +4256,7 @@ const tplReport = `
     <div id="rs-filter-rows">
       {{if .UserSettings}}{{range .UserSettings.Filters}}{{$f := .}}
       <div class="rs-filter-row" style="display:flex;gap:6px;margin-bottom:6px;align-items:center">
-        <select class="rs-f-field">{{range $.ReportFilterFields}}<option value="{{.Name}}" {{if eq (lower .Name) (lower $f.Field)}}selected{{end}}>{{.Name}}</option>{{end}}</select>
+        <select class="rs-f-field">{{range $.ReportFilterFields}}<option value="{{.Name}}" {{if eq (lower .Name) (lower $f.Field)}}selected{{end}}>{{with and $.CompactReport (index $.ReportFilterLabels (lower .Name))}}{{.}}{{else}}{{.Name}}{{end}}</option>{{end}}</select>
         <select class="rs-f-op" aria-label="Вид сравнения" data-selected="{{$f.Op}}"></select>
         <input class="rs-f-value" type="text" value="{{$f.Value}}" data-values="{{jsJSON $f.Values}}">
         <button type="button" class="btn btn-sm" data-ob-remove-row=".rs-filter-row">×</button>
@@ -4259,7 +4267,7 @@ const tplReport = `
   </div>
   <template id="rs-filter-tpl">
     <div class="rs-filter-row" style="display:flex;gap:6px;margin-bottom:6px;align-items:center">
-      <select class="rs-f-field">{{range .ReportFilterFields}}<option value="{{.Name}}">{{.Name}}</option>{{end}}</select>
+      <select class="rs-f-field">{{range .ReportFilterFields}}<option value="{{.Name}}">{{with and $.CompactReport (index $.ReportFilterLabels (lower .Name))}}{{.}}{{else}}{{.Name}}{{end}}</option>{{end}}</select>
       <select class="rs-f-op" aria-label="Вид сравнения"></select>
       <input class="rs-f-value" type="text" value="">
       <button type="button" class="btn btn-sm" data-ob-remove-row=".rs-filter-row">×</button>
@@ -4279,7 +4287,7 @@ const tplReport = `
   {{end}}
   {{end}}
   <div style="display:flex;gap:8px;flex-wrap:wrap">
-    {{if $hasReportSettings}}<button class="btn btn-primary" type="submit">{{t $.Lang "Применить"}}</button>{{end}}
+    {{if $hasReportSettings}}<button class="btn btn-primary" type="submit"{{if not $.LegacyEntityUI}} name="__preset_action" value="apply" formaction="/ui/report/{{lower .Report.Name}}/settings/save"{{end}}>{{t $.Lang "Применить"}}</button>{{end}}
     <button class="btn" type="submit" name="__preset_action" value="save" formaction="/ui/report/{{lower .Report.Name}}/settings/save">{{t $.Lang "Сохранить вариант"}}</button>
     <button class="btn" type="submit" name="__preset_action" value="save_as" formaction="/ui/report/{{lower .Report.Name}}/settings/save">{{t $.Lang "Сохранить как"}}</button>
     <button class="btn" type="submit" formaction="/ui/report/{{lower .Report.Name}}/settings/delete"{{if not .ActivePreset}} disabled{{end}}>{{t $.Lang "Удалить вариант"}}</button>
@@ -4307,7 +4315,8 @@ const tplReport = `
   <iframe src="{{.TabularReportURL}}" title="{{t $.Lang "Табличный документ"}}" data-ob-inline-tabular style="display:block;{{if not $fillResult}}width:100%;height:62vh;min-height:320px;{{end}}border:0"></iframe>
 </details>
 {{end}}
-{{if and $inlineResult (or .Cols .ComposedHTML .ChartOption)}}{{template "report-inline-result-actions" .}}{{end}}
+{{$showInlineActions := and $inlineResult (or .Cols .ComposedHTML .ChartOption)}}
+{{if $showInlineActions}}{{template "report-inline-result-actions" .}}{{end}}
 {{if .ChartOption}}
 <details class="card report-block" data-block="chart" open style="margin-bottom:16px">
 <summary>{{t $.Lang "Диаграмма"}}</summary>
@@ -4316,7 +4325,7 @@ const tplReport = `
 <script type="application/json" id="ob-report-chart">{{jsJSON .ChartOption}}</script>
 <script src="/vendor/echarts/echarts.min.js"></script>
 {{end}}
-{{with .ReportRowCount}}<output data-ob-report-row-count style="font-weight:600;margin:8px 0;display:block">{{.}}</output>{{end}}
+{{if not (and .CompactReport $showInlineActions)}}{{with .ReportRowCount}}<output data-ob-report-row-count style="font-weight:600;margin:8px 0;display:block">{{.}}</output>{{end}}{{end}}
 {{if .ComposedHTML}}
 {{if .Capped}}<div class="card" style="background:#fffbeb;border-color:#fde68a;margin-bottom:8px;padding:8px 12px">{{t $.Lang "Показаны первые строки — данных больше потолка."}}</div>{{end}}
 {{if .ComposeWarnings}}<div class="card" style="background:#fef2f2;border-color:#fecaca;margin-bottom:8px;padding:8px 12px"><strong>{{t $.Lang "Предупреждения компоновки:"}}</strong><ul style="margin:4px 0 0;padding-left:20px">{{range .ComposeWarnings}}<li>{{.}}</li>{{end}}</ul></div>{{end}}

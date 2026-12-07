@@ -7,6 +7,7 @@ package ui
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -90,6 +91,11 @@ func (s *Server) reportSettingsForRequest(r *http.Request, rep *reportpkg.Report
 		return reportSettingsRequest{}
 	}
 	preset, hasPreset := requestFormValue(r, "__preset")
+	if raw == "" && !hasPreset {
+		if applied, ok := s.appliedReportSettings(r, rep, s.reportPresetSource(r, rep)); ok {
+			return applied
+		}
+	}
 	if raw == "" && reportPresetsByVariant(rep) {
 		return s.variantReportSettings(r, rep, preset, hasPreset)
 	}
@@ -104,6 +110,57 @@ func (s *Server) reportSettingsForRequest(r *http.Request, rep *reportpkg.Report
 		return reportSettingsRequest{Settings: loaded.Settings, ActivePresetID: loaded.PresetID}
 	}
 	return reportSettingsRequest{Settings: reportSettingsWithRequestVariant(r, loaded.Settings), ActivePresetID: loaded.PresetID}
+}
+
+// The working state belongs to one source variant and never overwrites a named preset.
+type appliedReportSettings struct {
+	Settings json.RawMessage `json:"settings"`
+	PresetID string          `json:"preset_id,omitempty"`
+}
+
+func appliedReportSettingsKey(rep *reportpkg.Report, variant string) string {
+	return rep.Name + "/applied/" + variant
+}
+
+func (s *Server) appliedReportSettings(r *http.Request, rep *reportpkg.Report, variant string) (reportSettingsRequest, bool) {
+	if s.store == nil || s.legacyEntityUI(r) {
+		return reportSettingsRequest{}, false
+	}
+	raw, err := s.store.GetReportUserSettings(r.Context(), appliedReportSettingsKey(rep, variant), currentUserLogin(r))
+	if err != nil || raw == "" {
+		return reportSettingsRequest{Err: err}, err != nil
+	}
+	var applied appliedReportSettings
+	if err := json.Unmarshal([]byte(raw), &applied); err != nil {
+		return reportSettingsRequest{Err: err}, true
+	}
+	settings, err := resultfilter.ParseSettings(string(applied.Settings))
+	if err != nil {
+		return reportSettingsRequest{Err: err}, true
+	}
+	if settings == nil || settings.Variant != variant {
+		return reportSettingsRequest{Err: fmt.Errorf("сохранённые настройки относятся к другому варианту отчёта")}, true
+	}
+	if applied.PresetID == standardReportPresetID && settings.Composition == nil &&
+		len(settings.Filters) == 0 && len(settings.Sort) == 0 && len(settings.ParamValues) == 0 {
+		return reportSettingsRequest{ActivePresetID: standardReportPresetID}, true
+	}
+	return reportSettingsRequest{Settings: settings, ActivePresetID: applied.PresetID}, true
+}
+
+func (s *Server) saveAppliedReportSettings(r *http.Request, rep *reportpkg.Report, variant, presetID, settings string) error {
+	if settings == "" {
+		var err error
+		settings, err = (&reportpkg.UserReportSettings{Variant: variant}).JSON()
+		if err != nil {
+			return err
+		}
+	}
+	raw, err := json.Marshal(appliedReportSettings{Settings: json.RawMessage(settings), PresetID: presetID})
+	if err != nil {
+		return err
+	}
+	return s.store.SaveReportUserSettings(r.Context(), appliedReportSettingsKey(rep, variant), currentUserLogin(r), string(raw))
 }
 
 func reportSupportsRuntimeSettings(rep *reportpkg.Report) bool {
@@ -796,14 +853,14 @@ func (s *Server) reportSettingsSave(w http.ResponseWriter, r *http.Request) {
 	if st != nil {
 		variant = st.Variant
 	}
-	if reportPresetsByVariant(rep) && variant != "" && !slices.ContainsFunc(rep.Variants, func(v reportpkg.ReportVariant) bool { return v.Name == variant }) {
+	if (action == "apply" || reportPresetsByVariant(rep)) && variant != "" && !slices.ContainsFunc(rep.Variants, func(v reportpkg.ReportVariant) bool { return v.Name == variant }) {
 		http.Error(w, "вариант отчёта недоступен", http.StatusBadRequest)
 		return
 	}
 	presetKey := reportPresetKey(rep, variant)
 	canon := ""
 	if normalized := reportSettingsPanelState(rep, st); normalized != nil {
-		if action == "save" || action == "save_as" {
+		if action == "apply" || action == "save" || action == "save_as" {
 			ctx := reportMandatoryReadContext(r.Context(), rep)
 			normalized.ParamValues, err = s.reportParamsToSave(ctx, r, rep)
 			if err != nil {
@@ -818,6 +875,27 @@ func (s *Server) reportSettingsSave(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(canon) > maxUserSettingsBytes {
 		http.Error(w, s.errText(r, errSettingsTooLarge), http.StatusRequestEntityTooLarge)
+		return
+	}
+
+	if action == "apply" {
+		if s.legacyEntityUI(r) || !reportSupportsRuntimeSettings(rep) {
+			http.Error(w, "настройки отчёта недоступны", http.StatusBadRequest)
+			return
+		}
+		if rep.WithVariantRenderer(variant).ResultProc != "" && st != nil && len(st.Filters) > 0 {
+			http.Error(w, s.errText(r, errReportFilterProducerUnproven), http.StatusUnprocessableEntity)
+			return
+		}
+		presetID := r.FormValue("__preset")
+		if activeReportPreset(s.reportPresetsForVariant(r.Context(), rep, variant, currentUserLogin(r)), presetID) == nil {
+			presetID = standardReportPresetID
+		}
+		if err := s.saveAppliedReportSettings(r, rep, variant, presetID, canon); err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		http.Redirect(w, r, reportRunURLAfterSettingsSave(rep.Name, rep.Params, r, ""), http.StatusSeeOther)
 		return
 	}
 
@@ -899,6 +977,12 @@ func (s *Server) reportPresetDelete(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if applied, ok := s.appliedReportSettings(r, rep, variant); ok && applied.ActivePresetID == presetID {
+		if err := s.saveAppliedReportSettings(r, rep, variant, standardReportPresetID, ""); err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+	}
 	http.Redirect(w, r, reportStandardFormURL(rep, variant), http.StatusSeeOther)
 }
 
@@ -917,12 +1001,18 @@ func (s *Server) reportSettingsReset(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
+	if !s.legacyEntityUI(r) {
+		if err := s.saveAppliedReportSettings(r, rep, variant, standardReportPresetID, ""); err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+	}
 	http.Redirect(w, r, reportStandardFormURL(rep, variant), http.StatusSeeOther)
 }
 
 func reportStandardFormURL(rep *reportpkg.Report, variant string) string {
 	path := reportFormURLWithPreset(rep.Name, standardReportPresetID)
-	if reportPresetsByVariant(rep) {
+	if variant != "" || reportPresetsByVariant(rep) {
 		path += "&__variant=" + url.QueryEscape(variant)
 	}
 	return path
