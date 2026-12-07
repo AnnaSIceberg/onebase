@@ -4191,6 +4191,13 @@ const tplReport = `
   {{if and (not $headerActions) (or (not .CompactReport) .Report.FormActions)}}{{if .Report.FormActions}}<div class="report-form-actions" style="display:flex;flex-basis:100%;justify-content:flex-end;align-items:center;gap:8px;flex-wrap:wrap">{{end}}
   <button class="btn btn-primary" type="submit"{{with reportPrimaryStyle .Report.FormActions}} style="{{.}}"{{end}}>{{t $.Lang "Сформировать"}}</button>
   {{with .Report.FormActions}}{{if or .Cancel (not $.LegacyEntityUI)}}<a href="/ui/" data-ob-close-tab data-ob-close-reason="close" class="btn btn-cancel">{{if $.LegacyEntityUI}}{{t $.Lang "Отмена"}}{{else}}{{t $.Lang "Закрыть"}}{{end}}</a>{{end}}</div>{{end}}{{end}}
+  {{if or .ReportActionLinks .ReportWriteAction}}
+  <div class="ob-report-commandbar">
+    {{range .ReportActionLinks}}<a class="btn btn-sm" href="{{.URL}}">{{.Label}}</a>{{end}}
+    {{with .ReportWriteAction}}<button class="btn btn-sm" type="submit" name="__ob_report_write" value="1"
+      data-ob-report-write-enabled-by="{{.EnabledBy}}" disabled>{{.Label}}</button>{{end}}
+  </div>
+  {{end}}
 {{if .ReportParams}}<script src="/static/report_params.js" defer></script>{{end}}
 </div>
 </details>

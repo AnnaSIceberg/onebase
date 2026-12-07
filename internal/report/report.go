@@ -143,8 +143,24 @@ func (r *Report) AllowsRequestPhoneJoin() bool {
 
 // FormActions configures the action row below the report parameters.
 type FormActions struct {
-	PrimaryBackground string `yaml:"primary_background,omitempty"`
-	Cancel            bool   `yaml:"cancel,omitempty"`
+	PrimaryBackground string           `yaml:"primary_background,omitempty"`
+	Cancel            bool             `yaml:"cancel,omitempty"`
+	Links             []FormActionLink `yaml:"links,omitempty"`
+	Write             *FormActionWrite `yaml:"write,omitempty"`
+}
+
+type FormActionLink struct {
+	Label  string `yaml:"label"`
+	Target string `yaml:"target"`
+}
+
+// FormActionWrite uses the evaluated report rows in an explicit POST action.
+// Register is both the required write permission and the destination after success.
+type FormActionWrite struct {
+	Label     string `yaml:"label"`
+	Procedure string `yaml:"procedure"`
+	Register  string `yaml:"register"`
+	EnabledBy string `yaml:"enabled_by"`
 }
 
 // ReportVariant — именованный вариант компоновки и данных отчёта. Пустой Query

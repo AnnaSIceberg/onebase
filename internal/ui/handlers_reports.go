@@ -394,6 +394,15 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 		}
 		queryValues[p.Name] = v
 	}
+	var writeAction *reportpkg.FormActionWrite
+	if r.PostFormValue("__ob_report_write") == "1" {
+		writeAction = s.reportWriteAction(opCtx, rep)
+		if writeAction == nil || !reportpkg.ParamBoolValue(queryValues[writeAction.EnabledBy]) {
+			opStatus = "error"
+			http.Error(w, "Запись результата отчёта недоступна", http.StatusForbidden)
+			return
+		}
+	}
 	var tabularPage map[string]any
 	if rep.ResultProc != "" && !s.legacyEntityUI(r) && inlineTabularResult(r) && reportSettingsForTabularResult(rep) {
 		tabularPage = map[string]any{
@@ -538,6 +547,16 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 			return
 		}
 		resultContext := s.withReportSourceFilters(opCtx, compiled, settings)
+		if writeAction != nil {
+			if _, err := s.executeReportResult(r.WithContext(resultContext), rep, writeAction.Procedure, queryValues, rows); err != nil {
+				opStatus = "error"
+				s.writeTabularReportError(w, r, err)
+				return
+			}
+			target := "/ui/inforeg/" + url.PathEscape(strings.ToLower(writeAction.Register))
+			http.Redirect(w, r, target, http.StatusSeeOther)
+			return
+		}
 		if err := s.runTabularReport(w, r.WithContext(resultContext), rep, queryValues, rows, snapshot, tabularPage); err != nil {
 			opStatus = "error"
 			s.writeTabularReportError(w, r, err)

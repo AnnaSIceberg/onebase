@@ -17,16 +17,21 @@ test('changing period visibility preserves both independent pairs and never subm
     getAttribute: () => JSON.stringify({ param: 'ByHours', equals }),
     querySelectorAll: () => [Object.values(inputs)[index]]
   }));
-  form.querySelectorAll = () => containers;
+  const writeButton = { form, dataset: { obReportWriteEnabledBy: 'ByHours' }, disabled: true };
+  const lookup = selector => selector === '[data-ob-report-write-enabled-by]' ? [writeButton] : containers;
+  form.querySelectorAll = lookup;
   flag.form = form;
-  const document = { readyState: 'complete', querySelectorAll: () => containers, addEventListener: (name, fn) => { listeners[name] = fn; } };
+  const document = { readyState: 'complete', querySelectorAll: lookup, addEventListener: (name, fn) => { listeners[name] = fn; } };
   vm.runInNewContext(fs.readFileSync(__dirname + '/report_params.js', 'utf8'), { window: {}, document });
   assert.deepEqual(containers.map(c => c.hidden), [false, false, true, true]);
+  assert.equal(writeButton.disabled, true);
   flag.checked = true;
   listeners.change({ target: flag });
+  assert.equal(writeButton.disabled, false);
   assert.deepEqual(containers.map(c => c.hidden), [true, true, false, false]);
   flag.checked = false;
   listeners.change({ target: flag });
+  assert.equal(writeButton.disabled, true);
   assert.deepEqual(containers.map(c => c.hidden), [false, false, true, true]);
   assert.deepEqual(values(), original);
   assert.equal(submits, 0);

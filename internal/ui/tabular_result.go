@@ -535,15 +535,33 @@ type tabularReportDocument struct {
 }
 
 func (s *Server) buildTabularReportDocument(r *http.Request, rep *reportpkg.Report, params map[string]any, rows []map[string]any) (tabularReportDocument, error) {
+	result, err := s.executeReportResult(r, rep, rep.ResultProc, params, rows)
+	if err != nil {
+		return tabularReportDocument{}, err
+	}
+	switch v := result.(type) {
+	case *interpreter.SpreadsheetDocument:
+		if v != nil && v.Doc != nil {
+			return tabularReportDocument{document: v.Doc}, nil
+		}
+	case *interpreter.SpreadsheetWorkbook:
+		if v != nil && !rep.External {
+			return tabularReportDocument{book: v}, nil
+		}
+	}
+	return tabularReportDocument{}, fmt.Errorf("процедура должна возвращать ТабличныйДокумент или книгу")
+}
+
+func (s *Server) executeReportResult(r *http.Request, rep *reportpkg.Report, procedure string, params map[string]any, rows []map[string]any) (any, error) {
 	if _, filtered := r.Context().Value(reportSourceFilterKey{}).(*reportSourceFilterState); filtered {
 		// Filtered SQL inputs do not prove the returned document's lineage.
 		// Until a host-sealed producer trace is available, stop before creating
 		// any DSL capabilities or executing the module, including caught errors.
-		return tabularReportDocument{}, errReportFilterProducerUnproven
+		return nil, errReportFilterProducerUnproven
 	}
-	decl := s.reg.GetProcedure(rep.Name, rep.ResultProc)
+	decl := s.reg.GetProcedure(rep.Name, procedure)
 	if decl == nil {
-		return tabularReportDocument{}, fmt.Errorf("процедура результата отчёта не найдена")
+		return nil, fmt.Errorf("процедура результата отчёта не найдена")
 	}
 	ctx := reportDSLQueryContext(r.Context(), rep)
 	vars, tx := s.buildDSLVarsTx(ctx, runtime.NewMovementsCollector("report", uuid.Nil))
@@ -566,19 +584,9 @@ func (s *Server) buildTabularReportDocument(r *http.Request, rep *reportpkg.Repo
 	profile := interpreter.SandboxProfile{Context: ctx, MaxWallClock: 30 * time.Second}
 	err := s.interp.RunSandboxed(decl, &interpreter.MapThis{M: params}, profile, &result, vars)
 	if err = finishDSLExecution(tx, err); err != nil {
-		return tabularReportDocument{}, err
+		return nil, err
 	}
-	switch v := result.(type) {
-	case *interpreter.SpreadsheetDocument:
-		if v != nil && v.Doc != nil {
-			return tabularReportDocument{document: v.Doc}, nil
-		}
-	case *interpreter.SpreadsheetWorkbook:
-		if v != nil && !rep.External {
-			return tabularReportDocument{book: v}, nil
-		}
-	}
-	return tabularReportDocument{}, fmt.Errorf("процедура должна возвращать ТабличныйДокумент или книгу")
+	return result, nil
 }
 
 func (s *Server) runTabularReport(w http.ResponseWriter, r *http.Request, rep *reportpkg.Report, params map[string]any, rows []map[string]any, snapshot [32]byte, page map[string]any) error {
