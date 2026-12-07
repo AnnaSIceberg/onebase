@@ -83,15 +83,16 @@ type FormPeriod struct {
 }
 
 type Report struct {
-	FormPeriod  *FormPeriod       `yaml:"form_period,omitempty"`
-	FormActions *FormActions      `yaml:"form_actions,omitempty"`
-	Name        string            `yaml:"name"`
-	Title       string            `yaml:"title"`
-	Titles      map[string]string `yaml:"titles"`
-	Params      []Param           `yaml:"params"`
-	Query       string            `yaml:"query"`
-	ChartProc   string            `yaml:"chart_proc"`
-	ResultProc  string            `yaml:"result_proc,omitempty"`
+	FormPeriod       *FormPeriod       `yaml:"form_period,omitempty"`
+	FormHideVariants bool              `yaml:"form_hide_variants,omitempty"`
+	FormActions      *FormActions      `yaml:"form_actions,omitempty"`
+	Name             string            `yaml:"name"`
+	Title            string            `yaml:"title"`
+	Titles           map[string]string `yaml:"titles"`
+	Params           []Param           `yaml:"params"`
+	Query            string            `yaml:"query"`
+	ChartProc        string            `yaml:"chart_proc"`
+	ResultProc       string            `yaml:"result_proc,omitempty"`
 	// MandatoryReadExceptRoles applies only in this built-in report.
 	MandatoryReadExceptRoles []string `yaml:"mandatory_read_except_roles,omitempty"`
 	// SourceRead permits a built-in result procedure to query its listed sources

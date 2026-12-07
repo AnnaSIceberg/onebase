@@ -4170,7 +4170,7 @@ const tplReport = `
     </select>
   </div>
   {{end}}
-  {{if .Report.Variants}}
+  {{if and .Report.Variants (not .Report.FormHideVariants)}}
   <div class="form-group" style="margin-bottom:16px;max-width:320px">
     <label>{{t $.Lang "Вариант"}}</label>
     <select name="__variant" {{if $hasSavedParams}}data-ob-report-load-params="variant"{{else}}data-ob-report-variant-submit{{end}}>
@@ -4310,6 +4310,11 @@ const tplReport = `
 {{if .QueryError}}<div class="error">{{t $.Lang "Ошибка запроса:"}} {{.QueryError}}</div>{{end}}
 {{if .QueryWarning}}<div class="card" style="background:#fffbeb;border-color:#fde68a;margin-bottom:8px;padding:8px 12px">{{.QueryWarning}}</div>{{end}}
 {{if .TabularReportURL}}
+{{with .TabularReportLinks}}
+<div class="ob-report-result-actions" role="group" aria-label="{{t $.Lang "Документы отчёта"}}">
+  {{range .}}<a class="btn btn-sm" href="{{.URL}}" target="_blank" rel="noopener">{{.Name}}</a>{{end}}
+</div>
+{{end}}
 <details class="card report-block{{if $fillResult}} ob-report-tabular{{end}}" data-block="data" open>
   <summary>{{t $.Lang "Данные"}}</summary>
   <iframe src="{{.TabularReportURL}}" title="{{t $.Lang "Табличный документ"}}" data-ob-inline-tabular style="display:block;{{if not $fillResult}}width:100%;height:62vh;min-height:320px;{{end}}border:0"></iframe>

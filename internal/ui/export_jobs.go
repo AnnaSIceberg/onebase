@@ -427,14 +427,14 @@ func (s *Server) buildReportExportFile(ctx context.Context, r *http.Request, rep
 		variant = rs.Settings.Variant
 	}
 	rep = rep.WithVariantRenderer(variant)
-	var tabular *sheet.Document
+	var result tabularReportDocument
 	var headers []string
 	var rows [][]any
 	var err error
 	if rep.ResultProc == "" {
 		headers, rows, err = s.reportExportRows(ctx, r, rep, rs.Settings, variant, stats)
 	} else {
-		tabular, err = s.reportTabularExportDocument(r, rep, rs.Settings, variant, stats)
+		result, err = s.reportTabularExportDocument(r, rep, rs.Settings, variant, stats)
 	}
 	if err != nil {
 		return reportExportFile{}, err
@@ -442,8 +442,10 @@ func (s *Server) buildReportExportFile(ctx context.Context, r *http.Request, rep
 	switch format {
 	case "excel":
 		var data []byte
-		if tabular != nil {
-			data, err = tabular.XLSX()
+		if result.book != nil {
+			data, err = result.book.XLSX()
+		} else if result.document != nil {
+			data, err = result.document.XLSX()
 		} else {
 			data, err = excel.ExportListWithRowStyles(headers, rows, stats.rowStyles, stats.excelPresentation(len(headers)))
 		}
@@ -456,6 +458,14 @@ func (s *Server) buildReportExportFile(ctx context.Context, r *http.Request, rep
 			ContentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 		}, nil
 	case "pdf":
+		tabular := result.document
+		if result.book != nil {
+			sheets := result.book.Sheets()
+			if len(sheets) == 0 {
+				return reportExportFile{}, newReportExportError(http.StatusBadRequest, "report export error", fmt.Errorf("отчётная книга пуста"))
+			}
+			tabular = sheets[0].Document
+		}
 		if tabular == nil {
 			tabular = buildReportSheet(reportDisplayTitle(rep, s.resolveLang(r)), headers, rows, *stats)
 		}

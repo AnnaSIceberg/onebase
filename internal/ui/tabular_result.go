@@ -518,16 +518,21 @@ func reportDSLQueryContext(ctx context.Context, rep *reportpkg.Report) context.C
 	return context.WithValue(ctx, reportDSLQueryReadsKey{}, allowed)
 }
 
-func (s *Server) buildTabularReportDocument(r *http.Request, rep *reportpkg.Report, params map[string]any, rows []map[string]any) (*sheet.Document, error) {
+type tabularReportDocument struct {
+	document *sheet.Document
+	book     *interpreter.SpreadsheetWorkbook
+}
+
+func (s *Server) buildTabularReportDocument(r *http.Request, rep *reportpkg.Report, params map[string]any, rows []map[string]any) (tabularReportDocument, error) {
 	if _, filtered := r.Context().Value(reportSourceFilterKey{}).(*reportSourceFilterState); filtered {
 		// Filtered SQL inputs do not prove the returned document's lineage.
 		// Until a host-sealed producer trace is available, stop before creating
 		// any DSL capabilities or executing the module, including caught errors.
-		return nil, errReportFilterProducerUnproven
+		return tabularReportDocument{}, errReportFilterProducerUnproven
 	}
 	decl := s.reg.GetProcedure(rep.Name, rep.ResultProc)
 	if decl == nil {
-		return nil, fmt.Errorf("процедура результата отчёта не найдена")
+		return tabularReportDocument{}, fmt.Errorf("процедура результата отчёта не найдена")
 	}
 	ctx := reportDSLQueryContext(r.Context(), rep)
 	vars, tx := s.buildDSLVarsTx(ctx, runtime.NewMovementsCollector("report", uuid.Nil))
@@ -550,34 +555,59 @@ func (s *Server) buildTabularReportDocument(r *http.Request, rep *reportpkg.Repo
 	profile := interpreter.SandboxProfile{Context: ctx, MaxWallClock: 30 * time.Second}
 	err := s.interp.RunSandboxed(decl, &interpreter.MapThis{M: params}, profile, &result, vars)
 	if err = finishDSLExecution(tx, err); err != nil {
-		return nil, err
+		return tabularReportDocument{}, err
 	}
-	doc, ok := result.(*interpreter.SpreadsheetDocument)
-	if !ok || doc == nil {
-		return nil, fmt.Errorf("процедура должна возвращать ТабличныйДокумент")
+	switch v := result.(type) {
+	case *interpreter.SpreadsheetDocument:
+		if v != nil && v.Doc != nil {
+			return tabularReportDocument{document: v.Doc}, nil
+		}
+	case *interpreter.SpreadsheetWorkbook:
+		if v != nil && !rep.External {
+			return tabularReportDocument{book: v}, nil
+		}
 	}
-	return doc.Doc, nil
+	return tabularReportDocument{}, fmt.Errorf("процедура должна возвращать ТабличныйДокумент или книгу")
 }
 
 func (s *Server) runTabularReport(w http.ResponseWriter, r *http.Request, rep *reportpkg.Report, params map[string]any, rows []map[string]any, snapshot [32]byte, page map[string]any) error {
-	doc, err := s.buildTabularReportDocument(r, rep, params, rows)
+	output, err := s.buildTabularReportDocument(r, rep, params, rows)
 	if err != nil {
 		return err
 	}
-	count := doc.ReportRows
-	if count == nil {
-		inputRows := len(rows)
-		count = &inputRows
+	sheets := []sheet.WorkbookSheet{{Document: output.document}}
+	if output.book != nil {
+		sheets = output.book.Sheets()
+		if len(sheets) == 0 || len(sheets) > 8 {
+			return fmt.Errorf("в отчётной книге должно быть от одного до восьми листов")
+		}
 	}
-	path, err := s.publishTabular(w, r, tabularScope{Kind: "report", Name: rep.Name, Period: reportPeriodCaption(rep, params), ReportRows: count, MandatoryRowSnapshot: snapshot}, doc)
-	if err != nil {
-		return err
+	type resultLink struct{ Name, URL string }
+	links := make([]resultLink, 0, len(sheets))
+	for _, sh := range sheets {
+		count := sh.Document.ReportRows
+		if count == nil {
+			inputRows := len(rows)
+			count = &inputRows
+		}
+		scope := tabularScope{Kind: "report", Name: rep.Name, Period: reportPeriodCaption(rep, params), ReportRows: count, MandatoryRowSnapshot: snapshot}
+		path, err := s.publishTabular(w, r, scope, sh.Document)
+		if err != nil {
+			return err
+		}
+		links = append(links, resultLink{sh.Name, path})
 	}
-	if page != nil {
-		page["TabularReportURL"] = path + "?embedded=1"
-		s.render(w, r, "page-report", page)
-	} else {
-		http.Redirect(w, r, path, http.StatusSeeOther)
+	if page == nil && len(links) == 1 {
+		http.Redirect(w, r, links[0].URL, http.StatusSeeOther)
+		return nil
 	}
+	if page == nil {
+		page = map[string]any{"Report": rep, "ReportResultOnly": true, "ReportResultTitle": rep.DisplayName(s.resolveLang(r))}
+	}
+	page["TabularReportURL"] = links[0].URL + "?embedded=1"
+	if len(links) > 1 {
+		page["TabularReportLinks"] = links
+	}
+	s.render(w, r, "page-report", page)
 	return nil
 }
