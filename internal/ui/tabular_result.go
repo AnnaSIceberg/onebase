@@ -636,6 +636,13 @@ func (s *Server) runTabularReport(w http.ResponseWriter, r *http.Request, rep *r
 		scope := tabularScope{Kind: "report", Name: rep.Name, Period: reportPeriodCaption(rep, params), ReportRows: count, MandatoryRowSnapshot: snapshot}
 		path, err := s.publishTabular(w, r, scope, sh.Document)
 		if err != nil {
+			// A rejected book never returns these URLs to the browser.
+			store := &s.tabularResults
+			store.mu.Lock()
+			for _, link := range links {
+				delete(store.items, strings.TrimPrefix(link.URL, "/ui/tabular/"))
+			}
+			store.mu.Unlock()
 			return err
 		}
 		links = append(links, resultLink{sh.Name, path})
