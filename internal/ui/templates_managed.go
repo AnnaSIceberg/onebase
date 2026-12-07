@@ -1154,20 +1154,31 @@ main>.card{max-width:none}
 /* Кнопка формы: отступы задаются классом, а не inline-стилем — иначе правило
    выравнивания в горизонтальной группе ниже проигрывало бы по приоритету. */
 .managed-btn{margin:6px 4px 6px 0}
+[data-ob-accent-tab-buttons]{
+  --ob-tab-action-bg:#d5e6fc;--ob-tab-action-border:#85a9d2;
+  --ob-tab-action-text:#163655;--ob-tab-action-hover:#bdd9fa;
+}
+@media(prefers-color-scheme:dark){
+  body:not([data-theme="light"]) [data-ob-accent-tab-buttons]{
+    --ob-tab-action-bg:#25466c;--ob-tab-action-border:#5b84b5;
+    --ob-tab-action-text:#eaf4ff;--ob-tab-action-hover:#305882;
+  }
+}
+body[data-theme="dark"] [data-ob-accent-tab-buttons]{
+  --ob-tab-action-bg:#25466c;--ob-tab-action-border:#5b84b5;
+  --ob-tab-action-text:#eaf4ff;--ob-tab-action-hover:#305882;
+}
 [data-ob-accent-tab-buttons] .managed-tab-content .managed-btn{
   font-weight:650;
 }
 [data-ob-accent-tab-buttons] .managed-tab-content .managed-btn:is(.btn-secondary,.btn-app-secondary):not([style*="background"]){
-  background:#d5e6fc;color:#163655;box-shadow:inset 0 0 0 1px #8bacd1;
+  background:var(--ob-tab-action-bg);border:1px solid var(--ob-tab-action-border);color:var(--ob-tab-action-text);
+}
+[data-ob-accent-tab-buttons] .managed-tab-content .managed-btn:is(.btn-secondary,.btn-app-secondary):disabled:not([style*="background"]){
+  opacity:.64;
 }
 [data-ob-accent-tab-buttons] .managed-tab-content .managed-btn:is(.btn-secondary,.btn-app-secondary):hover:not(:disabled,[style*="background"]){
-  background:#bcd8fa;
-}
-body[data-theme="dark"] [data-ob-accent-tab-buttons] .managed-tab-content .managed-btn:is(.btn-secondary,.btn-app-secondary):not([style*="background"]){
-  background:#25466c;color:#eaf4ff;box-shadow:inset 0 0 0 1px #6d98c4;
-}
-body[data-theme="dark"] [data-ob-accent-tab-buttons] .managed-tab-content .managed-btn:is(.btn-secondary,.btn-app-secondary):hover:not(:disabled,[style*="background"]){
-  background:#345a84;
+  background:var(--ob-tab-action-hover);
 }
 .ob-managed-table table[data-ob-dom-table]:not(:has(tbody>tr)) th[data-ob-row-delete-col]{
   display:none;
