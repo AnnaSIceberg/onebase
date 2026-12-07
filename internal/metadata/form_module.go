@@ -29,12 +29,13 @@ const (
 	FormEventOnClose          FormEventType = "ПриЗакрытии"        // OnClose
 	FormEventOnActivate       FormEventType = "ПриАктивации"       // OnActivate
 	FormEventItemChoice       FormEventType = "ОбработкаВыбора"    // ItemChoice
-	FormEventStartChoice      FormEventType = "НачалоВыбора"       // StartChoice
-	FormEventOnChange         FormEventType = "ПриИзменении"       // OnChange
-	FormEventOnCreate         FormEventType = "ПриСоздании"        // OnCreate
-	FormEventBeforeDelete     FormEventType = "ПередУдалением"     // BeforeDelete
-	FormEventOnDelete         FormEventType = "ПриУдалении"        // OnDelete
-	FormEventAfterDelete      FormEventType = "ПослеУдаления"      // AfterDelete
+	FormEventOnReferenceOpen  FormEventType = "ОткрытиеСсылки"
+	FormEventStartChoice      FormEventType = "НачалоВыбора"   // StartChoice
+	FormEventOnChange         FormEventType = "ПриИзменении"   // OnChange
+	FormEventOnCreate         FormEventType = "ПриСоздании"    // OnCreate
+	FormEventBeforeDelete     FormEventType = "ПередУдалением" // BeforeDelete
+	FormEventOnDelete         FormEventType = "ПриУдалении"    // OnDelete
+	FormEventAfterDelete      FormEventType = "ПослеУдаления"  // AfterDelete
 	// События для табличных частей (замечание #15): даём YAML-конфигу
 	// возможность их объявлять. UI дёргает их generic-маршрутом через
 	// handleManagedFormEvent (resolveHandlerProc + interp.Run) — кастомные
@@ -98,7 +99,8 @@ var knownFormEventTypes = map[FormEventType]bool{
 	FormEventBeforeWrite: true, FormEventOnWrite: true, FormEventAfterWrite: true,
 	FormEventBeforeClose: true, FormEventOnClose: true, FormEventOnActivate: true,
 	FormEventItemChoice: true, FormEventStartChoice: true, FormEventOnChange: true,
-	FormEventOnCreate: true, FormEventBeforeDelete: true, FormEventOnDelete: true,
+	FormEventOnReferenceOpen: true,
+	FormEventOnCreate:        true, FormEventBeforeDelete: true, FormEventOnDelete: true,
 	FormEventAfterDelete: true, FormEventOnRowAdded: true, FormEventOnRowChanged: true,
 	FormEventOnRowDeleted: true, FormEventOnRowActivated: true, FormEventOnClick: true,
 	FormEventBeforeRowAdd: true, FormEventAfterRowAdd: true,

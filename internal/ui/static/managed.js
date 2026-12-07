@@ -4890,18 +4890,23 @@ function obGridColumnWidths(columns) {
       return false;
     }
 
+    function fireReferenceCellEvent(element, event) {
+      var host = args.container.closest('[data-sg-tp]');
+      var state = host && host._obGridState;
+      var cell = args.grid.getActiveCell();
+      if (!state || !cell || typeof window.obFire !== 'function') return false;
+      var params = gridCellEventParams(state.tpName, {row: cell.row, cell: cell.cell, item: args.item},
+        args.grid.getColumns(), state.dataView);
+      args.cancelChanges();
+      window.obFire(element, event, params);
+      return true;
+    }
+
     // openPicker — общая форма выбора (ui.js). Ей нужен <select> как носитель
     // значения: отдаём временный и слушаем его change, который шлёт selectItem.
     function openPicker() {
-      if (args.column.pickElement && typeof window.obFire === 'function') {
-        var host = args.container.closest('[data-sg-tp]');
-        var state = host && host._obGridState;
-        var cell = args.grid.getActiveCell();
-        if (!state || !cell) return;
-        var params = gridCellEventParams(state.tpName, {row: cell.row, cell: cell.cell, item: args.item},
-          args.grid.getColumns(), state.dataView);
-        args.cancelChanges();
-        window.obFire(args.column.pickElement, 'НачалоВыбора', params);
+      if (args.column.pickElement) {
+        fireReferenceCellEvent(args.column.pickElement, 'НачалоВыбора');
         return;
       }
       if (typeof window.openRefPicker !== 'function') return;
@@ -5006,6 +5011,21 @@ function obGridColumnWidths(columns) {
 
       wrapper.appendChild(input);
       wrapper.appendChild(dropBtn);
+      if (args.column.openElement) {
+        var openBtn = document.createElement('button');
+        openBtn.type = 'button';
+        openBtn.textContent = '↗';
+        openBtn.title = args.column.openLabel;
+        openBtn.setAttribute('aria-label', openBtn.title);
+        openBtn.style.cssText = dropBtn.style.cssText;
+        openBtn.addEventListener('mousedown', function(e) { e.preventDefault(); });
+        openBtn.addEventListener('click', function(e) {
+          e.preventDefault();
+          e.stopPropagation();
+          fireReferenceCellEvent(args.column.openElement, 'ОткрытиеСсылки');
+        });
+        wrapper.appendChild(openBtn);
+      }
       args.container.appendChild(wrapper);
 
       list = document.createElement('div');
@@ -5335,6 +5355,8 @@ function obGridColumnWidths(columns) {
       // рисует подпись как HTML: экранируем.
       var col = {id: c.id, name: c.titleFrom ? obEscapeColumnTitle(c.name) : c.name, field: c.id, width: 120, resizable: true, sortable: true,
                  pickElement: c.pickElement,
+                 openElement: c.openElement,
+                 openLabel: c.openLabel,
                  metaIndex: (c && typeof c.index === "number") ? c.index : -1};
       // Ширина из `width` элемента Колонка (или виртуальной колонки).
       // obWidth — объявленная ширина: autosizeColumns перезаписывает width, а
@@ -5883,13 +5905,15 @@ function obGridColumnWidths(columns) {
       if (host.getAttribute('data-sg-el') !== target.table || !g || g.readOnly ||
           !managedElementVisible(host)) continue;
       var lock = g.grid.getEditorLock();
-      if (lock.isActive()) return false;
+      var editor = g.grid.getCellEditor();
+      if (lock.isActive() && (!editor || editor.isValueChanged())) return false;
       var items = g.dataView.getItems().slice().sort(function(a, b) { return (a._ord || 0) - (b._ord || 0); });
       var item = items[target.row - 1];
       if (!item) return false;
       var row = g.dataView.getRowById(item.id);
       var col = g.grid.getColumns().findIndex(function(column) { return column.field === target.column; });
       if (row == null || col < 0 || !g.grid.canCellBeActive(row, col) || !g.grid.isCellEditable(row, col)) return false;
+      if (editor) lock.cancelCurrentEdit();
       g.grid.scrollCellIntoView(row, col);
       g.grid.setActiveCell(row, col);
       g.grid.editActiveCell();
