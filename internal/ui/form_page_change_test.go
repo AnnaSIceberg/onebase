@@ -160,6 +160,15 @@ func TestFocusFormElementFromManagedEvent(t *testing.T) {
 Процедура Выбор()
 	УстановитьФокусФормы("Сумма", "Количество");
 КонецПроцедуры
+Процедура Ячейка()
+	УстановитьФокусФормы("Состав", "Категория", 2);
+КонецПроцедуры
+Процедура ОшибкаСтроки()
+	FocusFormElement("Состав", "Категория", 1.5);
+КонецПроцедуры
+Процедура ОшибкаКолонки()
+	FocusFormElement("Состав", "Сумма", 2);
+КонецПроцедуры
 Процедура ОшибкаФокуса()
 	FocusFormElement("ЧужоеПоле");
 КонецПроцедуры
@@ -169,6 +178,12 @@ func TestFocusFormElementFromManagedEvent(t *testing.T) {
 		{Kind: metadata.FormElementField, Name: "Количество"},
 		{Kind: metadata.FormElementButton, Name: "Выбор", Handlers: map[metadata.FormEventType]string{metadata.FormEventOnClick: "Выбор"}},
 		{Kind: metadata.FormElementButton, Name: "Ошибка", Handlers: map[metadata.FormEventType]string{metadata.FormEventOnClick: "ОшибкаФокуса"}},
+		{Kind: metadata.FormElementButton, Name: "Ячейка", Handlers: map[metadata.FormEventType]string{metadata.FormEventOnClick: "Ячейка"}},
+		{Kind: metadata.FormElementButton, Name: "ОшибкаСтроки", Handlers: map[metadata.FormEventType]string{metadata.FormEventOnClick: "ОшибкаСтроки"}},
+		{Kind: metadata.FormElementButton, Name: "ОшибкаКолонки", Handlers: map[metadata.FormEventType]string{metadata.FormEventOnClick: "ОшибкаКолонки"}},
+		{Kind: metadata.FormElementTablePart, Name: "Состав", Children: []*metadata.FormElement{
+			{Kind: metadata.FormElementColumn, Name: "КолКатегория", DataPath: "Объект.Строки.Категория"},
+		}},
 	}
 	srv, ent := setupManagedEventsServer(t, program, nil, elements)
 	rec := executeFormEvent(t, srv, ent, url.Values{"_element": {"Выбор"}, "_event": {"Нажатие"}})
@@ -181,5 +196,21 @@ func TestFocusFormElementFromManagedEvent(t *testing.T) {
 	resp = decodeFormEventResponse(t, rec.Body.Bytes())
 	if resp.OK || len(resp.FocusElements) != 0 || !strings.Contains(resp.Error, "ЧужоеПоле") {
 		t.Fatalf("чужой элемент: ok=%v focus=%v error=%q", resp.OK, resp.FocusElements, resp.Error)
+	}
+
+	rec = executeFormEvent(t, srv, ent, url.Values{"_element": {"Ячейка"}, "_event": {"Нажатие"}})
+	resp = decodeFormEventResponse(t, rec.Body.Bytes())
+	want := formCellFocus{Table: "Состав", Column: "Категория", Row: 2}
+	if !resp.OK || resp.FocusCell == nil || *resp.FocusCell != want || len(resp.FocusElements) != 0 {
+		t.Fatalf("фокус ячейки: %+v, ошибка %q", resp.FocusCell, resp.Error)
+	}
+	for element, reason := range map[string]string{"ОшибкаСтроки": "номер строки", "ОшибкаКолонки": "Сумма"} {
+		t.Run(element, func(t *testing.T) {
+			rec := executeFormEvent(t, srv, ent, url.Values{"_element": {element}, "_event": {"Нажатие"}})
+			resp := decodeFormEventResponse(t, rec.Body.Bytes())
+			if resp.OK || resp.FocusCell != nil || !strings.Contains(resp.Error, reason) {
+				t.Fatalf("неверная ячейка: ok=%v cell=%+v error=%q", resp.OK, resp.FocusCell, resp.Error)
+			}
+		})
 	}
 }

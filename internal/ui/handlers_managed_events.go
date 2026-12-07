@@ -49,6 +49,7 @@ import (
 type formEventResponse struct {
 	ActivePage            string                      `json:"activePage,omitempty"`
 	FocusElements         []string                    `json:"focusElements,omitempty"`
+	FocusCell             *formCellFocus              `json:"focusCell,omitempty"`
 	CallFormBusinessProof string                      `json:"callFormBusinessProof,omitempty"`
 	SavedPhoneLink        *savedPhoneLinkPayload      `json:"savedPhoneLink,omitempty"`
 	WorkbookDownloadURL   string                      `json:"workbookDownloadUrl,omitempty"`
@@ -1431,9 +1432,10 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 	var navigation *navigationPayload
 	var activePage string
 	var focusElements []string
+	var focusCell *formCellFocus
 	if closeInv == nil {
 		installFormPageCommand(form, vars, &activePage)
-		installFormFocusCommand(form, vars, &focusElements)
+		installFormFocusCommand(form, vars, &focusElements, &focusCell)
 	}
 	var savedPhoneLink *savedPhoneLinkPayload
 	phoneLink.install(s, r, dslCtx, vars, &savedPhoneLink, &navigation)
@@ -1812,6 +1814,7 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 	if resp.OK && !resp.Cancel && resp.Navigation == nil && resp.Question == nil && resp.ResultForm == nil {
 		resp.ActivePage = activePage
 		resp.FocusElements = focusElements
+		resp.FocusCell = focusCell
 	}
 	filterDeferredResponse(deferredBaseline, &resp)
 	if closeInv == nil && resp.OK {
@@ -3378,9 +3381,10 @@ func (s *Server) handleProcessorFormEventMode(w http.ResponseWriter, r *http.Req
 		var navigation *navigationPayload
 		var activePage string
 		var focusElements []string
+		var focusCell *formCellFocus
 		if closeInv == nil {
 			installFormPageCommand(form, vars, &activePage)
-			installFormFocusCommand(form, vars, &focusElements)
+			installFormFocusCommand(form, vars, &focusElements, &focusCell)
 		}
 		if closeInv == nil {
 			navFn := newNavigationBuiltin(&navigation, s.reg, s.store, auth.UserFromContext(r.Context()))
@@ -3525,6 +3529,7 @@ func (s *Server) handleProcessorFormEventMode(w http.ResponseWriter, r *http.Req
 		if resp.OK && !resp.Cancel && resp.Navigation == nil && resp.Question == nil && resp.ResultForm == nil {
 			resp.ActivePage = activePage
 			resp.FocusElements = focusElements
+			resp.FocusCell = focusCell
 		}
 		filterDeferredResponse(deferredBaseline, &resp)
 		if closeInv == nil && resp.OK {

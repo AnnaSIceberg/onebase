@@ -2188,9 +2188,12 @@ window.obManagedApplyHints = obManagedApplyHints;
         obManagedActivatePage(form, data.activePage, snapshot.eventName === 'ПослеОткрытия');
       }
       if (res.ok && data.ok && !data.error && !data.cancel && !data.deferred &&
-          data.focusElements && window.obFocusManagedElement && formEditState.revision === snapshot.editRevision) {
+          (data.focusCell || data.focusElements) && formEditState.revision === snapshot.editRevision) {
         requestAnimationFrame(function () {
-          if (formEditState.revision === snapshot.editRevision) {
+          if (formEditState.revision !== snapshot.editRevision) return;
+          if (data.focusCell && window.obFocusManagedCell) {
+            window.obFocusManagedCell(form, data.focusCell);
+          } else if (data.focusElements && window.obFocusManagedElement) {
             data.focusElements.some(function(name) { return window.obFocusManagedElement(form, name); });
           }
         });
@@ -5869,6 +5872,31 @@ function obGridColumnWidths(columns) {
     if (!active || active.row !== 0 || active.cell !== cell || !host.contains(document.activeElement)) return false;
     rememberActiveGrid(tpName);
     return true;
+  };
+
+  window.obFocusManagedCell = function(form, target) {
+    if (!form || !document.contains(form)) return false;
+    var hosts = form.querySelectorAll('[data-sg-tp][data-sg-el]');
+    for (var i = 0; i < hosts.length; i++) {
+      var host = hosts[i];
+      var g = host._obGridState;
+      if (host.getAttribute('data-sg-el') !== target.table || !g || g.readOnly ||
+          !managedElementVisible(host)) continue;
+      var lock = g.grid.getEditorLock();
+      if (lock.isActive()) return false;
+      var items = g.dataView.getItems().slice().sort(function(a, b) { return (a._ord || 0) - (b._ord || 0); });
+      var item = items[target.row - 1];
+      if (!item) return false;
+      var row = g.dataView.getRowById(item.id);
+      var col = g.grid.getColumns().findIndex(function(column) { return column.field === target.column; });
+      if (row == null || col < 0 || !g.grid.canCellBeActive(row, col) || !g.grid.isCellEditable(row, col)) return false;
+      g.grid.scrollCellIntoView(row, col);
+      g.grid.setActiveCell(row, col);
+      g.grid.editActiveCell();
+      rememberActiveGrid(host.getAttribute('data-sg-tp'));
+      return true;
+    }
+    return false;
   };
 
   window.obFocusManagedElement = function(form, name) {
