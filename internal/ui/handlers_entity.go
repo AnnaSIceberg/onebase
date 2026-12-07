@@ -1589,6 +1589,10 @@ func (s *Server) refOptionsJSON(w http.ResponseWriter, r *http.Request) {
 		"offset": offset,
 	}
 	response["preview"] = previewField
+	if spec := ent.ChoiceLabel; spec != nil && spec.PickerColumnCaption != "" &&
+		objectRead && auth.RoleScopeMatches(auth.UserFromContext(r.Context()), nil, spec.ExceptRoles, false) {
+		response["picker_suffix_column"] = spec.PickerColumnCaption
+	}
 	if pickerTree.requested {
 		response["picker_hierarchy"] = pickerTree.available
 		if pickerTree.active {

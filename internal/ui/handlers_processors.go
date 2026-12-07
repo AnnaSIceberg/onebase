@@ -97,6 +97,9 @@ func (s *Server) processorForm(w http.ResponseWriter, r *http.Request) {
 		// шаблон падал на первом ПолеСписка и форма обрывалась на нём.
 		data["ChoiceOptions"] = loadChoiceOptions(mf, s.resolveLang(r))
 		s.prepareManagedFormData(r.Context(), data, mf)
+		if r.URL.Query().Get("__ob_report_settings") == "1" {
+			data["EmbeddedReportSettings"] = true
+		}
 		s.render(w, r, "page-managed-form", data)
 		return
 	}

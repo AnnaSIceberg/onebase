@@ -51,5 +51,11 @@ func (s *Server) prepareReportActions(ctx context.Context, data map[string]any) 
 		}
 	}
 	data["ReportActionLinks"] = links
+	if settings := rep.FormActions.Settings; settings != nil && s.canCtx(ctx, "processor", settings.Processor, "run") {
+		if proc := s.reg.GetProcessor(settings.Processor); proc != nil && pickProcessorManagedFormCtx(ctx, proc) != nil {
+			data["ReportSettingsProcessorURL"] = "/ui/processor/" + url.PathEscape(strings.ToLower(proc.Name))
+			data["ReportSettingsTab"] = settings
+		}
+	}
 	data["ReportWriteAction"] = s.reportWriteAction(ctx, rep)
 }

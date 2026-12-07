@@ -25,6 +25,8 @@ type Param struct {
 	// ChoiceOrderBy sets an ascending field order for this report's picker.
 	ChoiceOrderBy string `yaml:"choice_order_by,omitempty"`
 	// ChoiceFilter связывает ссылочный выбор с другими параметрами отчёта.
+	ChoiceQuery       string   `yaml:"choice_query,omitempty"`
+	ChoiceQueryParams []string `yaml:"choice_query_params,omitempty"`
 	// Пустой ведущий параметр не ограничивает выбор (поиск по всем филиалам).
 	ChoiceFilter []ParamChoiceFilter `yaml:"choice_filter,omitempty"`
 	// ChoiceLabelSuffix — ссылочный реквизит, чья подпись добавляется в скобках.
@@ -144,10 +146,18 @@ func (r *Report) AllowsRequestPhoneJoin() bool {
 
 // FormActions configures the action row below the report parameters.
 type FormActions struct {
-	PrimaryBackground string           `yaml:"primary_background,omitempty"`
-	Cancel            bool             `yaml:"cancel,omitempty"`
-	Links             []FormActionLink `yaml:"links,omitempty"`
-	Write             *FormActionWrite `yaml:"write,omitempty"`
+	PrimaryBackground string              `yaml:"primary_background,omitempty"`
+	Cancel            bool                `yaml:"cancel,omitempty"`
+	Links             []FormActionLink    `yaml:"links,omitempty"`
+	Settings          *FormActionSettings `yaml:"settings,omitempty"`
+	Write             *FormActionWrite    `yaml:"write,omitempty"`
+}
+
+// FormActionSettings adds a managed processor as a settings tab on the report.
+type FormActionSettings struct {
+	Processor          string `yaml:"processor"`
+	ReportParameter    string `yaml:"report_parameter"`
+	ProcessorParameter string `yaml:"processor_parameter"`
 }
 
 type FormActionLink struct {

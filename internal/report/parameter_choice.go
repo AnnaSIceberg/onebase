@@ -63,6 +63,19 @@ func ValidateParamChoices(rep *Report, entities []*metadata.Entity) error {
 		if e == nil || e.Kind != metadata.KindCatalog {
 			return fmt.Errorf("parameter %s: choice target must be a catalog", p.Name)
 		}
+		if p.ChoiceQuery != "" || len(p.ChoiceQueryParams) > 0 {
+			if rep.External || !p.ChoiceMultiple || strings.TrimSpace(p.ChoiceQuery) == "" {
+				return fmt.Errorf("parameter %s: choice_query requires a project multiple catalog parameter", p.Name)
+			}
+			seenSources := map[string]bool{}
+			for _, name := range p.ChoiceQueryParams {
+				source, ok := byParam[name]
+				if seenSources[name] || !ok || source.ChoiceMultiple || !strings.HasPrefix(source.Type, "reference:") || source.Context != nil {
+					return fmt.Errorf("parameter %s: invalid choice_query source %s", p.Name, name)
+				}
+				seenSources[name] = true
+			}
+		}
 		if p.ChoiceOrderBy != "" {
 			f := field(e, p.ChoiceOrderBy)
 			if f == nil || (f.Type != metadata.FieldTypeString && f.Type != metadata.FieldTypeNumber) {

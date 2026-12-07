@@ -4061,9 +4061,14 @@ const tplReport = `
   {{if $p.Choice.ChoiceMultiple}}
         {{$selected := $p.SelectedReferences (index $page.ParamValues $pname)}}
         <input type="hidden" name="__has.{{$pname}}" value="1">
-        <select name="{{$pname}}" id="rp-{{$pname}}" aria-label="{{$p.Label}}" multiple size="5" style="width:100%">
-          {{range $p.Opts}}<option value="{{index . "id"}}"{{refOptionStyle .}}{{if index $selected (str (index . "id"))}} selected{{end}}>{{index . "_label"}}</option>{{end}}
-        </select>
+        <div class="ob-report-multiple-choice" style="display:flex;align-items:center;gap:4px">
+          <select name="{{$pname}}" id="rp-{{$pname}}" aria-label="{{$p.Label}}" multiple hidden
+            data-ref-entity="{{$p.RefEntity}}"{{with $p.ChoiceContext $page.Report.Name $page.Report.Params}} data-ref-choice-context="{{.}}"{{end}}>
+            {{range $p.Opts}}<option value="{{index . "id"}}"{{refOptionStyle .}}{{if index $selected (str (index . "id"))}} selected{{end}}>{{index . "_label"}}</option>{{end}}
+          </select>
+          <button type="button" class="btn btn-sm" aria-label="{{$p.Label}}" aria-haspopup="dialog"
+            data-ob-report-multiple="rp-{{$pname}}" data-empty="{{t $page.Lang "— все —"}}"></button>
+        </div>
   {{else}}
         <div style="display:flex;gap:4px;align-items:center">
           <select name="{{$pname}}" id="rp-{{$pname}}" style="flex:1;min-width:0" data-ref-entity="{{$p.RefEntity}}" data-ref-empty-label="{{t $page.Lang "— все —"}}"{{refPickAttrs (not $p.NativeChoice) $p.ChoiceShowDeleted}}{{with $p.ChoiceContext $page.Report.Name $page.Report.Params}} data-ref-choice-context="{{.}}"{{end}}>
@@ -4165,6 +4170,20 @@ const tplReport = `
 {{if not .LegacyEntityUI}}{{range .ReportParams}}{{if .FormFilter}}{{$hasParamFilters = true}}{{end}}{{end}}{{end}}
 {{$showReportParams := and $hasReportParams (not .ReportResultOnly)}}
 {{$inlineResult := and $headerActions (not .ReportResultOnly) (or $hasReportParams $hasReportSettings)}}
+{{$settingsTab := and $showReportParams .ReportSettingsTab}}
+{{if $settingsTab}}
+<style>
+.ob-report-tabs{display:flex;gap:4px;border-bottom:1px solid #e2e8f0;margin-bottom:12px}
+.ob-report-tabs [role=tab]{padding:7px 14px;border:0;border-bottom:2px solid transparent;background:none;color:inherit;cursor:pointer}
+.ob-report-tabs [aria-selected=true]{border-bottom-color:#1a4a80;font-weight:600}
+.ob-report-multiple-choice button{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+</style>
+<div class="ob-report-tabs" role="tablist" aria-label="{{t $.Lang "Отчёт"}}">
+  <button type="button" class="managed-tab-btn active" id="ob-report-main-tab" role="tab" aria-selected="true" aria-controls="ob-report-main-pane">{{t $.Lang "Отчёт"}}</button>
+  <button type="button" class="managed-tab-btn" id="ob-report-settings-tab" role="tab" aria-selected="false" aria-controls="ob-report-settings-pane" tabindex="-1">{{t $.Lang "Настройки"}}</button>
+</div>
+<section id="ob-report-main-pane" role="tabpanel" aria-labelledby="ob-report-main-tab">
+{{end}}
 {{if .ReportResultOnly}}
 <meta name="ob-tab-title" content="{{.ReportResultTitle}}">
 <div class="ob-report-titlebar">
@@ -4401,6 +4420,14 @@ const tplReport = `
 </div>
 {{end}}
 {{if or .ComposedHTML (and .Cols .Rows)}}<script>{{columnResizeScript}}</script>{{end}}
+{{if $settingsTab}}
+</section>
+<section id="ob-report-settings-pane" role="tabpanel" aria-labelledby="ob-report-settings-tab" hidden>
+  <iframe id="ob-report-settings-frame" title="{{t $.Lang "Настройки"}}" data-url="{{.ReportSettingsProcessorURL}}"
+    data-report-parameter="{{$settingsTab.ReportParameter}}" data-processor-parameter="{{$settingsTab.ProcessorParameter}}"
+    style="display:block;width:100%;height:max(520px,calc(100vh - 90px));border:0"></iframe>
+</section>
+{{end}}
 {{template "form-shared-js" .}}
 </main></div></body></html>
 {{end}}
