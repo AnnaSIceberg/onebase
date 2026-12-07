@@ -6545,10 +6545,15 @@ obManagedReady(function () {
     ? window.performance.getEntriesByType('navigation')[0] : null;
   obKeepFormInstance(document.getElementById('main-form'), navigation && navigation.type === 'reload');
   var cfg = obManagedConfig();
-  if (!cfg.autoOpen) { setTimeout(obStartDeferredLoads, 0); return; }
+  var requestedPage = new URLSearchParams(location.search).get('__ob_page');
+  var ready = function () {
+    if (requestedPage) obManagedActivatePage(document.getElementById('main-form'), requestedPage, true);
+    obStartDeferredLoads();
+  };
+  if (!cfg.autoOpen) { setTimeout(ready, 0); return; }
   setTimeout(function () {
     var opened = window.obFire ? obFire('', 'ПриОткрытии') : null;
-    Promise.resolve(opened).then(obStartDeferredLoads, obStartDeferredLoads);
+    Promise.resolve(opened).then(ready, obStartDeferredLoads);
   }, 0);
 });
 

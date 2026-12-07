@@ -1553,6 +1553,12 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 		tpDBBefore = s.tablePartRowsFromDB(dslCtx, entity, obj.ID)
 	}
 
+	if existingRecord && closeInv == nil {
+		vars["Модифицированность"] = interpreter.BuiltinFunc(func(_ []any, _ string, _ int) (any, error) {
+			return s.managedCloseStateDirtyWithRows(dslCtx, entity, form, obj, fieldsBefore, tpBefore, tpDBBefore), nil
+		})
+	}
+
 	// Выполнение процедуры. Ошибка DSL отдаётся в JSON, не как 500 —
 	// клиент покажет красный баннер и не закроет форму.
 	var runErr error

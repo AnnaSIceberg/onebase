@@ -7717,7 +7717,11 @@ window.onebaseDevice = {
           '&based_on_id=' + encodeURIComponent(String(sourceID));
       }
     }
-    if (id) return base + '/' + encodeURIComponent(String(id));
+    if (id) {
+      var target = base + '/' + encodeURIComponent(String(id));
+      return kind === 'document' && link['страница']
+        ? target + '?__ob_page=' + encodeURIComponent(String(link['страница'])) : target;
+    }
     var f = pairs(link['отбор'] || link.filter, 'f.');
     return f.length ? base + '?' + f.join('&') : base;
   }
