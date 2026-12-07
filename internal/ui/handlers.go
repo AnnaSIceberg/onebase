@@ -984,6 +984,9 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, dat
 		data["FormColorContrastFactor"] = factor
 	}
 	prepareReportControls(name, data)
+	if name == "page-report" {
+		s.prepareReportActions(r.Context(), data)
+	}
 	if isListControlsPage(name) && !s.legacyEntityUI(r) {
 		if total, ok := data["Total"].(int); ok {
 			data["ListRowCount"] = s.resultRowCountLabel(r, total)

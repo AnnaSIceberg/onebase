@@ -96,9 +96,24 @@ func QueryRowFiltersWithContext(ctx context.Context, u *auth.User, entities []*m
 	return out, nil
 }
 
+type querySourceMandatoryScopeKey struct{}
+
+// WithQuerySourceMandatoryScopeExceptions applies only while compiling queries
+// for sources individually authorized by the caller.
+func WithQuerySourceMandatoryScopeExceptions(ctx context.Context, sources map[string]bool) context.Context {
+	if len(sources) == 0 && ctx.Value(querySourceMandatoryScopeKey{}) == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, querySourceMandatoryScopeKey{}, sources)
+}
+
 // QuerySourceReadDecision is the row scope for a source whose read access was
 // checked by the query or the report-specific reference picker.
 func QuerySourceReadDecision(ctx context.Context, u *auth.User, kind, name string, meta *metadata.Entity, dc DecisionContext) (Decision, error) {
+	exceptions, _ := ctx.Value(querySourceMandatoryScopeKey{}).(map[string]bool)
+	if exceptions[strings.ToLower(kind+":"+name)] {
+		return decideRoleAccess(ctx, u, kind, name, "read", meta, dc)
+	}
 	dec, err := DecideWithContext(ctx, u, kind, name, "read", meta, dc)
 	if err != nil || dec.Allowed || !HasMandatoryRowPolicy(u, dc.Lookup, kind, name, "read") {
 		return dec, err

@@ -112,10 +112,11 @@ func (s *Server) publishTabular(w http.ResponseWriter, r *http.Request, scope ta
 		return "", err
 	}
 	maxRow, maxCol := doc.ContentBounds()
-	// A 67-column KPI with 830 rows uses 53,893 styled cells. Keep the
-	// occupied-cell budget within the existing 100,000-position rectangle;
-	// byte/payload/row/column budgets below remain independent and unchanged.
-	if maxRow > 20000 || maxCol > 512 || len(doc.Cells) > 100000 || (maxRow+1)*(maxCol+1) > 100000 {
+	// A wide advertising workbook can use 644 physical columns after
+	// splitting the 1C grid. The rectangle and payload limits still bound
+	// the result independently of its shape.
+	const maxTabularColumns = 1024
+	if maxRow > 20000 || maxCol >= maxTabularColumns || len(doc.Cells) > 100000 || (maxRow+1)*(maxCol+1) > 100000 {
 		return "", fmt.Errorf("табличный документ превышает предел просмотра")
 	}
 	bytes := 0
@@ -487,6 +488,10 @@ func tabularAttribute(form *metadata.FormModule, entity *metadata.Entity, name s
 }
 
 type reportDSLQueryReadsKey struct{}
+type reportDSLQueryReads struct {
+	allowed               map[string]bool
+	withoutMandatoryScope map[string]bool
+}
 
 func reportMandatoryReadContext(ctx context.Context, rep *reportpkg.Report) context.Context {
 	if rep.External {
@@ -496,36 +501,66 @@ func reportMandatoryReadContext(ctx context.Context, rep *reportpkg.Report) cont
 }
 
 func reportDSLQueryContext(ctx context.Context, rep *reportpkg.Report) context.Context {
-	if _, inherited := ctx.Value(reportDSLQueryReadsKey{}).(map[string]bool); inherited {
-		ctx = context.WithValue(ctx, reportDSLQueryReadsKey{}, map[string]bool(nil))
-	}
+	var reads reportDSLQueryReads
 	user := auth.UserFromContext(ctx)
-	if rep.External || len(rep.SourceRead) == 0 || user == nil || user.IsAdmin {
+	if !rep.External && len(rep.SourceRead) > 0 && user != nil && !user.IsAdmin && user.Has("report", rep.Name, "run") {
+		reads.allowed = make(map[string]bool)
+		reads.withoutMandatoryScope = make(map[string]bool)
+		for role, sources := range rep.SourceRead {
+			if !user.HasAnyRole([]string{role}) {
+				continue
+			}
+			grantedByRole := make(map[string]bool, len(sources))
+			for _, source := range sources {
+				key := strings.ToLower(strings.TrimSpace(source))
+				grantedByRole[key] = true
+				reads.allowed[key] = true
+			}
+			for _, source := range rep.SourceReadWithoutMandatoryScope[role] {
+				key := strings.ToLower(strings.TrimSpace(source))
+				if grantedByRole[key] {
+					reads.withoutMandatoryScope[key] = true
+				}
+			}
+		}
+	}
+	if len(reads.allowed) == 0 && ctx.Value(reportDSLQueryReadsKey{}) == nil {
 		return ctx
 	}
-	allowed := make(map[string]bool)
-	for role, sources := range rep.SourceRead {
-		if !user.HasAnyRole([]string{role}) {
-			continue
-		}
-		for _, source := range sources {
-			allowed[strings.ToLower(strings.TrimSpace(source))] = true
-		}
-	}
-	if len(allowed) == 0 {
-		return ctx
-	}
-	return context.WithValue(ctx, reportDSLQueryReadsKey{}, allowed)
+	return context.WithValue(ctx, reportDSLQueryReadsKey{}, reads)
 }
 
-func (s *Server) buildTabularReportDocument(r *http.Request, rep *reportpkg.Report, params map[string]any, rows []map[string]any) (*sheet.Document, error) {
+type tabularReportDocument struct {
+	document *sheet.Document
+	book     *interpreter.SpreadsheetWorkbook
+}
+
+func (s *Server) buildTabularReportDocument(r *http.Request, rep *reportpkg.Report, params map[string]any, rows []map[string]any) (tabularReportDocument, error) {
+	result, err := s.executeReportResult(r, rep, rep.ResultProc, params, rows)
+	if err != nil {
+		return tabularReportDocument{}, err
+	}
+	switch v := result.(type) {
+	case *interpreter.SpreadsheetDocument:
+		if v != nil && v.Doc != nil {
+			return tabularReportDocument{document: v.Doc}, nil
+		}
+	case *interpreter.SpreadsheetWorkbook:
+		if v != nil && !rep.External {
+			return tabularReportDocument{book: v}, nil
+		}
+	}
+	return tabularReportDocument{}, fmt.Errorf("процедура должна возвращать ТабличныйДокумент или книгу")
+}
+
+func (s *Server) executeReportResult(r *http.Request, rep *reportpkg.Report, procedure string, params map[string]any, rows []map[string]any) (any, error) {
 	if _, filtered := r.Context().Value(reportSourceFilterKey{}).(*reportSourceFilterState); filtered {
 		// Filtered SQL inputs do not prove the returned document's lineage.
 		// Until a host-sealed producer trace is available, stop before creating
 		// any DSL capabilities or executing the module, including caught errors.
 		return nil, errReportFilterProducerUnproven
 	}
-	decl := s.reg.GetProcedure(rep.Name, rep.ResultProc)
+	decl := s.reg.GetProcedure(rep.Name, procedure)
 	if decl == nil {
 		return nil, fmt.Errorf("процедура результата отчёта не найдена")
 	}
@@ -552,35 +587,51 @@ func (s *Server) buildTabularReportDocument(r *http.Request, rep *reportpkg.Repo
 	if err = finishDSLExecution(tx, err); err != nil {
 		return nil, err
 	}
-	doc, ok := result.(*interpreter.SpreadsheetDocument)
-	if !ok || doc == nil {
-		return nil, fmt.Errorf("процедура должна возвращать ТабличныйДокумент")
-	}
-	return doc.Doc, nil
+	return result, nil
 }
 
 func (s *Server) runTabularReport(w http.ResponseWriter, r *http.Request, rep *reportpkg.Report, params map[string]any, rows []map[string]any, snapshot [32]byte, page map[string]any) error {
-	doc, err := s.buildTabularReportDocument(r, rep, params, rows)
+	output, err := s.buildTabularReportDocument(r, rep, params, rows)
 	if err != nil {
 		return err
 	}
-	count := doc.ReportRows
-	if count == nil {
-		inputRows := len(rows)
-		count = &inputRows
+	sheets := []sheet.WorkbookSheet{{Document: output.document}}
+	if output.book != nil {
+		sheets = output.book.Sheets()
+		if len(sheets) == 0 || len(sheets) > 8 {
+			return fmt.Errorf("в отчётной книге должно быть от одного до восьми листов")
+		}
 	}
-	path, err := s.publishTabular(w, r, tabularScope{Kind: "report", Name: rep.Name, Period: reportPeriodCaption(rep, params), ReportRows: count, MandatoryRowSnapshot: snapshot}, doc)
-	if err != nil {
-		return err
+	type resultLink struct{ Name, URL string }
+	links := make([]resultLink, 0, len(sheets))
+	for _, sh := range sheets {
+		count := sh.Document.ReportRows
+		if count == nil {
+			inputRows := len(rows)
+			count = &inputRows
+		}
+		scope := tabularScope{Kind: "report", Name: rep.Name, Period: reportPeriodCaption(rep, params), ReportRows: count, MandatoryRowSnapshot: snapshot}
+		path, err := s.publishTabular(w, r, scope, sh.Document)
+		if err != nil {
+			return err
+		}
+		links = append(links, resultLink{sh.Name, path})
 	}
-	if page != nil {
-		page["TabularReportURL"] = path + "?embedded=1"
-		s.render(w, r, "page-report", page)
-	} else {
+	if page == nil && len(links) == 1 {
+		path := links[0].URL
 		if r.URL.Query().Get("__ob_embed_result") == "1" {
 			path += "?embedded=1"
 		}
 		http.Redirect(w, r, path, http.StatusSeeOther)
+		return nil
 	}
+	if page == nil {
+		page = map[string]any{"Report": rep, "ReportResultOnly": true, "ReportResultTitle": rep.DisplayName(s.resolveLang(r))}
+	}
+	page["TabularReportURL"] = links[0].URL + "?embedded=1"
+	if len(links) > 1 {
+		page["TabularReportLinks"] = links
+	}
+	s.render(w, r, "page-report", page)
 	return nil
 }

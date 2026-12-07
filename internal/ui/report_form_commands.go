@@ -1,0 +1,55 @@
+package ui
+
+import (
+	"context"
+	"net/url"
+	"strings"
+
+	reportpkg "github.com/ivantit66/onebase/internal/report"
+)
+
+func (s *Server) reportWriteAction(ctx context.Context, rep *reportpkg.Report) *reportpkg.FormActionWrite {
+	if rep == nil || rep.External || rep.FormActions == nil || rep.ResultProc == "" || strings.TrimSpace(rep.Query) == "" {
+		return nil
+	}
+	action := rep.FormActions.Write
+	if action == nil || action.Label == "" || action.Procedure == "" || strings.EqualFold(action.Procedure, rep.ResultProc) ||
+		!s.canCtx(ctx, "inforeg", action.Register, "write") || !s.canCtx(ctx, "inforeg", action.Register, "read") ||
+		s.reg.GetInfoRegister(action.Register) == nil {
+		return nil
+	}
+	for _, param := range rep.Params {
+		if param.Name == action.EnabledBy && param.Type == "bool" && param.Context == nil {
+			return action
+		}
+	}
+	return nil
+}
+
+func (s *Server) prepareReportActions(ctx context.Context, data map[string]any) {
+	rep, _ := data["Report"].(*reportpkg.Report)
+	if rep == nil || rep.External || rep.FormActions == nil {
+		return
+	}
+	links := make([]basedOnAction, 0, len(rep.FormActions.Links))
+	for _, link := range rep.FormActions.Links {
+		kind, name, found := strings.Cut(link.Target, ":")
+		if !found || name == "" || link.Label == "" {
+			continue
+		}
+		var permission string
+		switch kind {
+		case "processor":
+			permission = "run"
+		case "inforeg":
+			permission = "read"
+		default:
+			continue
+		}
+		if s.canCtx(ctx, kind, name, permission) {
+			links = append(links, basedOnAction{Label: link.Label, URL: "/ui/" + kind + "/" + url.PathEscape(strings.ToLower(name))})
+		}
+	}
+	data["ReportActionLinks"] = links
+	data["ReportWriteAction"] = s.reportWriteAction(ctx, rep)
+}

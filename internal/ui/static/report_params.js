@@ -1,6 +1,10 @@
 (function () {
   'use strict';
   function update(root) {
+    root.querySelectorAll('[data-ob-report-write-enabled-by]').forEach(function (button) {
+      var control = button.form && button.form.elements.namedItem(button.dataset.obReportWriteEnabledBy);
+      button.disabled = !control || control.type !== 'checkbox' || !control.checked;
+    });
     root.querySelectorAll('[data-report-param-visible]').forEach(function (container) {
       var form = container.closest('form');
       var when;

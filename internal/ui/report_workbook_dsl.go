@@ -17,7 +17,6 @@ import (
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
 	reportpkg "github.com/ivantit66/onebase/internal/report"
-	"github.com/ivantit66/onebase/internal/sheet"
 )
 
 func (s *Server) reportWorkbookBuiltin(tx *interpreter.TxState) interpreter.BuiltinFunc {
@@ -76,52 +75,52 @@ func (s *Server) reportWorkbookBuiltin(tx *interpreter.TxState) interpreter.Buil
 
 // reportTabularExportDocument builds the selected renderer without
 // publishing a browser snapshot. Raw rows retain the screen's access checks.
-func (s *Server) reportTabularExportDocument(r *http.Request, rep *reportpkg.Report, settings *reportpkg.UserReportSettings, variant string, stats *reportExportStats) (*sheet.Document, error) {
+func (s *Server) reportTabularExportDocument(r *http.Request, rep *reportpkg.Report, settings *reportpkg.UserReportSettings, variant string, stats *reportExportStats) (tabularReportDocument, error) {
 	ctx := r.Context()
 	if settings != nil && len(settings.Filters) > 0 {
-		return nil, newReportExportError(http.StatusUnprocessableEntity, "report filter", errReportFilterProducerUnproven)
+		return tabularReportDocument{}, newReportExportError(http.StatusUnprocessableEntity, "report filter", errReportFilterProducerUnproven)
 	}
 	params, err := s.reportExportParamValues(ctx, r, rep, variant, settings)
 	if err != nil {
-		return nil, err
+		return tabularReportDocument{}, err
 	}
 	text, _, err := rep.QueryForVariant(variant, params)
 	if err != nil {
-		return nil, newReportExportError(http.StatusBadRequest, "query compile error", err)
+		return tabularReportDocument{}, newReportExportError(http.StatusBadRequest, "query compile error", err)
 	}
 	var rows []map[string]any
 	if strings.TrimSpace(text) != "" {
 		compiled, err := s.compileReportVariantQuery(ctx, rep, variant, params, settings)
 		if err != nil {
-			return nil, newReportExportError(http.StatusBadRequest, "query compile error", err)
+			return tabularReportDocument{}, newReportExportError(http.StatusBadRequest, "query compile error", err)
 		}
 		if denied := rep.DeniedOutputQuerySource(auth.UserFromContext(ctx), compiled.Sources); denied != "" {
-			return nil, newReportExportError(http.StatusForbidden, "source access", &querySourceAccessDenied{source: denied})
+			return tabularReportDocument{}, newReportExportError(http.StatusForbidden, "source access", &querySourceAccessDenied{source: denied})
 		}
 		mask := s.fixedReportOutputMaskPlan(ctx, rep, compiled)
 		if mask.Denied != "" {
-			return nil, newReportExportError(http.StatusForbidden, "masked field", fmt.Errorf("отчёт содержит защищённое поле: %s", mask.Denied))
+			return tabularReportDocument{}, newReportExportError(http.StatusForbidden, "masked field", fmt.Errorf("отчёт содержит защищённое поле: %s", mask.Denied))
 		}
 		stats.attrs = []slog.Attr{slog.String("sql_hash", sqlHash(compiled.SQL))}
 		rows, _, stats.truncated, err = s.runReportResultRows(ctx, &compiled, settings, s.cfg.Limits.ExportMaxRows, nil)
 		stats.rows = len(rows)
 		if err != nil {
-			return nil, newReportExportError(http.StatusInternalServerError, "query error", err)
+			return tabularReportDocument{}, newReportExportError(http.StatusInternalServerError, "query error", err)
 		}
 		if stats.truncated {
-			return nil, newReportExportError(http.StatusRequestEntityTooLarge, "export limit", fmt.Errorf("результат выгрузки превышает export_max_rows"))
+			return tabularReportDocument{}, newReportExportError(http.StatusRequestEntityTooLarge, "export limit", fmt.Errorf("результат выгрузки превышает export_max_rows"))
 		}
 		if err := mask.Apply(rows); err != nil {
-			return nil, newReportExportError(http.StatusForbidden, "masked field", err)
+			return tabularReportDocument{}, newReportExportError(http.StatusForbidden, "masked field", err)
 		}
 	}
 	doc, err := s.buildTabularReportDocument(r, rep, params, rows)
 	if err != nil {
 		var refused *reportAccessRefused
 		if errors.As(err, &refused) {
-			return nil, &reportExportError{status: http.StatusForbidden, err: refused}
+			return tabularReportDocument{}, &reportExportError{status: http.StatusForbidden, err: refused}
 		}
-		return nil, newReportExportError(reportResultErrorStatus(err), "report export error", err)
+		return tabularReportDocument{}, newReportExportError(reportResultErrorStatus(err), "report export error", err)
 	}
 	return doc, nil
 }

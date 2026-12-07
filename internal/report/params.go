@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // Разбор значения параметра отчёта жил в трёх копиях — экран, выгрузки
@@ -41,6 +43,9 @@ func ParseParamValue(raw string, p Param, mode ParamParseMode) (any, error) {
 			return false, nil
 		}
 		return nil, nil
+	}
+	if p.ChoiceMultiple {
+		return parseReferenceList(raw)
 	}
 	typ := p.Type
 	if mode == ParamParseAPI {
@@ -91,6 +96,27 @@ func ParseParamValue(raw string, p Param, mode ParamParseMode) (any, error) {
 	default:
 		return raw, nil
 	}
+}
+
+func parseReferenceList(raw string) ([]any, error) {
+	const maxChoices = 1000
+	if strings.Count(raw, ",") >= maxChoices {
+		return nil, errors.New("too many references")
+	}
+	values := strings.Split(raw, ",")
+	out := make([]any, 0, len(values))
+	seen := make(map[uuid.UUID]bool, len(values))
+	for _, value := range values {
+		id, err := uuid.Parse(strings.TrimSpace(value))
+		if err != nil || id == uuid.Nil {
+			return nil, errors.New("invalid reference")
+		}
+		if !seen[id] {
+			out = append(out, id.String())
+			seen[id] = true
+		}
+	}
+	return out, nil
 }
 
 // parseBoolForm — набор значений флажка формы: браузер присылает поле только

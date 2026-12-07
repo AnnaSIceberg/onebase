@@ -12,6 +12,8 @@ func TestTabularNumericFormats(t *testing.T) {
 		{"zero-label", "0", "ЧН=—;ЧДЦ=2", "—"},
 		{"separators", "1234.25", "ЧДЦ=2;ЧРД=.;ЧРГ=_", "1_234.25"},
 		{"percent", "0.125", "0.0%", "12.5%"},
+		{"percentage points", "71.43", "0.00\"%\"", "71.43%"},
+		{"escaped percentage points", "71.43", "0.00\\%", "71.43%"},
 		{"optional", "12.5", "0.##", "12.5"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

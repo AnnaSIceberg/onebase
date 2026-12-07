@@ -4058,6 +4058,13 @@ const tplReport = `
 {{end}}
 {{define "report-reference-param"}}
   {{$page := .Page}}{{$p := .Input}}{{$pname := $p.Name}}{{$pval := str (index $page.ParamValues $pname)}}
+  {{if $p.Choice.ChoiceMultiple}}
+        {{$selected := $p.SelectedReferences (index $page.ParamValues $pname)}}
+        <input type="hidden" name="__has.{{$pname}}" value="1">
+        <select name="{{$pname}}" id="rp-{{$pname}}" aria-label="{{$p.Label}}" multiple size="5" style="width:100%">
+          {{range $p.Opts}}<option value="{{index . "id"}}"{{refOptionStyle .}}{{if index $selected (str (index . "id"))}} selected{{end}}>{{index . "_label"}}</option>{{end}}
+        </select>
+  {{else}}
         <div style="display:flex;gap:4px;align-items:center">
           <select name="{{$pname}}" id="rp-{{$pname}}" style="flex:1;min-width:0" data-ref-entity="{{$p.RefEntity}}" data-ref-empty-label="{{t $page.Lang "— все —"}}"{{refPickAttrs (not $p.NativeChoice) $p.ChoiceShowDeleted}}{{with $p.ChoiceContext $page.Report.Name $page.Report.Params}} data-ref-choice-context="{{.}}"{{end}}>
             <option value="">{{t $page.Lang "— все —"}}</option>
@@ -4068,6 +4075,7 @@ const tplReport = `
           <button type="button" data-ob-ref-picker="rp-{{$pname}}" style="padding:6px 10px;border:1px solid #e2e8f0;border-radius:7px;background:#f8fafc;cursor:pointer;font-size:13px;flex-shrink:0" title="{{t $page.Lang "Выбрать из списка"}}">...</button>
           <button type="button" data-ob-ref-current="rp-{{$pname}}" style="padding:6px 9px;border:1px solid #e2e8f0;border-radius:7px;background:#f8fafc;cursor:pointer;font-size:13px;flex-shrink:0" title="{{t $page.Lang "Открыть карточку"}}">🔍</button>
         </div>
+  {{end}}
 {{end}}
 {{define "report-param-grid"}}
   {{$page := .Page}}
@@ -4200,7 +4208,7 @@ const tplReport = `
     </select>
   </div>
   {{end}}
-  {{if .Report.Variants}}
+  {{if and .Report.Variants (not .Report.FormHideVariants)}}
   <div class="form-group" style="margin-bottom:16px;max-width:320px">
     <label>{{t $.Lang "Вариант"}}</label>
     <select name="__variant" {{if $hasSavedParams}}data-ob-report-load-params="variant"{{else}}data-ob-report-variant-submit{{end}}>
@@ -4213,6 +4221,13 @@ const tplReport = `
   {{if and (not $headerActions) (or (not .CompactReport) .Report.FormActions)}}{{if .Report.FormActions}}<div class="report-form-actions" style="display:flex;flex-basis:100%;justify-content:flex-end;align-items:center;gap:8px;flex-wrap:wrap">{{end}}
   <button class="btn btn-primary" type="submit"{{with reportPrimaryStyle .Report.FormActions}} style="{{.}}"{{end}}>{{t $.Lang "Сформировать"}}</button>
   {{with .Report.FormActions}}{{if or .Cancel (not $.LegacyEntityUI)}}<a href="/ui/" data-ob-close-tab data-ob-close-reason="close" class="btn btn-cancel">{{if $.LegacyEntityUI}}{{t $.Lang "Отмена"}}{{else}}{{t $.Lang "Закрыть"}}{{end}}</a>{{end}}</div>{{end}}{{end}}
+  {{if or .ReportActionLinks .ReportWriteAction}}
+  <div class="ob-report-commandbar">
+    {{range .ReportActionLinks}}<a class="btn btn-sm" href="{{.URL}}">{{.Label}}</a>{{end}}
+    {{with .ReportWriteAction}}<button class="btn btn-sm" type="submit" name="__ob_report_write" value="1"
+      data-ob-report-write-enabled-by="{{.EnabledBy}}" disabled>{{.Label}}</button>{{end}}
+  </div>
+  {{end}}
 {{if .ReportParams}}<script src="/static/report_params.js" defer></script>{{end}}
 </div>
 </details>
@@ -4340,6 +4355,11 @@ const tplReport = `
 {{if .QueryError}}<div class="error">{{t $.Lang "Ошибка запроса:"}} {{.QueryError}}</div>{{end}}
 {{if .QueryWarning}}<div class="card" style="background:#fffbeb;border-color:#fde68a;margin-bottom:8px;padding:8px 12px">{{.QueryWarning}}</div>{{end}}
 {{if .TabularReportURL}}
+{{with .TabularReportLinks}}
+<div class="ob-report-result-actions" role="group" aria-label="{{t $.Lang "Документы отчёта"}}">
+  {{range .}}<a class="btn btn-sm" href="{{.URL}}" target="_blank" rel="noopener">{{.Name}}</a>{{end}}
+</div>
+{{end}}
 <details class="card report-block{{if $fillResult}} ob-report-tabular{{end}}" data-block="data" open>
   <summary>{{t $.Lang "Данные"}}</summary>
   <iframe src="{{.TabularReportURL}}" title="{{t $.Lang "Табличный документ"}}" data-ob-inline-tabular style="display:block;{{if not $fillResult}}width:100%;height:62vh;min-height:320px;{{end}}border:0"></iframe>

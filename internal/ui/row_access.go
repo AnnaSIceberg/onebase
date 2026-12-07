@@ -670,7 +670,9 @@ func (s *Server) compileDSLQueryWithRowAccess(ctx context.Context, text string, 
 			Dialect:                    s.store.Dialect(),
 		})
 	}
-	opts, err := s.queryCompileOptionsWithAccess(ctx, text, params)
+	reads, _ := ctx.Value(reportDSLQueryReadsKey{}).(reportDSLQueryReads)
+	queryCtx := access.WithQuerySourceMandatoryScopeExceptions(ctx, reads.withoutMandatoryScope)
+	opts, err := s.queryCompileOptionsWithAccess(queryCtx, text, params)
 	if err != nil {
 		return query.Result{}, err
 	}
@@ -712,12 +714,12 @@ func (s *Server) compileDSLQueryWithRowAccess(ctx context.Context, text string, 
 
 func deniedDSLQuerySource(ctx context.Context, sources []query.SourceRef) string {
 	user := auth.UserFromContext(ctx)
-	reads, _ := ctx.Value(reportDSLQueryReadsKey{}).(map[string]bool)
-	if len(reads) == 0 {
+	reads, _ := ctx.Value(reportDSLQueryReadsKey{}).(reportDSLQueryReads)
+	if len(reads.allowed) == 0 {
 		return access.DeniedReadSource(user, sources)
 	}
 	for _, src := range sources {
-		if src.TablePart == "" && reads[strings.ToLower(src.Kind+":"+src.Name)] {
+		if src.TablePart == "" && reads.allowed[strings.ToLower(src.Kind+":"+src.Name)] {
 			continue
 		}
 		if denied := access.DeniedReadSource(user, []query.SourceRef{src}); denied != "" {
