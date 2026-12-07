@@ -37,12 +37,12 @@ function parseStyle(value) {
 }
 
 // Поддерживаем ровно те формы селекторов, которыми пользуется обработчик:
-// «.класс» и «[атрибут="значение"]». Незнакомая форма — ошибка, а не тихое
+// «.класс», «[атрибут]» и «[атрибут="значение"]». Незнакомая форма — ошибка, а не тихое
 // «ничего не нашлось»: иначе тест позеленеет на пустой выборке.
 function parseSelector(selector) {
   const classes = [];
   const attrs = [];
-  const token = /\.([\w-]+)|\[([\w-]+)="([^"]*)"\]/g;
+  const token = /\.([\w-]+)|\[([\w-]+)(?:="([^"]*)")?\]/g;
   let consumed = 0;
   let match;
   while ((match = token.exec(selector))) {
@@ -90,7 +90,10 @@ class Element {
 
   matches(parsed) {
     return parsed.classes.every((name) => this.classList.contains(name))
-      && parsed.attrs.every(([name, value]) => this.getAttribute(name) === value);
+      && parsed.attrs.every(([name, value]) => {
+        const actual = this.getAttribute(name);
+        return value === undefined ? actual !== null : actual === value;
+      });
   }
 
   closest(selector) {

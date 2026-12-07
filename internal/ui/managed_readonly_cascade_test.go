@@ -352,16 +352,19 @@ func TestКаскадУсловногоЗапрета_ТабличнаяЧаст
 	до := managedFormDOM(t, rendered)
 	var заперто int
 	for _, c := range до.Controls {
-		if c.InTablePart && c.Disabled {
+		if c.InTablePart && (c.ReadOnly || c.Disabled) {
 			заперто++
 		}
 	}
-	if заперто == 0 {
+	if заперто == 0 || !strings.Contains(rendered, "data-ob-readonly=\"1\"") {
 		t.Fatalf("нередактируемая ТЧ обязана отрисовать неактивные контролы:\n%s", rendered)
 	}
 
 	s := &Server{interp: interpreter.New(), reg: runtime.NewRegistry()}
 	states := s.formElementStates(form, ent, map[string]any{"СтадияОформления": "НаОформлении"}, true)
+	if strings.Contains(rendered, "data-ob-remove-row") {
+		t.Fatal("у нередактируемой ТЧ появилась команда удаления строки")
+	}
 	сверитьДоступность(t, до, применитьСостоянияВБраузере(t, до, states))
 }
 
@@ -377,7 +380,7 @@ func отрисоватьФормуСТЧ(t *testing.T, ent *metadata.Entity, fo
 		"RefOptions":  map[string]any{},
 		"EnumOptions": map[string][]EnumOption{}, "TPRefOptions": map[string]any{},
 		"TPEnumLabels":   map[string]any{},
-		"TablePartRows":  map[string][]map[string]any{"Товары": {}},
+		"TablePartRows":  map[string][]map[string]any{"Товары": {{"Наименование": "Деталь"}}},
 		"User":           nil,
 		"Lang":           "ru",
 		"FormWarningsOK": true,

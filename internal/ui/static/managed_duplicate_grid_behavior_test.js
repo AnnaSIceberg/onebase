@@ -33,6 +33,7 @@ function host(readOnly, overrides) {
     readOnly,
     offsetParent: {},
     listeners: [],
+    closest() { return null; },
     getAttribute(name) { return Object.prototype.hasOwnProperty.call(attrs, name) ? attrs[name] : null; },
     addEventListener(type) { this.listeners.push(type); }
   };
