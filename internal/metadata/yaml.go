@@ -171,9 +171,10 @@ type rawEntity struct {
 	NotifyChanges  bool               `yaml:"notify_changes"`
 	AllowCopy      *bool              `yaml:"allow_copy"`
 	// InteractiveCreate — указатель: отсутствие ключа значит «можно».
-	InteractiveCreate *bool           `yaml:"interactive_create"`
-	TileView          *rawTileView    `yaml:"tile_view"`
-	DetailPanel       *rawDetailPanel `yaml:"detail_panel"`
+	InteractiveCreate     *bool           `yaml:"interactive_create"`
+	LinkedListCreateRoles []string        `yaml:"linked_list_create_roles"`
+	TileView              *rawTileView    `yaml:"tile_view"`
+	DetailPanel           *rawDetailPanel `yaml:"detail_panel"`
 	// FullText — указатель, чтобы отличить отсутствие ключа (умолчание: все
 	// строковые реквизиты) от явного `fulltext: []` (объект вне поиска).
 	FullText *[]string `yaml:"fulltext"`
@@ -295,6 +296,7 @@ func LoadFile(path string, kind Kind) (*Entity, error) {
 	}
 	e.NotifyChanges = raw.NotifyChanges
 	e.NoInteractiveCreate = raw.InteractiveCreate != nil && !*raw.InteractiveCreate
+	e.LinkedListCreateRoles = raw.LinkedListCreateRoles
 	e.NoCopy = raw.AllowCopy != nil && !*raw.AllowCopy
 	e.ListFilters = trimStringList(raw.ListFilters)
 	e.AudioPlayer = raw.AudioPlayer

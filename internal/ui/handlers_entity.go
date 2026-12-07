@@ -69,6 +69,11 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 	if !s.requirePerm(w, r, string(entity.Kind), entity.Name, "read") {
 		return
 	}
+	linked, err := s.linkedDocumentList(r, entity)
+	if err != nil {
+		s.renderForbidden(w, r)
+		return
+	}
 	entity, hasFormOrder := entityForListQuery(r.Context(), entity)
 	legacy := s.legacyEntityUI(r)
 	chronological := entity.Kind == metadata.KindDocument && !legacy
@@ -77,6 +82,9 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		pageSize = 50
 	}
 	params := parseListParams(r, entity, s.store.GetListPageSizeDefault(r.Context(), pageSize))
+	if linked != nil {
+		params.Filters[linked.ReferenceField] = storage.FilterValue{Value: linked.ID.String(), Exact: true}
+	}
 	var ok bool
 	params, ok = s.applyRowFilter(w, r, entity, "read", params)
 	if !ok {
@@ -105,10 +113,10 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	treeView := entity.Hierarchical && view == "tree"
-	tilesView := view == "tiles"
+	tilesView := linked == nil && view == "tiles"
 	params.ExcludeMarked = tilesView && !legacy
-	stream := !treeView && s.continuousLists(r)
-	feed := !stream && !treeView && s.resolveListMode(w, r, entity)
+	stream := linked == nil && !treeView && s.continuousLists(r)
+	feed := linked == nil && !stream && !treeView && s.resolveListMode(w, r, entity)
 	chronological = chronological && !feed && !treeView
 	params.ChronologicalDocuments = chronological && !hasFormOrder
 	params.StableListOrder = stream || hasFormOrder
@@ -290,8 +298,13 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		}
 		data["ListOrderQuery"] = snapshot
 	}
-	if !s.legacyEntityUI(r) {
+	if !s.legacyEntityUI(r) || linked != nil {
 		data["CanCreate"] = s.canCreateFromList(r, entity)
+	}
+	if linked != nil {
+		data["CanCreate"] = s.canCreateFromLinkedList(r, entity)
+		data["LinkedDocumentListTitle"] = entity.DisplayName(lang) + " — " + linked.Label
+		data["LinkedDocumentListCreateURL"] = linked.NewURL(entity)
 	}
 	if stream {
 		direction := "down"
@@ -458,7 +471,8 @@ func (s *Server) form(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	query := r.URL.Query()
-	if (query.Get("_list_create") == "1" || query.Get("_menu_create") == "1") && !s.canCreateFromList(r, entity) {
+	fromLinkedList := query.Get("from_linked_list") == "1"
+	if (query.Get("_list_create") == "1" || query.Get("_menu_create") == "1" || fromLinkedList) && !s.canCreateFromList(r, entity) {
 		w.WriteHeader(http.StatusForbidden)
 		s.render(w, r, "page-forbidden", map[string]any{
 			"Reason": s.tr(s.resolveLang(r), "Недостаточно прав"),
@@ -513,8 +527,19 @@ func (s *Server) form(w http.ResponseWriter, r *http.Request) {
 	// Ввод на основании: GET /ui/{kind}/{name}/new?based_on=<src>&based_on_id=<uuid>.
 	// Загружаем источник и запускаем ОбработкаЗаполнения у приёмника — её
 	// результаты (Fields + TablePartRows) перетирают дефолтные значения.
-	if srcType := r.URL.Query().Get("based_on"); srcType != "" {
-		fillError = s.applyFillFromQuery(r, entity, srcType, r.URL.Query().Get("based_on_id"), values, tablePartRows, &fillMessages)
+	if fromLinkedList {
+		if scope, err := s.linkedDocumentList(r, entity); err != nil || scope == nil || !s.canCreateFromLinkedList(r, entity) {
+			s.renderForbidden(w, r)
+			return
+		}
+	}
+	if srcType := query.Get("based_on"); srcType != "" {
+		fillError = s.applyFillFromQuery(r, entity, srcType, query.Get("based_on_id"), values, tablePartRows, &fillMessages)
+		if fromLinkedList && fillError != "" {
+			w.WriteHeader(http.StatusBadRequest)
+			s.render(w, r, "page-forbidden", map[string]any{"Reason": fillError})
+			return
+		}
 	}
 
 	// Создание копированием: GET /ui/{kind}/{name}/new?copy=<uuid> (issue #762).
@@ -608,9 +633,11 @@ func (s *Server) applyFillFromQuery(r *http.Request, entity *metadata.Entity, sr
 		return "Нет прав на чтение строки источника: " + srcType
 	}
 	result, err := s.entitySvc.Fill(r.Context(), entityservice.FillRequest{
-		Receiver:   entity,
-		SourceType: srcType,
-		SourceID:   srcID,
+		Receiver:       entity,
+		SourceType:     srcType,
+		SourceID:       srcID,
+		FromLinkedList: r.URL.Query().Get("from_linked_list") == "1",
+		SourceMode:     r.URL.Query().Get("based_on_mode"),
 	})
 	if err != nil {
 		return err.Error()

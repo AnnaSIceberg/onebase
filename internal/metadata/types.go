@@ -448,6 +448,8 @@ type Entity struct {
 	// документ, который рождается из другого (заявка из звонка), не появится в
 	// базе в обход своего основания у тех, кому ручное создание не положено.
 	NoInteractiveCreate bool
+	// LinkedListCreateRoles limits the Add command in a source document's list.
+	LinkedListCreateRoles []string
 	// NoCopy is set by allow_copy: false. The default permits UI copies.
 	NoCopy bool
 	// TileView задаёт пользовательскую компоновку плитки списка. Nil означает

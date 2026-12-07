@@ -3076,13 +3076,17 @@ const tplList = `
 {{/* Колонки списка с «Настройкой списка» пользователя; без неё — как в конфигурации. */}}
 {{$listCols := .ListColumns}}{{if not $listCols}}{{$listCols = defaultListColumns .Entity}}{{end}}
 <main class="main-list ob-entity-list{{if not .LegacyEntityUI}} ob-compact-list-header{{end}}{{if or .StreamDir (and .TreeView .ListWrapColumns)}} ob-stream-main{{end}}{{if .Cfg.UIEnhancements}} ob-list-panels{{end}}"{{if .Cfg.UIEnhancements}} data-ob-list-panel-scope="{{.ListPanelScope}}"{{end}}>
-{{if not .LegacyEntityUI}}<h2>{{.Entity.DisplayName $.Lang}}</h2>{{end}}
+{{if not .LegacyEntityUI}}<h2>{{or .LinkedDocumentListTitle (.Entity.DisplayName $.Lang)}}</h2>{{end}}
 <div class="row-top{{if not .LegacyEntityUI}} ob-list-header{{end}}">
-  {{if .LegacyEntityUI}}<h2>{{.Entity.DisplayName $.Lang}}</h2>{{else}}
+  {{if .LegacyEntityUI}}<h2>{{or .LinkedDocumentListTitle (.Entity.DisplayName $.Lang)}}</h2>{{else}}
   <div class="entity-command-group" role="group" aria-label="{{t .Lang "Действия"}}">
-    {{$newURL := printf "/ui/%s/%s/new%s" (lower (str .Entity.Kind)) (lower .Entity.Name) (listURL nil "parent" (str .ParentStr) "subsystem" (str .CurrentSubsystem) "_list_create" "1")}}
-    {{$create := t .Lang "Создать"}}
+    {{$newURL := or .LinkedDocumentListCreateURL (printf "/ui/%s/%s/new%s" (lower (str .Entity.Kind)) (lower .Entity.Name) (listURL nil "parent" (str .ParentStr) "subsystem" (str .CurrentSubsystem) "_list_create" "1"))}}
+    {{$create := t .Lang "Создать"}}{{if .LinkedDocumentListTitle}}{{$create = t .Lang "Добавить"}}{{end}}
     {{template "entity-command" (dict "Icon" "plus" "Class" "btn-command-create" "Create" true "Href" $newURL "Allowed" .CanCreate "Label" $create "Title" (or (and .CanCreate $create) (t .Lang "Недостаточно прав")))}}
+    {{if .LinkedDocumentListTitle}}
+      {{template "entity-command" (dict "Icon" "file-text" "ListCommand" "open" "Allowed" true "Label" (t .Lang "Открыть") "Title" (t .Lang "Сначала выберите строку списка"))}}
+      {{template "entity-command" (dict "Icon" "list" "ListCommand" "hierarchy" "Allowed" true "Label" (t .Lang "Структура подчинённости") "Title" (t .Lang "Сначала выберите строку списка"))}}
+    {{end}}
     {{if .Entity.Posting}}
       {{$post := or .Entity.PostCaption (t .Lang "Провести")}}
       {{template "entity-command" (dict "Icon" "file-input" "Class" "btn-document-post" "ListCommand" "post" "Allowed" .CanPost "Label" $post "Title" (or (and .CanPost (t .Lang "Сначала выберите строку списка")) (t .Lang "Недостаточно прав")))}}

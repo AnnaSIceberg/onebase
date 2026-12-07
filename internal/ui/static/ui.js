@@ -2337,6 +2337,7 @@ function obRowUrl(row, kind) {
   var item = base + '/' + encodeURIComponent(id);
   switch (kind) {
     case 'open': return item + (sub ? '?subsystem=' + encodeURIComponent(sub) : '');
+    case 'hierarchy': return item + '/hierarchy';
     case 'mark': return item + '/delete?mark=1';
     case 'unmark': return item + '/delete?mark=0';
     case 'del': return item + '/delete';
@@ -3589,6 +3590,12 @@ document.addEventListener('click',function(e) {
       var button = command.querySelector('button');
       if (!row || !button || button.disabled) return;
       switch (command.dataset.obListCommand) {
+        case 'open':
+          listOpen(obRowUrl(row, 'open'));
+          break;
+        case 'hierarchy':
+          listOpen(obRowUrl(row, 'hierarchy'), 'Структура подчинённости');
+          break;
         case 'copy':
           listOpen(obRowUrl(row, 'copy'));
           break;
@@ -7748,12 +7755,18 @@ window.onebaseDevice = {
       var source = link['видоснования'];
       var sourceID = link['idоснования'];
       if (source && sourceID) {
+        var mode = link['режимоснования'];
         return base + '/new?based_on=' + encodeURIComponent(String(source)) +
-          '&based_on_id=' + encodeURIComponent(String(sourceID));
+          '&based_on_id=' + encodeURIComponent(String(sourceID)) +
+          (mode ? '&based_on_mode=' + encodeURIComponent(String(mode)) : '');
       }
     }
     if (id) return base + '/' + encodeURIComponent(String(id));
     var f = pairs(link['отбор'] || link.filter, 'f.');
+    if (kind === 'document' && link['видоснования'] && link['idоснования']) {
+      f.push('based_on=' + encodeURIComponent(String(link['видоснования'])));
+      f.push('based_on_id=' + encodeURIComponent(String(link['idоснования'])));
+    }
     return f.length ? base + '?' + f.join('&') : base;
   }
   // В режиме страниц отдельное окно выбора оставляет открытой форму,
