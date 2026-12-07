@@ -1061,6 +1061,30 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 		// elPath — путь размещения элемента для якоря data-ob-el-path: по нему
 		// клиент находит свой элемент после события формы, когда имя элемента
 		// пустое или встречается на форме дважды (#1543).
+		"disabledTabBodyContext": func(ctx map[string]any, page *metadata.FormElement) map[string]any {
+			if !page.TabShowDisabled {
+				return ctx
+			}
+			hidden, _ := ctx["ElHidden"].(map[string]bool)
+			path := elementStatePath(ctx, page)
+			if !hidden[path] {
+				return ctx
+			}
+			// A disabled header is a navigation state. Keep nested controls
+			// mounted so a managed event can subsequently open this page.
+			bodyContext := make(map[string]any, len(ctx))
+			for k, v := range ctx {
+				bodyContext[k] = v
+			}
+			bodyHidden := make(map[string]bool, len(hidden))
+			for k, v := range hidden {
+				if k != path {
+					bodyHidden[k] = v
+				}
+			}
+			bodyContext["ElHidden"] = bodyHidden
+			return bodyContext
+		},
 		"elPath": func(ctx map[string]any, el *metadata.FormElement) string {
 			return elementStatePath(ctx, el)
 		},
@@ -1082,7 +1106,7 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 			hidden, _ := ctx["ElHidden"].(map[string]bool)
 			var out []*metadata.FormElement
 			for _, page := range el.Children {
-				if page == nil || string(page.Kind) != "Страница" || hidden[elementStatePath(ctx, page)] {
+				if page == nil || string(page.Kind) != "Страница" || (!page.TabShowDisabled && hidden[elementStatePath(ctx, page)]) {
 					continue
 				}
 				out = append(out, page)

@@ -4323,7 +4323,8 @@ function obGridColumnWidths(columns) {
   function resizeGrid(g) {
     if (!g || !g.div || g.div.offsetParent === null) return;
     g.grid.resizeCanvas();
-    if (!obGridKeepDeclaredWidths(g.grid, g.div.clientWidth)) obGridAutosize(g.grid);
+    if (g.fitColumns) g.grid.autosizeColumns();
+    else if (!obGridKeepDeclaredWidths(g.grid, g.div.clientWidth)) obGridAutosize(g.grid);
     updateTotals(g); // footer-ячейки пересоздаются при re-render — обновляем суммы
   }
 
@@ -5545,7 +5546,7 @@ function obGridColumnWidths(columns) {
 
   window.obGridAddRow = function(tpName) {
     var g = (window._obGrids || {})[tpName];
-    if (!g || g.readOnly || g.fixedRows || (g.div && g.div.getAttribute("data-sg-ro") === "1") || !commitGridEdit(g)) return;
+    if (!g || g.readOnly || g.fixedRows || g.pickRowsOnly || (g.div && g.div.getAttribute("data-sg-ro") === "1") || !commitGridEdit(g)) return;
     rememberActiveGrid(tpName);
     var nextId = 0, nextOrd = 0;
     g.dataView.getItems().forEach(function(it) {
@@ -5657,7 +5658,7 @@ function obGridColumnWidths(columns) {
   // obGridCopyRow — копия текущей строки сразу под ней (F9, как в 1С).
   window.obGridCopyRow = function(tpName) {
     var g = (window._obGrids || {})[tpName];
-    if (!g || g.readOnly || g.fixedRows || !commitGridEdit(g)) return;
+    if (!g || g.readOnly || g.fixedRows || g.pickRowsOnly || !commitGridEdit(g)) return;
     rememberActiveGrid(tpName);
     var ac = g.grid.getActiveCell();
     if (!ac) return;
@@ -5887,7 +5888,7 @@ function obGridColumnWidths(columns) {
       var active = (window._obGrids || {})[tp];
       if (!active || active.readOnly) return;
       function take() { e.preventDefault(); e.stopPropagation(); }
-      if (!active.fixedRows && e.key === "Insert" && !e.ctrlKey) {
+      if (!active.fixedRows && !active.pickRowsOnly && e.key === "Insert" && !e.ctrlKey) {
         take();
         if (window.obGridAddRow) window.obGridAddRow(tp);
         return;
@@ -5913,7 +5914,7 @@ function obGridColumnWidths(columns) {
         return;
       }
       // Явный hotkey кнопки формы важнее встроенного значения клавиши.
-      if (!active.fixedRows && e.key === "F9" && !e.ctrlKey && !hasActionableFormHotkey("F9")) {
+      if (!active.fixedRows && !active.pickRowsOnly && e.key === "F9" && !e.ctrlKey && !hasActionableFormHotkey("F9")) {
         take();
         if (window.obGridCopyRow) window.obGridCopyRow(tp);
         return;
@@ -5929,6 +5930,22 @@ function obGridColumnWidths(columns) {
   // версию из obFire-IIFE): для ТЧ с гридом обновляет модель грида, для
   // остальных вызывает origApplyTP. Активную ячейку сохраняем, чтобы серверный
   // пересчёт сумм (Р2) не сбивал курсор при быстром вводе с клавиатуры.
+  // Picked-row grids do not display old placeholder rows. Real values in
+  // hidden columns also count, including free-text descriptions.
+  function obPickedRows(rows, columns) {
+    return rows.filter(function (row) {
+      return columns.some(function (col) {
+        if (col.virtual) return false;
+        var v = row[col.id];
+        if (v == null || v === '' || v === false) return false;
+        if (col.type === 'number') {
+          return Number(v) !== 0 && !(col.id.toLowerCase() === 'количество' && Number(v) === 1);
+        }
+        return true;
+      });
+    });
+  }
+
   var origApplyTP = window.applyTableParts;
   window.applyTableParts = function(tps) {
     if (!tps) return;
@@ -5941,6 +5958,7 @@ function obGridColumnWidths(columns) {
         var active = g.grid.getActiveCell();
         var rows = tps[tpName] || [];
         var cols = g.columnsMeta || [];
+        if (g.pickRowsOnly) rows = obPickedRows(rows, cols);
         var items = rows.map(function(r, idx) {
           var item = {id: idx, _ord: idx};
           // == null (не || "") — иначе число 0 / false терялись бы как пустая строка.
@@ -6093,6 +6111,7 @@ function obGridColumnWidths(columns) {
     // ОТОБРАЖЕНИЯ (dataView.sort), но при сохранении (obGridSync) строки
     // сериализуются по _ord — чтобы сортировка «для просмотра» не переставляла
     // строки документа (у табличной части порядок значим).
+    if (div.getAttribute("data-sg-pick-rows-only") === "1") rowsRaw = obPickedRows(rowsRaw, colsRaw);
     var items = rowsRaw.map(function(r, idx) {
       var item = {id: idx, _ord: idx};
       // == null (не || "") — иначе сохранённое числовое 0 грузилось бы пустым.
@@ -6142,6 +6161,8 @@ function obGridColumnWidths(columns) {
       grid: grid, dataView: dataView, columns: columns,
       columnsMeta: colsRaw, refOpts: refOpts, div: div, readOnly: readOnly,
       fixedRows: div.getAttribute("data-sg-fixed-rows") === "1",
+      fitColumns: div.getAttribute("data-sg-fit-columns") === "1",
+      pickRowsOnly: div.getAttribute("data-sg-pick-rows-only") === "1",
       tpName: tpName
     };
     var choiceRows={};try{choiceRows=JSON.parse(div.getAttribute('data-sg-choice-rows')||'{}')||{};}catch(e){}
@@ -6691,7 +6712,7 @@ function obManagedActivatePage(form, name, initial) {
   if (!page) return;
   var path = [];
   for (var btn = page; btn;) {
-    if (btn.style.display === 'none') return;
+    if (btn.disabled || btn.style.display === 'none') return;
     var tabs = btn.closest('.managed-tabs');
     if (!tabs || (initial && tabs._obUserSelectedPage)) return;
     path.push(btn);
@@ -6708,7 +6729,7 @@ function obManagedActivatePage(form, name, initial) {
 
 function obManagedSwitchTab(btn) {
   var tabs = btn && btn.closest ? btn.closest('.managed-tabs') : null;
-  if (!tabs || btn.style.display === 'none') return;
+  if (!tabs || btn.disabled || btn.style.display === 'none') return;
   var idx = btn.getAttribute('data-tab-idx') || '0';
   obManagedOwnTabParts(tabs, '.managed-tab-btn').forEach(function (b) { b.classList.remove('active'); });
   btn.classList.add('active');
@@ -6736,21 +6757,22 @@ function obManagedSwitchTab(btn) {
 function obManagedSetPageHidden(path, hide) {
   var btn = document.querySelector('.managed-tab-btn[data-ob-tab-path="' + (window.CSS && CSS.escape ? CSS.escape(path) : path) + '"]');
   if (!btn) return;
-  btn.style.display = hide ? 'none' : '';
+  if (btn.getAttribute('data-ob-tab-show-disabled') === '1') btn.disabled = hide;
+  else btn.style.display = hide ? 'none' : '';
   obManagedSyncPageRequired();
   var tabs = btn.closest ? btn.closest('.managed-tabs') : null;
   if (!tabs) return;
   var siblings = obManagedOwnTabParts(tabs, '.managed-tab-btn');
   if (!hide) {
     for (var i = 0; i < siblings.length; i++) {
-      if (siblings[i].style.display !== 'none' && siblings[i].classList.contains('active')) return;
+      if (!siblings[i].disabled && siblings[i].style.display !== 'none' && siblings[i].classList.contains('active')) return;
     }
     obManagedSwitchTab(btn);
     return;
   }
   if (!btn.classList.contains('active')) return;
   for (var i = 0; i < siblings.length; i++) {
-    if (siblings[i] !== btn && siblings[i].style.display !== 'none') {
+    if (siblings[i] !== btn && !siblings[i].disabled && siblings[i].style.display !== 'none') {
       obManagedSwitchTab(siblings[i]);
       return;
     }
@@ -6773,7 +6795,7 @@ function obManagedSyncPageRequired() {
       var tabs = content.closest('.managed-tabs');
       var idx = content.getAttribute('data-tab-content');
       var btn = tabs && obManagedOwnTabParts(tabs, '.managed-tab-btn[data-tab-idx="' + idx + '"]')[0];
-      if (btn && btn.style.display === 'none') {
+      if (btn && (btn.disabled || btn.style.display === 'none')) {
         hidden = true;
         break;
       }
@@ -7047,7 +7069,7 @@ obManagedReady(function () {
       if (!tabs) continue;
       var idx = page.getAttribute('data-tab-content');
       var btn = obManagedOwnTabParts(tabs, '.managed-tab-btn[data-tab-idx="' + idx + '"]')[0];
-      if (btn && btn.style.display === 'none') {
+      if (btn && (btn.disabled || btn.style.display === 'none')) {
         e.preventDefault();
         return;
       }
@@ -7064,7 +7086,7 @@ obManagedReady(function () {
 
   document.addEventListener('click', function (e) {
     var btn = e.target && e.target.closest ? e.target.closest('.managed-tab-btn') : null;
-    if (!btn) return;
+    if (!btn || btn.disabled || btn.style.display === 'none') return;
     var wasActive = btn.classList.contains('active');
     obManagedSwitchTab(btn);
     // ПриСменеСтраницы — только когда пользователь действительно открыл другую
