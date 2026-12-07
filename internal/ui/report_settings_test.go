@@ -791,6 +791,14 @@ func TestReportSettingsApplyRestoresOnlySameUserAndSourceVariant(t *testing.T) {
 	if saved.Settings == nil || saved.Settings.Composition == nil || saved.Settings.Variant != "Без филиалов" {
 		t.Fatalf("applied composition did not survive reopen: %#v", saved.Settings)
 	}
+	menu := "?" + url.Values{
+		"__variant": {"Без филиалов"}, "__preset": {standardReportPresetID}, "subsystem": {"Реклама"},
+	}.Encode()
+	fromMenu := s.reportSettingsForRequest(makeRequest(http.MethodGet, menu, "alice", nil), rep)
+	if fromMenu.Err != nil || fromMenu.Settings == nil || fromMenu.Settings.Composition == nil {
+		t.Fatalf("the subsystem link hid applied settings: %#v", fromMenu)
+	}
+
 	for _, req := range [][3]string{
 		{"bob", "Без филиалов", ""},
 		{"alice", "По филиалам", ""},
