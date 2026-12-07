@@ -129,6 +129,30 @@ func tabularFixture(t *testing.T, db *storage.DB) (*Server, *auth.User, *reportp
 	return s, user, rep
 }
 
+func TestTabularReportEmbeddedResultHTTPMatrix(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		s, user, rep := tabularFixture(t, db)
+		route := "/ui/report/" + rep.Name + "?__run=1&__ob_embed_result=1"
+
+		denied := &auth.User{ID: user.ID, Login: user.Login}
+		if w := tabularHTTP(s, denied, "own-session", "GET", route, nil); w.Code != http.StatusForbidden {
+			t.Fatalf("report without run permission: HTTP %d", w.Code)
+		}
+
+		w := tabularHTTP(s, user, "own-session", "GET", route, nil)
+		path := w.Header().Get("Location")
+		if w.Code != http.StatusSeeOther || !strings.HasPrefix(path, "/ui/tabular/") || !strings.HasSuffix(path, "?embedded=1") {
+			t.Fatalf("expected embedded tabular redirect: HTTP %d, Location %q", w.Code, path)
+		}
+		if view := tabularHTTP(s, user, "own-session", "GET", path, nil); view.Code != http.StatusOK || !strings.Contains(view.Body.String(), "Кириллица") {
+			t.Fatalf("embedded report rendering: HTTP %d", view.Code)
+		}
+		if view := tabularHTTP(s, user, "other-session", "GET", path, nil); view.Code != http.StatusNotFound {
+			t.Fatalf("embedded result leaked to another session: HTTP %d", view.Code)
+		}
+	})
+}
+
 func TestTabularReportResultHTTPMatrix(t *testing.T) {
 	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
 		for _, mode := range []string{"same-instance-export", "foreign-session", "foreign-user", "revoked-role", "expired", "metadata-reloaded"} {
