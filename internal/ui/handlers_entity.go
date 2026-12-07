@@ -637,7 +637,6 @@ func (s *Server) applyFillFromQuery(r *http.Request, entity *metadata.Entity, sr
 		SourceType:     srcType,
 		SourceID:       srcID,
 		FromLinkedList: r.URL.Query().Get("from_linked_list") == "1",
-		SourceMode:     r.URL.Query().Get("based_on_mode"),
 	})
 	if err != nil {
 		return err.Error()

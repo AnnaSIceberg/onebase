@@ -7755,10 +7755,8 @@ window.onebaseDevice = {
       var source = link['видоснования'];
       var sourceID = link['idоснования'];
       if (source && sourceID) {
-        var mode = link['режимоснования'];
         return base + '/new?based_on=' + encodeURIComponent(String(source)) +
-          '&based_on_id=' + encodeURIComponent(String(sourceID)) +
-          (mode ? '&based_on_mode=' + encodeURIComponent(String(mode)) : '');
+          '&based_on_id=' + encodeURIComponent(String(sourceID));
       }
     }
     if (id) return base + '/' + encodeURIComponent(String(id));
