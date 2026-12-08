@@ -69,22 +69,28 @@ func QueryRowFiltersWithContext(ctx context.Context, u *auth.User, entities []*m
 			}
 		}
 	}
+	// Registers need synthetic field metadata only to compile a row predicate.
+	// Mandatory rules can scope fixed report sources without an ordinary read grant.
+	needsRegisterMeta := func(kind, name string) bool {
+		return HasRestrictedPolicy(u, kind, name, "read") ||
+			HasMandatoryRowPolicy(u, dc.Lookup, kind, name, "read")
+	}
 	for _, r := range registers {
-		if r != nil {
+		if r != nil && needsRegisterMeta("register", r.Name) {
 			if err := add("register", r.Name, storage.RegisterPredicateEntity(r)); err != nil {
 				return nil, err
 			}
 		}
 	}
 	for _, ir := range infoRegs {
-		if ir != nil {
+		if ir != nil && needsRegisterMeta("inforeg", ir.Name) {
 			if err := add("inforeg", ir.Name, storage.InfoRegisterPredicateEntity(ir)); err != nil {
 				return nil, err
 			}
 		}
 	}
 	for _, ar := range accountRegs {
-		if ar != nil {
+		if ar != nil && needsRegisterMeta("register", ar.Name) {
 			if err := add("register", ar.Name, storage.AccountRegisterPredicateEntity(ar)); err != nil {
 				return nil, err
 			}
