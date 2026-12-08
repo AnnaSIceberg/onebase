@@ -65,9 +65,8 @@ func (h *handler) maskRecords(ctx context.Context, entity *metadata.Entity, rows
 	access.MaskRecords(h.fieldDecisions(ctx, entity), rows)
 }
 
-// protectMaskedFieldsFromRow restores the real stored value for every field
-// masked or hidden for this user before a REST update, mirroring the UI guard —
-// a masked user cannot overwrite the real value with the mask or a crafted one.
+// protectMaskedFieldsFromRow omits non-editable protected fields from the REST
+// patch. The save service supplies the stored value to the object hook.
 func (h *handler) protectMaskedFieldsFromRow(ctx context.Context, entity *metadata.Entity, row, fields map[string]any) {
 	dec := h.fieldDecisions(ctx, entity)
 	for field, decision := range dec {
@@ -75,15 +74,11 @@ func (h *handler) protectMaskedFieldsFromRow(ctx context.Context, entity *metada
 		if !ok {
 			continue
 		}
-		if v, present := restCIKey2(row, field); present {
-			// Пустое под маской заполнить можно — как в форме (access.MaskedEmptyFillable).
-			if access.MaskedEmptyFillable(decision, v, fields[key]) {
-				continue
-			}
-			fields[key] = v
-		} else {
-			delete(fields, key)
+		// Пустое под маской заполнить можно — как в форме (access.MaskedEmptyFillable).
+		if v, present := restCIKey2(row, field); present && access.MaskedEmptyFillable(decision, v, fields[key]) {
+			continue
 		}
+		delete(fields, key)
 	}
 }
 

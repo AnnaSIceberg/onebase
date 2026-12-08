@@ -6,25 +6,26 @@ import (
 	"unicode/utf8"
 )
 
-// CleanSingleLine удаляет невидимые разделители коротких реквизитов.
-// Обычный пробел внутри строки сохраняется, например в формате телефона.
+// CleanSingleLine удаляет пробелы и невидимые символы по краям реквизита.
 func CleanSingleLine(value string) string {
 	if !utf8.ValidString(value) {
 		return value
 	}
-	value = strings.Map(func(r rune) rune {
-		if r != ' ' && unicode.IsSpace(r) {
-			return -1
-		}
-		switch r {
-		case 0, '\u00ad', '\u061c', '\u180e', '\u200b', '\u200c', '\u200d',
-			'\u200e', '\u200f', '\u202a', '\u202b', '\u202c', '\u202d', '\u202e',
-			'\u2060', '\u2066', '\u2067', '\u2068', '\u2069', '\ufeff':
-			return -1
-		}
-		return r
-	}, value)
-	return strings.TrimSpace(value)
+	return strings.TrimFunc(value, IsInvisibleWriteRune)
+}
+
+// IsInvisibleWriteRune describes the characters stripped at the ends of write values.
+func IsInvisibleWriteRune(r rune) bool {
+	if unicode.IsSpace(r) {
+		return true
+	}
+	switch r {
+	case 0, '\u00ad', '\u061c', '\u180e', '\u200b', '\u200c', '\u200d',
+		'\u200e', '\u200f', '\u202a', '\u202b', '\u202c', '\u202d', '\u202e',
+		'\u2060', '\u2066', '\u2067', '\u2068', '\u2069', '\ufeff':
+		return true
+	}
+	return false
 }
 
 func (f Field) CleanWriteValue(value any) any {

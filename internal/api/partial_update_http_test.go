@@ -30,6 +30,7 @@ import (
 func TestRESTPartialUpdateHTTPMatrix(t *testing.T) {
 	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
 		ctx := context.Background()
+		const legacyPhone = " 0123\u200b4567\u00a0"
 		ref := &metadata.Entity{Name: "PatchReference", Kind: metadata.KindCatalog, Fields: []metadata.Field{{Name: "Name", Type: metadata.FieldTypeString}}}
 		entities := []*metadata.Entity{ref}
 		programs := map[string]*ast.Program{}
@@ -41,7 +42,8 @@ func TestRESTPartialUpdateHTTPMatrix(t *testing.T) {
 				{Name: "Count", Type: metadata.FieldTypeNumber},
 				{Name: "Owner", Type: metadata.FieldTypeString},
 				{Name: "Type", Type: metadata.FieldTypeString},
-				{Name: "Secret", Type: metadata.FieldTypeString},
+				{Name: "Phone", Type: metadata.FieldTypeString, CleanInvisible: true},
+				{Name: "Secret", Type: metadata.FieldTypeString, CleanInvisible: true},
 				{Name: "Target", Type: "reference:PatchReference", RefEntity: ref.Name},
 				{Name: "Date", Type: metadata.FieldTypeDate},
 			}, TableParts: []metadata.TablePart{{Name: "Lines", Fields: []metadata.Field{{Name: "Text", Type: metadata.FieldTypeString}}}}}
@@ -52,6 +54,9 @@ func TestRESTPartialUpdateHTTPMatrix(t *testing.T) {
     КонецЕсли;
     Если this.Type = "guard" И this.Done = Истина Тогда
         ВызватьИсключение("pending verification");
+    КонецЕсли;
+    Если this.Note = "change-by-hook" Тогда
+        this.Phone = Символ(8203) + "0000" + Символ(160);
     КонецЕсли;
     Если НЕ this.Done = Истина Тогда
         this.Done = Ложь;
@@ -93,7 +98,16 @@ func TestRESTPartialUpdateHTTPMatrix(t *testing.T) {
 					seed := func(owner, typ string, done bool) uuid.UUID {
 						id := uuid.New()
 						fields := map[string]any{"Note": "old", "Done": done, "Flag": true, "Count": 7, "Owner": owner, "Type": typ, "Secret": "real-secret", "Target": refID.String(), "Date": time.Date(2026, 11, 13, 10, 0, 0, 0, time.UTC)}
+						fields["Phone"] = legacyPhone
+						fields["Secret"] = legacyPhone
 						if err := db.Upsert(ctx, entity.Name, id, fields, entity); err != nil {
+							t.Fatal(err)
+						}
+						// Existing rows may predate the normalizer.
+						dialect := db.Dialect()
+						stmt := fmt.Sprintf("UPDATE %s SET phone=%s, secret=%s WHERE id=%s",
+							metadata.TableName(entity.Name), dialect.Placeholder(1), dialect.Placeholder(2), dialect.Placeholder(3))
+						if _, err := db.Exec(ctx, stmt, legacyPhone, legacyPhone, id.String()); err != nil {
 							t.Fatal(err)
 						}
 						if err := db.UpsertTablePartRows(ctx, entity.Name, "Lines", id, []map[string]any{{"Text": "keep"}}, entity.TableParts[0]); err != nil {
@@ -131,6 +145,9 @@ func TestRESTPartialUpdateHTTPMatrix(t *testing.T) {
 						code       int
 					}{
 						{"omitted-header-and-tableparts", map[string]any{"Note": "new"}, "owner", "ordinary", 200},
+						{"given-legacy-phone-is-trimmed", map[string]any{"Phone": legacyPhone}, "owner", "ordinary", 200},
+						{"given-masked-phone-is-rejected", map[string]any{"Phone": "\u200b••••1122\u00a0"}, "owner", "ordinary", 422},
+						{"phone-changed-by-hook", map[string]any{"Note": "change-by-hook"}, "owner", "ordinary", 200},
 						{"explicit-false-zero-empty", map[string]any{"Done": false, "Flag": false, "Count": 0, "Note": ""}, "owner", "ordinary", 200},
 						{"explicit-null", map[string]any{"Flag": nil, "Count": nil, "Note": nil, "Target": nil, "Date": nil}, "owner", "ordinary", 200},
 						{"masked-crafted-given", map[string]any{"Note": "new", "Secret": "crafted"}, "owner", "ordinary", 200},
@@ -160,6 +177,14 @@ func TestRESTPartialUpdateHTTPMatrix(t *testing.T) {
 								want := before[field.Name]
 								if value, given := tc.patch[field.Name]; given && rec.Code == 200 && field.Name != "Secret" {
 									want = value
+								}
+								if field.Name == "Phone" && rec.Code == 200 {
+									switch tc.name {
+									case "given-legacy-phone-is-trimmed":
+										want = "0123\u200b4567"
+									case "phone-changed-by-hook":
+										want = "0000"
+									}
 								}
 								actual := after[field.Name]
 								if field.Type == metadata.FieldTypeBool && want != nil {
