@@ -74,7 +74,7 @@ func (db *DB) maskBackstop(ctx context.Context, entity *metadata.Entity, id uuid
 			continue
 		}
 		value, _ := canonicalFieldValue(fields, f.Name)
-		if IsMaskPlaceholder(value) {
+		if isMaskWriteValue(f, f.CleanWriteValue(value)) {
 			suspects = append(suspects, f)
 		}
 	}
@@ -93,7 +93,7 @@ func (db *DB) maskBackstop(ctx context.Context, entity *metadata.Entity, id uuid
 	}
 	for _, f := range suspects {
 		value, _ := canonicalFieldValue(fields, f.Name)
-		if fmt.Sprint(value) == fmt.Sprint(valueByNameFold(stored, f.Name)) {
+		if fmt.Sprint(f.CleanWriteValue(value)) == fmt.Sprint(valueByNameFold(stored, f.Name)) {
 			continue
 		}
 		return fmt.Errorf("%s.%s: %w", entity.Name, f.Name, ErrMaskedValueWrite)
@@ -115,7 +115,8 @@ func (db *DB) maskBackstopRows(ctx context.Context, entityName string, tp metada
 		var existing map[string]bool
 		for i, row := range rows {
 			value, _ := canonicalFieldValue(row, f.Name)
-			if !IsMaskPlaceholder(value) {
+			value = f.CleanWriteValue(value)
+			if !isMaskWriteValue(f, value) {
 				continue
 			}
 			if existing == nil {
@@ -131,6 +132,24 @@ func (db *DB) maskBackstopRows(ctx context.Context, entityName string, tp metada
 		}
 	}
 	return nil
+}
+
+// Treat invisible separators in a submitted mask as decoration for detection
+// only. The stored value retains internal characters of ordinary identifiers.
+func isMaskWriteValue(field metadata.Field, value any) bool {
+	if IsMaskPlaceholder(value) {
+		return true
+	}
+	text, ok := value.(string)
+	if !field.CleanInvisible || !ok || !strings.Contains(text, MaskBullet) {
+		return false
+	}
+	return IsMaskPlaceholder(strings.Map(func(r rune) rune {
+		if r != ' ' && metadata.IsInvisibleWriteRune(r) {
+			return -1
+		}
+		return r
+	}, text))
 }
 
 // maskableField — строковый нессылочный реквизит: маскируются только строки.

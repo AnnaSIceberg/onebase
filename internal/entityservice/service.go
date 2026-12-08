@@ -658,6 +658,7 @@ func (s *Service) Save(ctx context.Context, req SaveRequest) (SaveResult, error)
 		// выдаётся внутри транзакции записи и до provisional/hook: хук его
 		// видит, а его исключение или последующий сбой БД откатывает счётчик.
 		if req.IsNew {
+			req.Entity.CleanObjectWriteValues(obj.Fields, nil)
 			if err := s.EnsureAutoNumber(txCtx, req.Entity, obj); err != nil {
 				return err
 			}
@@ -667,6 +668,7 @@ func (s *Service) Save(ctx context.Context, req SaveRequest) (SaveResult, error)
 				return err
 			}
 		}
+		var inherited map[string]string
 		if req.MergeExistingFields && !req.IsNew {
 			stored, err := s.Store.GetByID(txCtx, req.Entity.Name, req.ID, req.Entity)
 			if err != nil {
@@ -687,7 +689,9 @@ func (s *Service) Save(ctx context.Context, req SaveRequest) (SaveResult, error)
 					return err
 				}
 			}
-			obj.Fields = effectiveSaveFields(partialUpdateHeader(req.Entity, stored), obj.Fields)
+			header := partialUpdateHeader(req.Entity, stored)
+			inherited = inheritedWriteValues(req.Entity, header, obj.Fields)
+			obj.Fields = effectiveSaveFields(header, obj.Fields)
 		}
 		// Form hooks dereference rich values before returning to persistence,
 		// including pseudo fields. Restore the authoritative self reference for
@@ -697,6 +701,7 @@ func (s *Service) Save(ctx context.Context, req SaveRequest) (SaveResult, error)
 		}
 		obj.Fields["ссылка"] = selfRef
 		obj.Fields["reference"] = selfRef
+		cleanSaveValues(req.Entity, obj, inherited)
 		req.Fields = obj.Fields
 		req.TablePartRows = obj.TablePartRows
 		// Enrichment must follow caller preflight: row predicates retain their
@@ -744,12 +749,13 @@ func (s *Service) Save(ctx context.Context, req SaveRequest) (SaveResult, error)
 		if err := s.runSaveHook(writeCtx, req.Entity, obj, writeProc, writeMovements, &msgs, lockCollector, serverAssigned); err != nil {
 			return err
 		}
+		writeFields := cleanSaveValues(req.Entity, obj, inherited)
 		if isPosting {
 			if req.IsNew {
 				if err := s.Store.UpdateProvisional(txCtx, req.Entity.Name, req.ID, obj.Fields, req.Entity); err != nil {
 					return err
 				}
-			} else if err := s.Store.UpsertPostingPreludeVersioned(txCtx, req.Entity.Name, req.ID, obj.Fields, req.Entity, postingVersion); err != nil {
+			} else if err := s.Store.UpsertPostingPreludeVersioned(txCtx, req.Entity.Name, req.ID, writeFields, req.Entity, postingVersion); err != nil {
 				return err
 			}
 			for _, tp := range req.Entity.TableParts {
@@ -771,6 +777,7 @@ func (s *Service) Save(ctx context.Context, req SaveRequest) (SaveResult, error)
 			if err := s.runSaveHook(txCtx, req.Entity, obj, s.Reg.GetProcedure(req.Entity.Name, "OnPost"), mc, &msgs, lockCollector, nil); err != nil {
 				return err
 			}
+			writeFields = cleanSaveValues(req.Entity, obj, inherited)
 		}
 
 		// Required проверяется по ФИНАЛЬНОМУ объекту: автонумерация, Preflight,
@@ -778,7 +785,7 @@ func (s *Service) Save(ctx context.Context, req SaveRequest) (SaveResult, error)
 		// Ранняя проверка отвергала такие законные создания; проверка только в
 		// storage, наоборот, не видела ТЧ. Здесь отказ ещё откатывает provisional
 		// row, номер и все побочные записи хука, а caller получает DSLError.
-		finalFields := obj.Fields
+		finalFields := writeFields
 		if !req.IsNew {
 			stored, err := s.Store.GetByID(txCtx, req.Entity.Name, req.ID, req.Entity)
 			if err != nil {
@@ -786,7 +793,7 @@ func (s *Service) Save(ctx context.Context, req SaveRequest) (SaveResult, error)
 			}
 			// Validate effective partial state without adding omitted fields to
 			// the write map or exposing them to the caller's hook.
-			finalFields = effectiveSaveFields(stored, obj.Fields)
+			finalFields = effectiveSaveFields(stored, writeFields)
 		}
 		if msg := storage.ValidateRequiredObjectValues(req.Entity, finalFields, obj.TablePartRows, true); msg != "" {
 			return &hookRunError{err: errors.New(msg)}
@@ -810,23 +817,23 @@ func (s *Service) Save(ctx context.Context, req SaveRequest) (SaveResult, error)
 			if provisional {
 				// Строка уже вставлена перед hook. Обновляем изменённые hook-поля,
 				// сохраняя стартовую _version=1.
-				err = s.Store.UpsertPreserveVersion(txCtx, req.Entity.Name, req.ID, obj.Fields, req.Entity)
+				err = s.Store.UpsertPreserveVersion(txCtx, req.Entity.Name, req.ID, writeFields, req.Entity)
 			} else {
-				err = s.Store.Upsert(txCtx, req.Entity.Name, req.ID, obj.Fields, req.Entity)
+				err = s.Store.Upsert(txCtx, req.Entity.Name, req.ID, writeFields, req.Entity)
 			}
 			if err != nil {
 				return err
 			}
 		} else if isPosting {
-			if err := s.Store.UpsertAfterVersionBump(txCtx, req.Entity.Name, req.ID, obj.Fields, req.Entity); err != nil {
+			if err := s.Store.UpsertAfterVersionBump(txCtx, req.Entity.Name, req.ID, writeFields, req.Entity); err != nil {
 				return err
 			}
 		} else if req.ExpectedVersion == nil {
-			if err := s.Store.Upsert(txCtx, req.Entity.Name, req.ID, obj.Fields, req.Entity); err != nil {
+			if err := s.Store.Upsert(txCtx, req.Entity.Name, req.ID, writeFields, req.Entity); err != nil {
 				return err
 			}
 		} else {
-			if err := s.Store.UpsertVersioned(txCtx, req.Entity.Name, req.ID, obj.Fields, req.Entity, req.ExpectedVersion); err != nil {
+			if err := s.Store.UpsertVersioned(txCtx, req.Entity.Name, req.ID, writeFields, req.Entity, req.ExpectedVersion); err != nil {
 				return err
 			}
 		}

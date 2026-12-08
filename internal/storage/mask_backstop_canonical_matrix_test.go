@@ -17,8 +17,8 @@ func TestMaskBackstopCanonicalAndBulletTextMatrix(t *testing.T) {
 	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
 		ctx := context.Background()
 		entity := &metadata.Entity{Name: "MaskNote", Kind: metadata.KindCatalog,
-			Fields:     []metadata.Field{{Name: "Comment", Type: metadata.FieldTypeString}},
-			TableParts: []metadata.TablePart{{Name: "Lines", Fields: []metadata.Field{{Name: "Comment", Type: metadata.FieldTypeString}}}},
+			Fields:     []metadata.Field{{Name: "Comment", Type: metadata.FieldTypeString, CleanInvisible: true}},
+			TableParts: []metadata.TablePart{{Name: "Lines", Fields: []metadata.Field{{Name: "Comment", Type: metadata.FieldTypeString, CleanInvisible: true}}}},
 		}
 		if err := db.Migrate(ctx, []*metadata.Entity{entity}); err != nil {
 			t.Fatal(err)
@@ -46,6 +46,9 @@ func TestMaskBackstopCanonicalAndBulletTextMatrix(t *testing.T) {
 					{name: "single masked prefix", fields: map[string]any{"Comment": "•1234"}, reject: true},
 					{name: "mask all", fields: map[string]any{"Comment": storage.MaskFixed}, reject: true},
 					{name: "mask tail", fields: map[string]any{"Comment": "••••1122"}, reject: true},
+					{name: "mask with invisible edges", fields: map[string]any{"Comment": "\u200b••••1122\u00a0"}, reject: true},
+					{name: "mask with invisible separator", fields: map[string]any{"Comment": nil, "comment": "••\u200b••1122"}, reject: true},
+					{name: "retained internal separators", fields: map[string]any{"Comment": "\ufeff01\u200b02\u00a003\t04\n05\u2060"}, want: "01\u200b02\u00a003\t04\n05"},
 					{name: "mask city", fields: map[string]any{"Comment": "Москва, " + storage.MaskFixed}, reject: true},
 				} {
 					t.Run(tc.name, func(t *testing.T) {

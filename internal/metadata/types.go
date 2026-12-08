@@ -90,6 +90,8 @@ type Field struct {
 	// Маркер, который по умолчанию не защищает, был бы просто комментарием, а
 	// комментарий в поле с телефоном читается как гарантия.
 	PII bool
+	// CleanInvisible — удалять пробелы и невидимые символы по краям при записи.
+	CleanInvisible bool
 	// ReportPII hides a field only at report output boundaries; ordinary
 	// card/read/disclosure policy is unchanged (for example, a house number).
 	ReportPII bool

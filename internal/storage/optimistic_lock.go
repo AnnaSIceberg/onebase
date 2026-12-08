@@ -142,7 +142,7 @@ func (db *DB) upsertVersionedInTx(ctx context.Context, entityName string, id uui
 	// прочитанной CAS-версии; проверяем полный effective-снимок. Если строки уже
 	// нет, required не должен маскировать ErrVersionConflict: ноль затронутых
 	// строк ниже вернёт именно конфликт версии.
-	effectiveFields := effectiveEntityValues(entity, oldRow, fields)
+	effectiveFields := effectiveEntityValues(entity, oldRow, fields, stageModeFromCtx(ctx).Source != StageSourceExchange)
 	if options.validateRequired && oldRow != nil {
 		if err := db.requiredBackstop(ctx, entity, effectiveFields); err != nil {
 			return err

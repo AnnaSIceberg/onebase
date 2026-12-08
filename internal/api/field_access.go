@@ -80,6 +80,12 @@ func (h *handler) protectMaskedFieldsFromRow(ctx context.Context, entity *metada
 			if access.MaskedEmptyFillable(decision, v, fields[key]) {
 				continue
 			}
+			if meta, found := findEntityField(entity, field); found && meta.CleanInvisible {
+				// The save service supplies the stored value to the hook. Do
+				// not turn this protected value into a normalization request.
+				delete(fields, key)
+				continue
+			}
 			fields[key] = v
 		} else {
 			delete(fields, key)
