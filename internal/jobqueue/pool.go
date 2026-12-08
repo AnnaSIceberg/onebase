@@ -81,6 +81,7 @@ type Executor interface {
 // умолчанию»: иначе выключить её было бы нечем, кроме отрицательного числа.
 // Точка отсчёта для вызывающих — DefaultConfig().
 type Config struct {
+	IsolatedJobs  []string // один отдельный исполнитель PostgreSQL для этих заданий
 	DedicatedJobs []string // точные имена заданий для одного отдельного исполнителя PostgreSQL
 	Workers       int
 	PollInterval  time.Duration
@@ -146,6 +147,7 @@ type Pool struct {
 	nudge     chan struct{}
 	sem       chan struct{}
 	dedicated chan struct{}
+	isolated  chan struct{}
 	wg        sync.WaitGroup
 
 	mu         sync.Mutex
@@ -175,14 +177,17 @@ func New(db *storage.DB, exec Executor, cfg Config) *Pool {
 	log := oblog.Component("jobqueue")
 	degraded := false
 	if cfg.Workers > 0 && db != nil && db.Dialect() != nil && db.Dialect().Name() == "sqlite" &&
-		(cfg.Workers > 1 || len(cfg.DedicatedJobs) > 0) {
+		(cfg.Workers > 1 || len(cfg.DedicatedJobs) > 0 || len(cfg.IsolatedJobs) > 0) {
 		log.Warn("очередь: SQLite — задачи обслуживает один общий исполнитель",
-			"workers_requested", cfg.Workers, "dedicated_requested", len(cfg.DedicatedJobs) > 0)
+			"workers_requested", cfg.Workers, "dedicated_requested", len(cfg.DedicatedJobs) > 0,
+			"isolated_requested", len(cfg.IsolatedJobs) > 0)
 		cfg.Workers = 1
 		cfg.DedicatedJobs = nil
+		cfg.IsolatedJobs = nil
 		degraded = true
 	}
 	cfg.DedicatedJobs = slices.Clone(cfg.DedicatedJobs)
+	cfg.IsolatedJobs = slices.Clone(cfg.IsolatedJobs)
 	p := &Pool{
 		db:       db,
 		exec:     exec,
@@ -197,6 +202,9 @@ func New(db *storage.DB, exec Executor, cfg Config) *Pool {
 		p.sem = make(chan struct{}, cfg.Workers)
 		if len(cfg.DedicatedJobs) > 0 {
 			p.dedicated = make(chan struct{}, 1)
+		}
+		if len(cfg.IsolatedJobs) > 0 {
+			p.isolated = make(chan struct{}, 1)
 		}
 	}
 	return p
@@ -215,7 +223,7 @@ func (p *Pool) Workers() int {
 	if p == nil {
 		return 0
 	}
-	return cap(p.sem) + cap(p.dedicated)
+	return cap(p.sem) + cap(p.dedicated) + cap(p.isolated)
 }
 
 // Degraded сообщает, что параллелизм срезан бэкендом (SQLite).
@@ -244,6 +252,11 @@ func (p *Pool) InFlight() int {
 // очередь отличается от `РегламентныеЗадания.Запустить`, которому нужно, чтобы
 // задание увидело данные немедленно (план 123, п. 7).
 func (p *Pool) Enqueue(ctx context.Context, jobName string, params map[string]any, key string) (storage.JobTask, bool, error) {
+	return p.EnqueueAfter(ctx, jobName, params, key, 0)
+}
+
+// EnqueueAfter сохраняет отложенное задание до момента его доступности.
+func (p *Pool) EnqueueAfter(ctx context.Context, jobName string, params map[string]any, key string, delay time.Duration) (storage.JobTask, bool, error) {
 	if p == nil || p.db == nil {
 		return storage.JobTask{}, false, errors.New("очередь фоновых заданий недоступна в этом режиме")
 	}
@@ -256,7 +269,7 @@ func (p *Pool) Enqueue(ctx context.Context, jobName string, params map[string]an
 		Params:      params,
 		Key:         key,
 		MaxAttempts: p.cfg.MaxAttempts,
-		AvailableAt: now,
+		AvailableAt: now + delay.Milliseconds(),
 		CreatedAt:   now,
 	})
 	if err != nil {
@@ -393,17 +406,18 @@ func (p *Pool) Run(ctx context.Context) error {
 func (p *Pool) dispatch(ctx context.Context) {
 	// Сначала заполняем резерв. Свободные общие слоты сохраняют обычную
 	// очередь, в том числе для параллельных независимых выгрузок.
-	p.dispatchSlots(ctx, p.dedicated, p.cfg.DedicatedJobs)
-	p.dispatchSlots(ctx, p.sem, nil)
+	p.dispatchSlots(ctx, p.isolated, p.cfg.IsolatedJobs, nil)
+	p.dispatchSlots(ctx, p.dedicated, p.cfg.DedicatedJobs, p.cfg.IsolatedJobs)
+	p.dispatchSlots(ctx, p.sem, nil, p.cfg.IsolatedJobs)
 }
 
-func (p *Pool) dispatchSlots(ctx context.Context, slots chan struct{}, names []string) {
+func (p *Pool) dispatchSlots(ctx context.Context, slots chan struct{}, names, excluded []string) {
 	free := cap(slots) - len(slots)
 	if free <= 0 || p.isStopping() {
 		return
 	}
 	now := time.Now()
-	tasks, err := p.db.ClaimJobTasksByName(ctx, p.worker, free, now.UnixMilli(), now.Add(p.cfg.Lease).UnixMilli(), names)
+	tasks, err := p.db.ClaimJobTasksFiltered(ctx, p.worker, free, now.UnixMilli(), now.Add(p.cfg.Lease).UnixMilli(), names, excluded)
 	if err != nil {
 		if ctx.Err() == nil {
 			p.log.Warn("очередь: захват задач не удался", "err", err)

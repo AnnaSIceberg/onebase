@@ -64,9 +64,9 @@ func (r *jobQueueRoot) CallMethod(method string, args []any) any {
 }
 
 func (r *jobQueueRoot) enqueue(args []any) any {
-	if len(args) == 0 || len(args) > 3 {
-		interpreter.RaiseUserError("ФоновыеЗадания.Поставить: ожидается от одного до трёх аргументов " +
-			"(ИмяЗадания[, Параметры][, Ключ])")
+	if len(args) == 0 || len(args) > 4 {
+		interpreter.RaiseUserError("ФоновыеЗадания.Поставить: ожидается от одного до четырёх аргументов " +
+			"(ИмяЗадания[, Параметры][, Ключ][, ЗадержкаМс])")
 	}
 	name, ok := args[0].(string)
 	if !ok || strings.TrimSpace(name) == "" {
@@ -87,12 +87,21 @@ func (r *jobQueueRoot) enqueue(args []any) any {
 		key = strings.TrimSpace(raw)
 	}
 
+	var delay time.Duration
+	if len(args) > 3 && args[3] != nil {
+		ms, ok := args[3].(decimal.Decimal)
+		if !ok || ms.IsNegative() || !ms.IsInteger() || ms.GreaterThan(decimal.NewFromInt(86400000)) {
+			interpreter.RaiseUserError("ФоновыеЗадания.Поставить: задержка должна быть целым числом от 0 до 86400000 мс")
+		}
+		delay = time.Duration(ms.IntPart()) * time.Millisecond
+	}
+
 	// Имя задания проверяем ДО постановки: иначе опечатка всплыла бы задачей в
 	// карантине через три неудачные попытки и минуты ожидания.
 	r.checkJob(name)
 
 	queue := r.queue("Поставить")
-	task, created, err := queue.Enqueue(r.ctx(), name, params, key)
+	task, created, err := queue.EnqueueAfter(r.ctx(), name, params, key, delay)
 	if err != nil {
 		if errors.Is(err, jobqueue.ErrQueueDisabled) {
 			interpreter.RaiseUserError("ФоновыеЗадания.Поставить: очередь фоновых заданий выключена " +

@@ -8780,6 +8780,7 @@ function obEnterNavigateFrom(target) {
     }
 
     var timer = null;
+    var refreshRequested = false;
     function schedule() {
       if (timer) clearTimeout(timer);
       if (!window.__obSessionEnding) timer = setTimeout(poll, interval * 1000);
@@ -8788,11 +8789,13 @@ function obEnterNavigateFrom(target) {
       // Скрытую вкладку браузера не опрашиваем: строку там никто не видит.
       if (document.hidden || busy) { schedule(); return; }
       if (pollInFlight) return;
+      refreshRequested = false;
       pollInFlight = true;
       var revision = actionRevision;
       function finishPoll() {
         pollInFlight = false;
-        schedule();
+        if (refreshRequested && !busy && !document.hidden) poll();
+        else schedule();
       }
       request('GET').then(function (state) {
         // Ответ опроса до нажатия может прийти уже после выполнения команды.
@@ -8800,6 +8803,11 @@ function obEnterNavigateFrom(target) {
       }).then(finishPoll, finishPoll);
     }
     document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });
+    window.addEventListener('onebase:ui.обновитьСтрокуСостояния', function () {
+      refreshRequested = true;
+      actionRevision++;
+      if (!document.hidden && !busy) poll();
+    });
 
     buttons.addEventListener('click', function (e) {
       var btn = e.target && e.target.closest ? e.target.closest('[data-ob-sb-button]') : null;
@@ -8816,6 +8824,7 @@ function obEnterNavigateFrom(target) {
         .then(function () {
           busy = false;
           Array.prototype.forEach.call(buttons.querySelectorAll('button'), function (b) { b.disabled = false; });
+          if (refreshRequested && !document.hidden) poll();
         });
     });
 
