@@ -46,6 +46,16 @@ func ValidateParamVisibility(rep *Report) error {
 		byName[p.Name] = append(byName[p.Name], p)
 	}
 	if rep.FormActions != nil {
+		used := map[string]bool{}
+		for _, pair := range rep.FormActions.ExclusiveFlags {
+			for _, name := range pair {
+				params := byName[name]
+				if used[name] || len(params) != 1 || params[0].Type != "bool" || params[0].Context != nil || params[0].FormHidden {
+					return fmt.Errorf("form_actions.exclusive_flags: %s must be a distinct visible bool parameter", name)
+				}
+				used[name] = true
+			}
+		}
 		for _, name := range rep.FormActions.RememberParams {
 			params := byName[name]
 			if len(params) != 1 || params[0].Context != nil || params[0].FormHidden ||

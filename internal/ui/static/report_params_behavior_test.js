@@ -148,3 +148,33 @@ test('remembered report parameters reopen for the same account and respect expli
   assert.equal(open('first', '', false).fields.Branch.value, 'current');
   assert.equal(open('other').write.disabled, true);
 });
+
+test('exclusive report flags keep the latest selection and allow clearing both', () => {
+  const changeHandlers = [];
+  const controls = Object.fromEntries(['OnlyConstruction', 'ExceptConstruction', 'OnlySales'].map(name => [
+    name, { name, type: 'checkbox', checked: false }
+  ]));
+  const form = {
+    dataset: { obReportExclusive: JSON.stringify([['OnlyConstruction', 'ExceptConstruction']]) },
+    elements: { namedItem: name => controls[name] },
+    querySelectorAll: () => []
+  };
+  Object.values(controls).forEach(control => { control.form = form; });
+  const document = {
+    readyState: 'complete',
+    getElementById: () => null,
+    querySelectorAll: () => [],
+    addEventListener(name, fn) { if (name === 'change') changeHandlers.push(fn); }
+  };
+  vm.runInNewContext(fs.readFileSync(__dirname + '/report_params.js', 'utf8'), { window: {}, document });
+  const change = (name, checked) => {
+    controls[name].checked = checked;
+    changeHandlers.forEach(fn => fn({ target: controls[name] }));
+    return Object.values(controls).map(control => control.checked);
+  };
+  assert.deepEqual(change('OnlySales', true), [false, false, true]);
+  assert.deepEqual(change('OnlyConstruction', true), [true, false, true]);
+  assert.deepEqual(change('ExceptConstruction', true), [false, true, true]);
+  assert.deepEqual(change('OnlyConstruction', true), [true, false, true]);
+  assert.deepEqual(change('OnlyConstruction', false), [false, false, true]);
+});
