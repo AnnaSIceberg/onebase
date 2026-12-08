@@ -1098,7 +1098,7 @@ func (r *Runner) maskRecord(entity *metadata.Entity, row map[string]any) {
 	if entity == nil {
 		return
 	}
-	access.MaskRecord(access.FieldDecisions(r.User, string(entity.Kind), entity.Name, entity), row)
+	access.MaskRecord(access.ClientFieldDecisions(r.User, string(entity.Kind), entity.Name, entity), row)
 }
 
 func firstNonEmpty(row map[string]any, keys ...string) any {

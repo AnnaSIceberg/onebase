@@ -2534,7 +2534,17 @@ func (s *Server) serializeManagedFormEventValues(ctx context.Context, form *meta
 		}
 	}
 	echo := submittedFieldsToEcho(ctx, decisions, obj.Fields, fields)
-	s.maskRecordWithDecisions(decisions, fields)
+	proof := fields
+	for _, decision := range decisions {
+		if decision.ClientConditional() {
+			proof = nil
+			if obj.ID != uuid.Nil {
+				proof, _ = s.recordForRequest(ctx, entity, obj.ID)
+			}
+			break
+		}
+	}
+	access.MaskRecordFrom(decisions, fields, proof)
 	for key, value := range echo {
 		fields[key] = value
 	}
@@ -3697,7 +3707,7 @@ func submittedFieldsToEcho(ctx context.Context, decisions map[string]access.Fiel
 	entry, _ := ctx.Value(savedPhoneOpeningKey{}).(formOpeningContext)
 	var echo map[string]any
 	for field, decision := range decisions {
-		if !decision.Masked() || decision.Hidden() || slices.Contains(entry.maskedFields, field) {
+		if !decision.Masked() || decision.Hidden() || decision.ClientConditional() || slices.Contains(entry.maskedFields, field) {
 			continue
 		}
 		sent, ok := maskCIKeyValue(submitted, field)

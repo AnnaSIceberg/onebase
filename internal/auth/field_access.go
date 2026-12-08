@@ -28,6 +28,9 @@ type FieldPolicies map[string]FieldPolicy
 type FieldPolicy struct {
 	Read string `yaml:"read,omitempty" json:"read,omitempty"`
 	Keep int    `yaml:"keep,omitempty" json:"keep,omitempty"`
+	// ClientMaskUnless masks client output until the source row confirms all
+	// allowed values. It has no effect on server-side reads and calculations.
+	ClientMaskUnless map[string][]string `yaml:"client_mask_unless,omitempty" json:"client_mask_unless,omitempty"`
 	// Disclose=false forbids revealing this field even with object-level
 	// disclose. nil preserves the existing disclosure contract.
 	Disclose *bool `yaml:"disclose,omitempty" json:"disclose,omitempty"`

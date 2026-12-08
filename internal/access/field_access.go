@@ -32,8 +32,9 @@ const maskBullet = storage.MaskBullet
 // FieldDecision is the effective read decision for one field, after merging all
 // roles that grant object-level read (least-restrictive wins).
 type FieldDecision struct {
-	Strategy string // full|mask_tail|mask_city|mask_all|hide
-	Keep     int
+	Strategy         string // full|mask_tail|mask_city|mask_all|hide
+	Keep             int
+	clientMaskUnless *map[string][]string
 }
 
 // Masked reports whether the value must be replaced (mask_* or hide).
@@ -114,6 +115,15 @@ func FieldFormDiscloseAllowed(u *auth.User, kind, entity, field string) bool {
 // field votes "full" for it, so a single unrestricted reading role exposes the
 // field. Only when every reading role restricts the field is it masked/hidden.
 func FieldDecisions(u *auth.User, kind, entity string, meta *metadata.Entity) map[string]FieldDecision {
+	return fieldDecisions(u, kind, entity, meta, false)
+}
+
+// ClientFieldDecisions includes conditional masks configured for client output.
+func ClientFieldDecisions(u *auth.User, kind, entity string, meta *metadata.Entity) map[string]FieldDecision {
+	return fieldDecisions(u, kind, entity, meta, true)
+}
+
+func fieldDecisions(u *auth.User, kind, entity string, meta *metadata.Entity, client bool) map[string]FieldDecision {
 	if u == nil {
 		return nil
 	}
@@ -181,6 +191,9 @@ func FieldDecisions(u *auth.User, kind, entity string, meta *metadata.Entity) ma
 				break
 			}
 			dec := decisionFromPolicy(pol)
+			if client && !dec.Masked() && len(pol.ClientMaskUnless) != 0 {
+				dec = FieldDecision{Strategy: FieldMaskAll, clientMaskUnless: &pol.ClientMaskUnless}
+			}
 			if !dec.Masked() {
 				full = true
 				break
@@ -208,8 +221,8 @@ func ListPrivateFields(u *auth.User, entity *metadata.Entity) map[string]bool {
 	}
 	kind := string(entity.Kind)
 	var protected map[string]bool
-	for field, decision := range FieldDecisions(u, kind, entity.Name, entity) {
-		if decision.Hidden() || (decision.Masked() && FieldDiscloseDenied(u, kind, entity.Name, field)) {
+	for field, decision := range ClientFieldDecisions(u, kind, entity.Name, entity) {
+		if decision.ClientConditional() || decision.Hidden() || (decision.Masked() && FieldDiscloseDenied(u, kind, entity.Name, field)) {
 			if protected == nil {
 				protected = make(map[string]bool)
 			}
@@ -263,10 +276,19 @@ func DeniedMaskedColumn(u *auth.User, sources []query.SourceRef, cols []string, 
 // (matched case-insensitively). It is the single chokepoint shared by every read
 // path (list/get/picker/print/export).
 func MaskRecord(dec map[string]FieldDecision, row map[string]any) {
+	MaskRecordFrom(dec, row, row)
+}
+
+// MaskRecordFrom uses source rather than client-supplied values as evidence
+// for any conditional unmasking in the output.
+func MaskRecordFrom(dec map[string]FieldDecision, row, source map[string]any) {
 	if len(dec) == 0 || row == nil {
 		return
 	}
 	for field, d := range dec {
+		if d.AllowsClientRow(source) {
+			continue
+		}
 		key, ok := matchRowKey(row, field)
 		if !ok {
 			continue
@@ -320,6 +342,13 @@ func ValidateFieldPolicy(field string, p auth.FieldPolicy, meta *metadata.Entity
 	if !ok {
 		return fmt.Errorf("references unknown field %q", field)
 	}
+	for key, values := range p.ClientMaskUnless {
+		f, ok := concreteMetaField(meta, key)
+		if !ok || strings.EqualFold(key, field) || len(values) == 0 ||
+			(f.Type != metadata.FieldTypeString && f.EnumName == "" && !metadata.IsEnum(f.Type)) {
+			return fmt.Errorf("invalid client_mask_unless field %q", key)
+		}
+	}
 	switch strings.ToLower(strings.TrimSpace(p.Read)) {
 	case "", FieldFull, FieldMaskAll, FieldHide:
 		return nil
@@ -371,6 +400,9 @@ func lessRestrictive(a, b FieldDecision) bool {
 	ra, rb := restrictRank(a.Strategy), restrictRank(b.Strategy)
 	if ra != rb {
 		return ra < rb
+	}
+	if a.ClientConditional() != b.ClientConditional() {
+		return a.ClientConditional()
 	}
 	// Keep is meaningful only for mask_tail: keeping more trailing characters
 	// reveals more. For other equal strategies it is ignored by masking, and

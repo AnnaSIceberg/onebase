@@ -52,7 +52,7 @@ func (h *handler) fieldDecisions(ctx context.Context, entity *metadata.Entity) m
 	if entity == nil {
 		return nil
 	}
-	return access.FieldDecisions(auth.UserFromContext(ctx), string(entity.Kind), entity.Name, entity)
+	return access.ClientFieldDecisions(auth.UserFromContext(ctx), string(entity.Kind), entity.Name, entity)
 }
 
 // maskRecord applies field masking to a single record in place.
@@ -70,7 +70,11 @@ func (h *handler) maskRecords(ctx context.Context, entity *metadata.Entity, rows
 // a masked user cannot overwrite the real value with the mask or a crafted one.
 func (h *handler) protectMaskedFieldsFromRow(ctx context.Context, entity *metadata.Entity, row, fields map[string]any) {
 	dec := h.fieldDecisions(ctx, entity)
+	access.RestoreClientMaskClassifiers(dec, row, fields)
 	for field, decision := range dec {
+		if decision.AllowsClientRow(row) {
+			continue
+		}
 		key, ok := restCIKey(fields, field)
 		if !ok {
 			continue
@@ -144,10 +148,11 @@ func (h *handler) discloseField(kind metadata.Kind) http.HandlerFunc {
 			return
 		}
 		full := rowValueCI(row, field.Name)
-		dec, masked := h.fieldDecisions(r.Context(), entity)[field.Name]
+		dec := h.fieldDecisions(r.Context(), entity)[field.Name]
+		masked := dec.Masked() && !dec.AllowsClientRow(row)
 
 		if parseReportBool(r.URL.Query().Get("disclose")) {
-			if access.FieldDiscloseDenied(auth.UserFromContext(r.Context()), string(kind), entityName, field.Name) {
+			if (masked && dec.ClientConditional()) || access.FieldDiscloseDenied(auth.UserFromContext(r.Context()), string(kind), entityName, field.Name) {
 				writeError(w, http.StatusForbidden, "forbidden", "", 0)
 				return
 			}

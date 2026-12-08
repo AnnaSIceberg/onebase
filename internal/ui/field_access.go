@@ -48,7 +48,7 @@ func (s *Server) fieldDecisionsFor(ctx context.Context, kind, name string, meta 
 	if access.IsReportOutput(ctx) {
 		return access.ReportOutputFieldDecisions(auth.UserFromContext(ctx), kind, name, meta)
 	}
-	return access.FieldDecisions(auth.UserFromContext(ctx), kind, name, meta)
+	return access.ClientFieldDecisions(auth.UserFromContext(ctx), kind, name, meta)
 }
 
 // maskRecord masks/hides sensitive fields of one record in place before it is
@@ -374,7 +374,7 @@ func rowKeyByName(row map[string]any, name string) (string, bool) {
 // маскируются: там значение принадлежит текущей операции, а не чужой записи.
 func (s *Server) maskDSLValue(ctx context.Context, entity *metadata.Entity, field string, v any) any {
 	dec, ok := s.fieldDecisions(ctx, entity)[canonicalDSLField(entity, field)]
-	if !ok || !dec.Masked() {
+	if !ok || !dec.Masked() || dec.ClientConditional() {
 		return v
 	}
 	if dec.Hidden() {
@@ -411,7 +411,7 @@ func (s *Server) xdtoFieldMask(ctx context.Context, entity *metadata.Entity, loa
 // field in ГДЕ denies the whole query.
 func (s *Server) dslFieldSearchDenied(ctx context.Context, entity *metadata.Entity, field string) bool {
 	dec, ok := s.fieldDecisions(ctx, entity)[canonicalDSLField(entity, field)]
-	return ok && dec.Masked()
+	return ok && dec.Masked() && !dec.ClientConditional()
 }
 
 // canonicalDSLField приводит имя реквизита из DSL к имени поля метаданных:
@@ -516,8 +516,12 @@ func (s *Server) protectMaskedFieldsOnWrite(ctx context.Context, entity *metadat
 	// pii_open_when по СОХРАНЁННОЙ записи: открытое поле пользователь видел
 	// целиком, и его правка записывается.
 	dec = s.openPIIByRecord(ctx, entity, dec, row)
+	access.RestoreClientMaskClassifiers(dec, row, fields)
 	var restored []string
 	for field, decision := range dec {
+		if decision.AllowsClientRow(row) {
+			continue
+		}
 		key, ok := maskCIKey(fields, field)
 		if !ok {
 			continue // field not submitted → nothing to overwrite
@@ -570,7 +574,12 @@ func (s *Server) discloseField(w http.ResponseWriter, r *http.Request) {
 		s.renderForbidden(w, r)
 		return
 	}
-	_, masked := s.fieldDecisions(r.Context(), entity)[field.Name]
+	decision := s.fieldDecisions(r.Context(), entity)[field.Name]
+	masked := decision.Masked() && !decision.AllowsClientRow(row)
+	if masked && decision.ClientConditional() {
+		s.renderForbidden(w, r)
+		return
+	}
 	if masked {
 		if !s.can(r, string(entity.Kind), entity.Name, "disclose") {
 			s.renderForbidden(w, r)
