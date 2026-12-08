@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -108,13 +109,18 @@ func (s *Server) publishTabular(w http.ResponseWriter, r *http.Request, scope ta
 	if doc == nil {
 		return "", nil
 	}
-	if err := ensureTabularSession(w, r); err != nil {
-		return "", err
-	}
-	owner, err := tabularOwner(r)
+	snapshot, err := s.prepareTabularSnapshot(scope, doc)
 	if err != nil {
 		return "", err
 	}
+	paths, err := s.publishTabularSnapshots(w, r, []*tabularResult{snapshot})
+	if err != nil {
+		return "", err
+	}
+	return paths[0], nil
+}
+
+func (s *Server) prepareTabularSnapshot(scope tabularScope, doc *sheet.Document) (*tabularResult, error) {
 	maxRow, maxCol := doc.ContentBounds()
 	// A wide advertising workbook can use 644 physical columns after
 	// splitting the 1C grid. The rectangle and payload limits still bound
@@ -128,7 +134,7 @@ func (s *Server) publishTabular(w http.ResponseWriter, r *http.Request, scope ta
 	}
 	viewCells := max(len(doc.Cells), (maxRow+1)*(maxCol+1))
 	if maxRow > 20000 || maxCol >= maxTabularColumns || viewCells > limit {
-		return "", fmt.Errorf("табличный документ превышает предел просмотра")
+		return nil, fmt.Errorf("табличный документ превышает предел просмотра")
 	}
 	bytes := 0
 	for _, c := range doc.Cells {
@@ -138,7 +144,7 @@ func (s *Server) publishTabular(w http.ResponseWriter, r *http.Request, scope ta
 	}
 	if a := doc.HeaderArea; a != nil {
 		if a.Top < 0 || a.Left < 0 || a.Rows() < 1 || a.Rows() > 20000 || a.Cols() < 1 || a.Cols() > 512 || a.Rows()*a.Cols() > 100000 {
-			return "", fmt.Errorf("некорректная повторяемая область")
+			return nil, fmt.Errorf("некорректная повторяемая область")
 		}
 		for _, c := range a.Cells {
 			if c != nil {
@@ -147,19 +153,19 @@ func (s *Server) publishTabular(w http.ResponseWriter, r *http.Request, scope ta
 		}
 	}
 	if bytes > 8<<20 {
-		return "", fmt.Errorf("табличный документ превышает предел просмотра")
+		return nil, fmt.Errorf("табличный документ превышает предел просмотра")
 	}
 	frozen := doc.Snapshot()
 	payloadBytes, err := interpreter.FreezeTabularDrilldowns(frozen)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if bytes+payloadBytes > 8<<20 {
-		return "", fmt.Errorf("табличный документ превышает предел просмотра")
+		return nil, fmt.Errorf("табличный документ превышает предел просмотра")
 	}
 	for key, c := range frozen.Cells {
 		if key.Row < 0 || key.Col < 0 || c.ColSpan > 512 || c.RowSpan > 20000 {
-			return "", fmt.Errorf("некорректная область табличного документа")
+			return nil, fmt.Errorf("некорректная область табличного документа")
 		}
 		sanitizeTabularCell(c)
 		// Freeze builder objects too: only immutable scalar values enter serializers.
@@ -176,42 +182,88 @@ func (s *Server) publishTabular(w http.ResponseWriter, r *http.Request, scope ta
 			}
 		}
 	}
-	store := &s.tabularResults
+	return &tabularResult{doc: frozen, scope: scope, viewCells: viewCells}, nil
+}
+
+func (s *Server) publishTabularSnapshots(w http.ResponseWriter, r *http.Request, snapshots []*tabularResult) ([]string, error) {
+	owner, err := ensureTabularOwner(w, r)
+	if err != nil {
+		return nil, err
+	}
+	generation := s.reg.Generation()
+	for _, snapshot := range snapshots {
+		snapshot.owner = owner
+		snapshot.generation = generation
+	}
+	tokens, err := s.tabularResults.admitSnapshots(snapshots)
+	if err != nil {
+		return nil, err
+	}
+	for i, token := range tokens {
+		tabularLookupLog(r, token, "published")
+		tokens[i] = "/ui/tabular/" + token
+	}
+	return tokens, nil
+}
+
+// Admit the whole result before changing the store. A later sheet cannot evict
+// an already open export if any part of the workbook fails admission.
+func (store *tabularResultStore) admitSnapshots(snapshots []*tabularResult) ([]string, error) {
+	const maxOrdinarySnapshots = 16
+	const maxLargeSnapshots = 3
+	largeIncoming := 0
+	for _, snapshot := range snapshots {
+		if snapshot.viewCells > reportpkg.DefaultTabularViewCells {
+			largeIncoming++
+		}
+	}
+	ordinaryIncoming := len(snapshots) - largeIncoming
+	if ordinaryIncoming > maxOrdinarySnapshots {
+		return nil, fmt.Errorf("табличная книга превышает предел хранения")
+	}
+
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	if store.items == nil {
-		store.items = make(map[string]*tabularResult)
-	}
 	now := time.Now()
-	// Large results must not displace open exports of ordinary reports.
-	const maxSnapshots = 16
-	const maxLargeSnapshots = 3
-	large := viewCells > reportpkg.DefaultTabularViewCells
-	count := 0
-	oldest := ""
-	for k, v := range store.items {
-		if now.After(v.expires) {
-			delete(store.items, k)
-			continue
-		}
-		if (v.viewCells > reportpkg.DefaultTabularViewCells) != large {
-			continue
-		}
-		count++
-		if oldest == "" || v.expires.Before(store.items[oldest].expires) {
-			oldest = k
+	largeStored := 0
+	var expired, ordinary []string
+	for token, snapshot := range store.items {
+		switch {
+		case now.After(snapshot.expires):
+			expired = append(expired, token)
+		case snapshot.viewCells > reportpkg.DefaultTabularViewCells:
+			largeStored++
+		default:
+			ordinary = append(ordinary, token)
 		}
 	}
-	if large && count >= maxLargeSnapshots {
-		return "", errLargeTabularStoreFull
+	if largeStored+largeIncoming > maxLargeSnapshots {
+		return nil, errLargeTabularStoreFull
 	}
-	if !large && count >= maxSnapshots {
-		delete(store.items, oldest)
+
+	// Preserve the ordinary pool's oldest-first eviction for successful runs.
+	if evict := len(ordinary) + ordinaryIncoming - maxOrdinarySnapshots; evict > 0 {
+		sort.Slice(ordinary, func(i, j int) bool {
+			return store.items[ordinary[i]].expires.Before(store.items[ordinary[j]].expires)
+		})
+		for _, token := range ordinary[:evict] {
+			delete(store.items, token)
+		}
 	}
-	token := uuid.NewString()
-	store.items[token] = &tabularResult{doc: frozen, scope: scope, owner: owner, expires: now.Add(tabularResultLifetime), generation: s.reg.Generation(), viewCells: viewCells}
-	tabularLookupLog(r, token, "published")
-	return "/ui/tabular/" + token, nil
+	for _, token := range expired {
+		delete(store.items, token)
+	}
+	if store.items == nil {
+		store.items = make(map[string]*tabularResult, len(snapshots))
+	}
+	tokens := make([]string, len(snapshots))
+	for i, snapshot := range snapshots {
+		token := uuid.NewString()
+		snapshot.expires = now.Add(tabularResultLifetime)
+		store.items[token] = snapshot
+		tokens[i] = token
+	}
+	return tokens, nil
 }
 
 // Correlate form publication, view and export without logging the result URI,
@@ -626,26 +678,28 @@ func (s *Server) runTabularReport(w http.ResponseWriter, r *http.Request, rep *r
 		}
 	}
 	type resultLink struct{ Name, URL string }
-	links := make([]resultLink, 0, len(sheets))
+	snapshots := make([]*tabularResult, 0, len(sheets))
+	period := reportPeriodCaption(rep, params)
 	for _, sh := range sheets {
 		count := sh.Document.ReportRows
 		if count == nil {
 			inputRows := len(rows)
 			count = &inputRows
 		}
-		scope := tabularScope{Kind: "report", Name: rep.Name, Period: reportPeriodCaption(rep, params), ReportRows: count, MandatoryRowSnapshot: snapshot}
-		path, err := s.publishTabular(w, r, scope, sh.Document)
+		scope := tabularScope{Kind: "report", Name: rep.Name, Period: period, ReportRows: count, MandatoryRowSnapshot: snapshot}
+		prepared, err := s.prepareTabularSnapshot(scope, sh.Document)
 		if err != nil {
-			// A rejected book never returns these URLs to the browser.
-			store := &s.tabularResults
-			store.mu.Lock()
-			for _, link := range links {
-				delete(store.items, strings.TrimPrefix(link.URL, "/ui/tabular/"))
-			}
-			store.mu.Unlock()
 			return err
 		}
-		links = append(links, resultLink{sh.Name, path})
+		snapshots = append(snapshots, prepared)
+	}
+	paths, err := s.publishTabularSnapshots(w, r, snapshots)
+	if err != nil {
+		return err
+	}
+	links := make([]resultLink, len(sheets))
+	for i, sh := range sheets {
+		links[i] = resultLink{sh.Name, paths[i]}
 	}
 	if page == nil && len(links) == 1 {
 		path := links[0].URL
