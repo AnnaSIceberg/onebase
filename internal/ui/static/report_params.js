@@ -20,6 +20,18 @@
       container.hidden = control.checked !== when.equals;
     });
   }
+  function uncheckExclusiveFlag(control) {
+    var form = control && control.form;
+    if (!form || control.type !== 'checkbox' || !control.checked || !form.dataset.obReportExclusive) return;
+    var pairs = JSON.parse(form.dataset.obReportExclusive);
+    pairs.forEach(function (pair) {
+      var index = pair.indexOf(control.name);
+      if (index < 0) return;
+      var other = form.elements.namedItem(pair[1 - index]);
+      if (other && other.type === 'checkbox') other.checked = false;
+    });
+  }
+
   function changeReferenceType(control) {
     var group = control.closest('[data-report-reference-group]');
     group.querySelectorAll('[data-report-reference-option]').forEach(function (option) {
@@ -137,7 +149,54 @@
     });
   }
 
+  function rememberParams(form) {
+    var config, saved;
+    try {
+      config = JSON.parse(form.dataset.obReportParamMemory);
+      saved = JSON.parse(window.localStorage.getItem(config.key) || '{}');
+    } catch (_) {
+      return;
+    }
+    var explicit = new URLSearchParams(window.location.search);
+    if (!explicit.has('__preset') && saved && typeof saved === 'object') {
+      config.fields.forEach(function (name) {
+        var control = form.elements.namedItem(name);
+        if (!control || explicit.has(name) || !Object.prototype.hasOwnProperty.call(saved, name)) return;
+        var value = saved[name];
+        if (control.type === 'checkbox') {
+          if (typeof value === 'boolean') control.checked = value;
+          return;
+        }
+        if (typeof value !== 'string') return;
+        if (control.type === 'select-one' && !Array.from(control.options).some(function (option) {
+          return !option.disabled && option.value === value;
+        })) return;
+        control.value = value;
+      });
+      var period = form.querySelector('[data-ob-report-period]');
+      if (period) {
+        var start = period.querySelector('[data-ob-report-period-start]').value;
+        var end = period.querySelector('[data-ob-report-period-end]').value;
+        var button = period.querySelector('[data-ob-report-period-button]');
+        button.querySelector('span').textContent = start && end ? start + ' — ' + end : button.dataset.emptyLabel;
+      }
+    }
+    function save() {
+      var values = Object.create(null);
+      config.fields.forEach(function (name) {
+        var control = form.elements.namedItem(name);
+        if (control) values[name] = control.type === 'checkbox' ? control.checked : control.value;
+      });
+      try { window.localStorage.setItem(config.key, JSON.stringify(values)); } catch (_) {}
+    }
+    form.addEventListener('change', save);
+    form.addEventListener('submit', save);
+  }
+
   function init() {
+    document.querySelectorAll('form[data-ob-report-param-memory]').forEach(function (form) {
+      if (form.dataset && form.dataset.obReportParamMemory) rememberParams(form);
+    });
     update(document);
     document.querySelectorAll('[data-ob-report-multiple]').forEach(function (button) {
       renderMultipleChoice(button);
@@ -185,6 +244,7 @@
     document.addEventListener('change', function (event) {
       keepExplicitDate(event);
       changeVariantDates(event);
+      uncheckExclusiveFlag(event.target);
     }, true);
     // Let the server resolve defaults for the selected variant. An edited or
     // explicitly cleared date remains a successful control.

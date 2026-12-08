@@ -35,6 +35,7 @@ type managedTPColumnJSON struct {
 	PickElement     string `json:"pickElement,omitempty"`
 	OpenElement     string `json:"openElement,omitempty"`
 	ActivateElement string `json:"activateElement,omitempty"`
+	SelectElement   string `json:"selectElement,omitempty"`
 	OpenLabel       string `json:"openLabel,omitempty"`
 	// RefMarked — ключ choice_show_deleted реквизита: "1"/"0", пусто — правило по месту.
 	RefMarked   string `json:"refMarked,omitempty"`
@@ -1655,6 +1656,9 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 				})
 				if el := column.Element; el != nil && strings.TrimSpace(el.Handlers[metadata.FormEventOnCellActivated]) != "" {
 					cols[len(cols)-1].ActivateElement = el.Name
+				}
+				if el := column.Element; field.Type == metadata.FieldTypeNumber && el != nil && strings.TrimSpace(el.Handlers[metadata.FormEventOnChoice]) != "" {
+					cols[len(cols)-1].SelectElement = el.Name
 				}
 				if el := column.Element; field.RefEntity != "" && el != nil {
 					if strings.TrimSpace(el.Handlers[metadata.FormEventStartChoice]) != "" {
@@ -4116,7 +4120,7 @@ const tplReport = `
       <label id="ob-report-period-label">{{$period.Label}}</label>
       <input type="hidden" name="{{$period.Start}}" value="{{$start}}" data-ob-report-period-start>
       <input type="hidden" name="{{$period.End}}" value="{{$end}}" data-ob-report-period-end>
-      <button type="button" class="btn btn-sm" aria-labelledby="ob-report-period-label ob-report-period-value" data-ob-report-period-button>
+      <button type="button" class="btn btn-sm" aria-labelledby="ob-report-period-label ob-report-period-value" data-ob-report-period-button data-empty-label="{{t $page.Lang "Выбор периода"}}">
         <span id="ob-report-period-value">{{if and $start $end}}{{$start}} — {{$end}}{{else}}{{t $page.Lang "Выбор периода"}}{{end}}</span>
       </button>
     </div>
@@ -4233,7 +4237,7 @@ const tplReport = `
 </div>{{end}}
 {{end}}
 {{if or $showReportParams $hasReportSettings}}
-<form method="POST" id="ob-report-params" data-ob-report-params{{if .CompactReport}} data-ob-busy="{{t $.Lang "Выполняется…"}}"{{end}}{{if $hasReportSettings}} data-ob-rs-before-submit{{end}}>
+<form method="POST" id="ob-report-params" data-ob-report-params{{with .ReportExclusiveFlags}} data-ob-report-exclusive="{{jsJSON .}}"{{end}}{{with .ReportParamMemory}} data-ob-report-param-memory="{{jsJSON .}}"{{end}}{{if .CompactReport}} data-ob-busy="{{t $.Lang "Выполняется…"}}"{{end}}{{if $hasReportSettings}} data-ob-rs-before-submit{{end}}>
   {{if $inlineResult}}<input type="hidden" name="__ob_inline_tabular" value="1">{{end}}
   {{if $hasReportSettings}}<input type="hidden" name="__settings" id="rs-json" value="{{.ReportSettingsJSON}}" data-base="{{.ReportSettingsJSON}}">
   {{else if .UserSettings}}<input type="hidden" name="__settings" value="{{if .ReportSettingsJSON}}{{.ReportSettingsJSON}}{{else}}{{.UserSettings.JSON}}{{end}}">{{end}}
@@ -4265,7 +4269,7 @@ const tplReport = `
   {{with .Report.FormActions}}{{if or .Cancel (not $.LegacyEntityUI)}}<a href="/ui/" data-ob-close-tab data-ob-close-reason="close" class="btn btn-cancel">{{if $.LegacyEntityUI}}{{t $.Lang "Отмена"}}{{else}}{{t $.Lang "Закрыть"}}{{end}}</a>{{end}}</div>{{end}}{{end}}
   {{if or .ReportActionLinks .ReportWriteAction}}
   <div class="ob-report-commandbar">
-    {{range .ReportActionLinks}}<a class="btn btn-sm" href="{{.URL}}">{{.Label}}</a>{{end}}
+    {{range .ReportActionLinks}}{{if .URL}}<a class="btn btn-sm" href="{{.URL}}">{{.Label}}</a>{{else}}<button type="button" class="btn btn-sm" disabled>{{.Label}}</button>{{end}}{{end}}
     {{with .ReportWriteAction}}<button class="btn btn-sm" type="submit" name="__ob_report_write" value="1"
       data-ob-report-write-enabled-by="{{.EnabledBy}}" disabled>{{.Label}}</button>{{end}}
   </div>
@@ -4394,6 +4398,7 @@ const tplReport = `
 {{end}}
 </form>
 {{end}}
+{{if .ReportWriteDone}}<div role="status">{{t $.Lang "Данные записаны"}}</div>{{end}}
 {{if .QueryError}}<div class="error">{{t $.Lang "Ошибка запроса:"}} {{.QueryError}}</div>{{end}}
 {{if .QueryWarning}}<div class="card" style="background:#fffbeb;border-color:#fde68a;margin-bottom:8px;padding:8px 12px">{{.QueryWarning}}</div>{{end}}
 {{if .TabularReportURL}}

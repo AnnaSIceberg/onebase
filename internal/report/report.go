@@ -156,6 +156,8 @@ type FormActions struct {
 	Links             []FormActionLink    `yaml:"links,omitempty"`
 	Settings          *FormActionSettings `yaml:"settings,omitempty"`
 	Write             *FormActionWrite    `yaml:"write,omitempty"`
+	RememberParams    []string            `yaml:"remember_params,omitempty"`
+	ExclusiveFlags    [][2]string         `yaml:"exclusive_flags,omitempty"`
 }
 
 // FormActionSettings adds a managed processor as a settings tab on the report.
@@ -166,17 +168,19 @@ type FormActionSettings struct {
 }
 
 type FormActionLink struct {
-	Label  string `yaml:"label"`
-	Target string `yaml:"target"`
+	Label     string `yaml:"label"`
+	Target    string `yaml:"target"`
+	AdminOnly bool   `yaml:"admin_only,omitempty"`
 }
 
 // FormActionWrite uses the evaluated report rows in an explicit POST action.
-// Register is both the required write permission and the destination after success.
+// Register supplies the required write permission and the default destination.
 type FormActionWrite struct {
-	Label     string `yaml:"label"`
-	Procedure string `yaml:"procedure"`
-	Register  string `yaml:"register"`
-	EnabledBy string `yaml:"enabled_by"`
+	Label        string `yaml:"label"`
+	Procedure    string `yaml:"procedure"`
+	Register     string `yaml:"register"`
+	EnabledBy    string `yaml:"enabled_by"`
+	StayOnReport bool   `yaml:"stay_on_report,omitempty"`
 }
 
 // ReportVariant — именованный вариант компоновки и данных отчёта. Пустой Query

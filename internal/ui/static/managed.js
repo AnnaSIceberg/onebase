@@ -3808,6 +3808,9 @@ async function obFireManagedClick(button, imageSelected) {
   var params = table ? {_tp: table} : {};
   if (singleFlight) button.setAttribute('aria-busy', 'true');
   try {
+    // A table command can depend on the row selected just before the click.
+    var grid = table && (window._obGrids || {})[table];
+    if (grid && grid.flushRowActivation) await grid.flushRowActivation();
     await window.obFire(button.getAttribute('data-ob-fire-click') || '', 'Нажатие', params);
   } finally {
     if (singleFlight) button.removeAttribute('aria-busy');
@@ -5387,6 +5390,7 @@ function obGridColumnWidths(columns) {
                  pickElement: c.pickElement,
                  openElement: c.openElement,
                  activateElement: c.activateElement,
+                 selectElement: c.selectElement,
                  openLabel: c.openLabel,
                  metaIndex: (c && typeof c.index === "number") ? c.index : -1};
       // Ширина из `width` элемента Колонка (или виртуальной колонки).
@@ -6549,6 +6553,23 @@ function obGridColumnWidths(columns) {
       });
     }
 
+    // Числовая колонка с «Выбор» использует двойной щелчок как команду.
+    // Реальные редакторы ссылок и колонки без обработчика работают штатно.
+    if (!gridState.readOnly && columns.some(function(column) { return column.selectElement; })) {
+      grid.onDblClick.subscribe(function(e, args) {
+        var visibleColumns = grid.getColumns();
+        var col = visibleColumns[args.cell];
+        var item = dataView.getItem(args.row);
+        if (!col || !col.selectElement || !item || !grid.isCellEditable(args.row, args.cell) || !window.obFire) return;
+        e.preventDefault();
+        var params = gridCellEventParams(tpName, {row: args.row, cell: args.cell, item: item}, visibleColumns, dataView);
+        var activated = gridState.flushRowActivation && gridState.flushRowActivation();
+        Promise.resolve(activated).then(function() {
+          if (document.contains(div)) return window.obFire(col.selectElement, "Выбор", params);
+        });
+      });
+    }
+
     if (!gridState.readOnly && columns.some(function(column) { return column.activateElement; })) {
       var cellActivationTimer = null;
       grid.onActiveCellChanged.subscribe(function(_, args) {
@@ -6584,6 +6605,8 @@ function obGridColumnWidths(columns) {
     if (div.getAttribute("data-sg-rowactivate") === "1") {
       var actElName = div.getAttribute("data-sg-el") || tpName;
       var actTimer = null;
+      var actParams = null;
+      var actInFlight = null;
       var actLastRow = -1;
       var actSuppressed = false;
       // Новые строки с сервера (поиск, перезаполнение): прежняя «последняя
@@ -6594,7 +6617,22 @@ function obGridColumnWidths(columns) {
       // пользователь, а не перерисовка.
       gridState.resetRowActivation = function() {
         actLastRow = -1;
-        if (actTimer) { clearTimeout(actTimer); actTimer = null; }
+        if (actTimer) clearTimeout(actTimer);
+        actTimer = null;
+        actParams = null;
+      };
+      gridState.flushRowActivation = function() {
+        if (actTimer) clearTimeout(actTimer);
+        actTimer = null;
+        if (actParams && window.obFire) {
+          var params = actParams;
+          actParams = null;
+          var sent = Promise.resolve(window.obFire(actElName, "ПриАктивизацииСтроки", params));
+          actInFlight = sent;
+          function finish(){ if (actInFlight === sent) actInFlight = null; }
+          sent.then(finish, finish);
+        }
+        return actInFlight;
       };
       gridState.suppressRowActivation = function(on) { actSuppressed = !!on; };
       var fireRowActivated = function(args) {
@@ -6604,11 +6642,9 @@ function obGridColumnWidths(columns) {
         actLastRow = row;
         var item = null;
         try { item = dataView.getItem(row); } catch (er) { item = null; }
-        var params = gridCellEventParams(tpName, {row: row, cell: (args && args.cell), item: item}, columns, dataView);
+        actParams = gridCellEventParams(tpName, {row: row, cell: (args && args.cell), item: item}, columns, dataView);
         if (actTimer) clearTimeout(actTimer);
-        actTimer = setTimeout(function() {
-          if (window.obFire) window.obFire(actElName, "ПриАктивизацииСтроки", params);
-        }, 250);
+        actTimer = setTimeout(gridState.flushRowActivation, 250);
       };
       grid.onActiveCellChanged.subscribe(function(e, args) { fireRowActivated(args); });
       // Щелчок по уже активной ячейке активную ячейку не меняет — после замены

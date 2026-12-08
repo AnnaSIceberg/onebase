@@ -6327,6 +6327,7 @@ document.addEventListener('click', function (event) {
       start.value = dates.Начало;
       end.value = dates.Конец;
       button.querySelector('span').textContent = start.value + ' — ' + end.value;
+      end.dispatchEvent(new Event('change', {bubbles: true}));
       button.focus();
     }
   });
