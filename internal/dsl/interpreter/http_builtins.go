@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -243,6 +245,8 @@ func (r *dslHTTPResponse) CallMethod(name string, args []any) any {
 		return r.body
 	case "получитьимяфайлатела", "getbodyfilename":
 		return r.bodyFile
+	case "секунддоповтора", "retryafterseconds":
+		return retryAfterSeconds(r.headers.Get("Retry-After"), time.Now())
 	case "получитьзаголовок", "getheader":
 		if len(args) > 0 {
 			return r.headers.Get(fmt.Sprintf("%v", args[0]))
@@ -250,6 +254,18 @@ func (r *dslHTTPResponse) CallMethod(name string, args []any) any {
 		return ""
 	}
 	panic(userError{Msg: "HTTPОтвет: неизвестный метод " + name})
+}
+
+// A negative result means the response did not specify a valid Retry-After.
+func retryAfterSeconds(value string, now time.Time) float64 {
+	value = strings.TrimSpace(value)
+	if seconds, err := strconv.ParseUint(value, 10, 32); err == nil {
+		return float64(seconds)
+	}
+	if deadline, err := http.ParseTime(value); err == nil {
+		return max(0, math.Ceil(deadline.Sub(now).Seconds()))
+	}
+	return -1
 }
 
 // NetGuard вызывается перед каждой сетевой операцией. Возвращает ошибку, если

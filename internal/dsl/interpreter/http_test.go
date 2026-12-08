@@ -186,3 +186,30 @@ func TestHTTPGet_WithJSON(t *testing.T) {
 	result := runHTTPSrc(t, src, interpreter.NewHTTPFunctions(nil))
 	assert.Equal(t, int64(75), result)
 }
+
+func TestHTTPResponse_RetryAfterSeconds(t *testing.T) {
+	for _, header := range []string{"2", "invalid", time.Now().UTC().Add(time.Minute).Format(http.TimeFormat)} {
+		t.Run(header, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Retry-After", header)
+				w.WriteHeader(http.StatusTooManyRequests)
+			}))
+			defer server.Close()
+			src := fmt.Sprintf(
+				"Функция Т() Возврат HTTPПолучить(%q).СекундДоПовтора(); КонецФункции", server.URL,
+			)
+			expected := float64(-1)
+			switch header {
+			case "2":
+				expected = 2
+			case "invalid":
+			default:
+				got := runHTTPSrc(t, src, interpreter.NewHTTPFunctions(nil)).(float64)
+				require.GreaterOrEqual(t, got, float64(55))
+				require.LessOrEqual(t, got, float64(60))
+				return
+			}
+			require.Equal(t, expected, runHTTPSrc(t, src, interpreter.NewHTTPFunctions(nil)))
+		})
+	}
+}
