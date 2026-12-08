@@ -122,6 +122,15 @@ func (s *Server) renderEntityForm(w http.ResponseWriter, r *http.Request, kind s
 	endFormData := serverTimingSpan(r.Context(), "formData")
 	entity, _ := data["Entity"].(*metadata.Entity)
 	managed := pickManagedFormCtx(r.Context(), entity, kind)
+	if operatorFormWithIntegrationFields(r.Context(), entity) && !hasBidReceipt(entity) {
+		fields := []string{"СтатусФоновогоОбмена"}
+		for _, field := range entity.Fields {
+			if isIntegrationFormField(entity, field.Name) {
+				fields = append(fields, field.Name)
+			}
+		}
+		data["CallClosePassiveFields"] = fields
+	}
 	if entity != nil {
 		data["ListReturnURL"] = listActionReturnURL(r, entity)
 		if r.URL.Query().Get(listReturnParam) == "" {

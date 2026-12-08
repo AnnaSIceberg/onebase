@@ -38,10 +38,11 @@ func (s *Server) releaseResultForm(w http.ResponseWriter, r *http.Request) {
 }
 
 type resultFormRequest struct {
-	processor  string
-	parameter  string
-	reference  interpreter.Ref
-	keepSource bool
+	processor            string
+	parameter            string
+	reference            interpreter.Ref
+	keepSource           bool
+	closeSourceOnDismiss bool
 }
 
 type resultFormContext struct {
@@ -51,9 +52,10 @@ type resultFormContext struct {
 }
 
 type resultFormPayload struct {
-	URL        string `json:"url"`
-	Token      string `json:"token"`
-	KeepSource bool   `json:"keepSource,omitempty"`
+	URL                  string `json:"url"`
+	Token                string `json:"token"`
+	KeepSource           bool   `json:"keepSource,omitempty"`
+	CloseSourceOnDismiss bool   `json:"closeSourceOnDismiss,omitempty"`
 }
 
 // An explicit result handoff consumes transient scalar display state. It does
@@ -79,16 +81,23 @@ func resultFormOwner(r *http.Request) string {
 
 // The builtin records intent. A handoff closes only a clean source. The optional
 // keep-source mode opens the same authorized result without closing the card.
+// That mode can ask the shell to use ordinary close checks when the result ends.
 func newResultFormBuiltin(sink **resultFormRequest, allowed bool) interpreter.BuiltinFunc {
 	return func(args []any, _ string, _ int) (any, error) {
-		if !allowed || (len(args) != 3 && len(args) != 4) {
-			return nil, fmt.Errorf("ОткрытьФормуРезультата(Обработка, Ссылка, Параметр [, ОставитьКарточку]) доступна только в команде карточки")
+		if !allowed || len(args) < 3 || len(args) > 5 {
+			return nil, fmt.Errorf("ОткрытьФормуРезультата(Обработка, Ссылка, Параметр [, ОставитьКарточку [, ЗакрытьКарточкуПослеРезультата]]) доступна только в команде карточки")
 		}
-		var keepSource bool
-		if len(args) == 4 {
+		var keepSource, closeSourceOnDismiss bool
+		if len(args) >= 4 {
 			var ok bool
 			if keepSource, ok = args[3].(bool); !ok {
 				return nil, fmt.Errorf("ОткрытьФормуРезультата: ОставитьКарточку должно быть булевым значением")
+			}
+		}
+		if len(args) == 5 {
+			var ok bool
+			if closeSourceOnDismiss, ok = args[4].(bool); !ok || (closeSourceOnDismiss && !keepSource) {
+				return nil, fmt.Errorf("ОткрытьФормуРезультата: ЗакрытьКарточкуПослеРезультата требует булева значения и сохранённой открытой карточки")
 			}
 		}
 		name, nameOK := args[0].(string)
@@ -100,7 +109,7 @@ func newResultFormBuiltin(sink **resultFormRequest, allowed bool) interpreter.Bu
 		if _, err := uuid.Parse(ref.UUID); err != nil {
 			return nil, fmt.Errorf("ОткрытьФормуРезультата: запись должна быть сохранена")
 		}
-		*sink = &resultFormRequest{processor: name, parameter: parameter, reference: *ref, keepSource: keepSource}
+		*sink = &resultFormRequest{processor: name, parameter: parameter, reference: *ref, keepSource: keepSource, closeSourceOnDismiss: closeSourceOnDismiss}
 		return nil, nil
 	}
 }
@@ -221,7 +230,8 @@ func (s *Server) prepareResultForm(r *http.Request, request *resultFormRequest, 
 	s.resultForms[token] = resultFormContext{request: *request, owner: owner, expires: now.Add(8 * time.Hour)}
 	return &resultFormPayload{
 		Token: token, URL: "/ui/processor/" + url.PathEscape(proc.Name) + "?" + resultContextQuery + "=" + token,
-		KeepSource: request.keepSource,
+		KeepSource:           request.keepSource,
+		CloseSourceOnDismiss: request.closeSourceOnDismiss,
 	}, nil
 }
 

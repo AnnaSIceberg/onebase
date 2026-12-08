@@ -2622,6 +2622,18 @@ window.obManagedApplyHints = obManagedApplyHints;
     return keyBody.toString();
   }
 
+  function callCloseBusinessSnapshot(body){
+    var fields = cfg.callClosePassiveFields;
+    if (!DOC_ID || !Array.isArray(fields) || !body.get('_ob_call_business')) return null;
+    var passive = ['_ob_call_business', serviceField('_version')].concat(fields)
+      .map(function(name){ return name.toLowerCase(); });
+    var snapshot = new URLSearchParams();
+    body.forEach(function(value, name){
+      if (passive.indexOf(name.toLowerCase()) === -1) snapshot.append(name, value);
+    });
+    return closeSnapshotKey(snapshot);
+  }
+
   function closeBodyEntries(body, predicate){
     var values = [];
     if (!body || typeof body.forEach !== 'function') return values;
@@ -2976,6 +2988,10 @@ window.obManagedApplyHints = obManagedApplyHints;
       var timer = setTimeout(function(){ if (controller) controller.abort(); }, Math.max(1000, CLOSE_TIMEOUT_MS));
       var retryIntentAfterFailure = true;
       try {
+        // The retry key stays exact. Only the final local removal check
+        // may disregard an integration update to the operator call display.
+        var closeEditRevision = formEditState.revision;
+        var callSnapshot = callCloseBusinessSnapshot(body);
         var response = await fetch(CLOSE_URL, {
           method: 'POST', body: body,
 		  // Lifecycle metadata never enters the form body: `_close_*` are legal
@@ -3088,7 +3104,12 @@ window.obManagedApplyHints = obManagedApplyHints;
 		  applySavedIdentity(data);
 		  setManagedFormDirty(true);
 		}
-        if (replayingPrior || !currentBody || closeSnapshotKey(currentBody) !== snapshotKey) {
+        var callDisplayOnlyChanged = currentBody && callSnapshot !== null &&
+          response.ok && data.ok === true && data.close.allowed === true &&
+          closeEditRevision === formEditState.revision &&
+          callCloseBusinessSnapshot(currentBody) === callSnapshot;
+        if (replayingPrior || !currentBody ||
+            (closeSnapshotKey(currentBody) !== snapshotKey && !callDisplayOnlyChanged)) {
 		  if (!retryIntentAfterFailure) retryableClose = null;
           // The save may already have committed before the user typed again.
           // Retain the new input, but adopt the canonical identity/version so
@@ -3492,6 +3513,14 @@ window.obManagedApplyHints = obManagedApplyHints;
     var ae = document.activeElement;
     if (ae && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName) && !ae.readOnly && ae.type !== 'submit' && ae.type !== 'button') {
       ae.blur(); consumeManagedEscape(e); return;
+    }
+    // A standalone result has no generic Cancel button. Let the same shell
+    // path used by its cross close it when the result iframe has focus.
+    if (cfg.resultForm && window.parent && window.parent !== window) {
+      consumeManagedEscape(e);
+      window.parent.postMessage({source:'obCloseTab',sourceURL:window.location.href,
+        documentToken:window.obFrameCloseDocumentToken,reason:'escape'},window.location.origin);
+      return;
     }
     // The canonical object-form Close control is a button. Keep legacy
     // anchors as fallbacks for older/custom templates, but always route Esc
