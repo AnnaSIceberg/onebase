@@ -114,6 +114,17 @@ func FieldFormDiscloseAllowed(u *auth.User, kind, entity, field string) bool {
 // field votes "full" for it, so a single unrestricted reading role exposes the
 // field. Only when every reading role restricts the field is it masked/hidden.
 func FieldDecisions(u *auth.User, kind, entity string, meta *metadata.Entity) map[string]FieldDecision {
+	return fieldDecisions(u, kind, entity, meta, false)
+}
+
+// ClientFieldDecisions applies the role-based policy for data delivered to an
+// interactive client. A report_pii field requires the same explicit read grant
+// as pii. Reports still apply their mandatory output policy separately.
+func ClientFieldDecisions(u *auth.User, kind, entity string, meta *metadata.Entity) map[string]FieldDecision {
+	return fieldDecisions(u, kind, entity, meta, true)
+}
+
+func fieldDecisions(u *auth.User, kind, entity string, meta *metadata.Entity, clientOutput bool) map[string]FieldDecision {
 	if u == nil {
 		return nil
 	}
@@ -140,20 +151,16 @@ func FieldDecisions(u *auth.User, kind, entity string, meta *metadata.Entity) ma
 			}
 		}
 	}
-	// Реквизит с признаком ПДн (pii: true) — кандидат ВСЕГДА, даже если ни одна
-	// роль про него ничего не сказала. Признак ставит конфигуратор у самого поля,
-	// и роль, которая промолчала, должна получить маску, а не полное значение:
-	// иначе новый реквизит с телефоном открыт всем, пока про него не вспомнили в
-	// каждой роли по отдельности. Явный `read: full` в роли по-прежнему открывает
-	// значение — это осознанное решение, а не умолчание.
-	pii := map[string]bool{}
+	// A reading role must expressly grant full access to a protected field.
+	// Keep report-only fields usable by ordinary server-side queries.
+	protected := map[string]bool{}
 	if meta != nil {
 		for _, f := range meta.Fields {
-			if !f.PII {
+			if !f.PII && !(clientOutput && f.ReportPII) {
 				continue
 			}
 			k := fieldKey(f.Name)
-			pii[k] = true
+			protected[k] = true
 			if _, ok := candidates[k]; !ok {
 				candidates[k] = f.Name
 			}
@@ -165,8 +172,8 @@ func FieldDecisions(u *auth.User, kind, entity string, meta *metadata.Entity) ma
 		full := false
 		for _, role := range readingRoles {
 			pol, ok := lookupFieldPolicy(role.Permissions.FieldAccess.Policies(kind, entity), k)
-			if !ok {
-				if pii[k] {
+			if !ok || (protected[k] && strings.TrimSpace(pol.Read) == "") {
+				if protected[k] {
 					// Роль читает объект и НЕ высказалась о ПДн-поле: маска по
 					// умолчанию (mask_all — не раскрывает ни значения, ни длины).
 					// Роль голосует «маскировать», а не «показать целиком».

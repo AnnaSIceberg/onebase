@@ -84,5 +84,5 @@ func (s *Server) currentReferenceDisplayDecisions(ctx context.Context, target *m
 			role.Permissions.Catalogs = map[string][]string{target.Name: {"read"}}
 		}
 	}
-	return access.FieldDecisions(&viewer, kind, target.Name, target)
+	return access.ClientFieldDecisions(&viewer, kind, target.Name, target)
 }

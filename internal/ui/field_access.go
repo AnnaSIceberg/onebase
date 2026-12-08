@@ -48,7 +48,7 @@ func (s *Server) fieldDecisionsFor(ctx context.Context, kind, name string, meta 
 	if access.IsReportOutput(ctx) {
 		return access.ReportOutputFieldDecisions(auth.UserFromContext(ctx), kind, name, meta)
 	}
-	return access.FieldDecisions(auth.UserFromContext(ctx), kind, name, meta)
+	return access.ClientFieldDecisions(auth.UserFromContext(ctx), kind, name, meta)
 }
 
 // maskRecord masks/hides sensitive fields of one record in place before it is

@@ -90,8 +90,8 @@ type Field struct {
 	// Маркер, который по умолчанию не защищает, был бы просто комментарием, а
 	// комментарий в поле с телефоном читается как гарантия.
 	PII bool
-	// ReportPII hides a field only at report output boundaries; ordinary
-	// card/read/disclosure policy is unchanged (for example, a house number).
+	// ReportPII hides a field in reports and requires an explicit read grant
+	// in client output. Ordinary server-side queries keep their policy.
 	ReportPII bool
 	// PIIOpenWhen — условие над полями той же записи (`pii_open_when`, синтаксис
 	// условий формы: `СтатусОсновной = "НаОформлении"`), при котором поле с

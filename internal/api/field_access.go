@@ -52,7 +52,7 @@ func (h *handler) fieldDecisions(ctx context.Context, entity *metadata.Entity) m
 	if entity == nil {
 		return nil
 	}
-	return access.FieldDecisions(auth.UserFromContext(ctx), string(entity.Kind), entity.Name, entity)
+	return access.ClientFieldDecisions(auth.UserFromContext(ctx), string(entity.Kind), entity.Name, entity)
 }
 
 // maskRecord applies field masking to a single record in place.
