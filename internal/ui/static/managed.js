@@ -3662,6 +3662,12 @@ function obManagedVtRowsKey(tbody) {
   }));
 }
 
+function obManagedVtActivationRow(target) {
+  if (!target || !target.matches || !target.matches('input[readonly]:not([disabled])')) return null;
+  if (target.closest('fieldset[disabled], [data-ob-table-readonly="1"]')) return null;
+  return target.closest('tbody[data-ob-vt-activate][data-vt-editable="0"] > tr[data-ob-vt-row]');
+}
+
 function obManagedVtRowActivated(tr) {
   if (!tr || !tr.parentNode) return;
   var tbody = tr.parentNode;
@@ -3774,6 +3780,16 @@ async function obFireManagedClick(button) {
 }
 
 function obManagedInitDelegates() {
+  // У таблиц выбора с read-only ячейками Tab ставит фокус на строку.
+  // Enter активирует её через тот же обработчик, что и щелчок.
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' || e.defaultPrevented || e.isComposing ||
+        e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+    var row = obManagedVtActivationRow(e.target);
+    if (!row || (typeof obHasBlockingModal === 'function' && obHasBlockingModal())) return;
+    e.preventDefault();
+    if (!e.repeat) obManagedVtRowActivated(row);
+  }, true);
   document.addEventListener('click', function (e) {
     // data-ob-toggle-next НЕ обрабатываем здесь: managed-форма всегда грузит и
     // ui.js (из шаблона "head"), где этот же делегат уже висит на document.
@@ -7230,7 +7246,7 @@ function obKeyboardReadonly(el) {
 function obFormTabOrder(form) {
   if (form.getAttribute('data-ob-tab-skip-readonly') === '1') {
     obKeyboardControls(form, true).forEach(function (el) {
-      if (obKeyboardReadonly(el)) {
+      if (obKeyboardReadonly(el) && !obManagedVtActivationRow(el)) {
         if (!el.hasAttribute('data-ob-tab-orig')) el.setAttribute('data-ob-tab-orig', JSON.stringify(el.getAttribute('tabindex')));
         // Idempotence matters: the observer also sees our own tabindex writes.
         if (el.getAttribute('tabindex') !== '-1') el.setAttribute('tabindex', '-1');
