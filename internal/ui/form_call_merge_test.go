@@ -23,10 +23,13 @@ func TestOperatorCallCloseReconcilesOnlyServiceUpdates(t *testing.T) {
 		tableOnly       bool
 		wrongProof      bool
 		leaveOpen       bool
+		loadedReceipt   bool
 	}{
 		{name: "save", mode: "save"},
 		{name: "save with cancelled close then service update", mode: "save", leaveOpen: true},
 		{name: "close handler writes", mode: "discard"},
+		{name: "save with loaded receipt then service update", mode: "save", loadedReceipt: true},
+		{name: "discard with loaded receipt then service update", mode: "discard", loadedReceipt: true},
 		{name: "competing business edit", mode: "save", concurrentEdit: true},
 		{name: "competing table part", mode: "save", concurrentTable: true},
 		{name: "table part without header change", mode: "save", concurrentTable: true, tableOnly: true},
@@ -59,6 +62,16 @@ func TestOperatorCallCloseReconcilesOnlyServiceUpdates(t *testing.T) {
 			}}
 			if tc.leaveOpen {
 				entity.Forms[0].ProgramAST = mustParse(t, "Процедура ПроверитьЗакрытие(Отказ)\nОтказ = Истина;\nКонецПроцедуры")
+			}
+
+			if tc.loadedReceipt {
+				entity.Forms[0].ProgramAST = mustParse(t, `Процедура ПроверитьЗакрытие(Отказ)
+Объект.Записать();
+Звонок = Объект.Ссылка.ПолучитьОбъект();
+Звонок.НомерВ1С = "Квитанция из закрытия";
+Звонок.Записать();
+Отказ = Истина;
+КонецПроцедуры`)
 			}
 
 			srv, ctx := newSubmitTestServer(t, []*metadata.Entity{entity})
@@ -136,11 +149,23 @@ func TestOperatorCallCloseReconcilesOnlyServiceUpdates(t *testing.T) {
 			closeResponse := httptest.NewRecorder()
 			router.ServeHTTP(closeResponse, req)
 			result := decodeCloseIntentResponse(t, closeResponse)
-			if tc.leaveOpen {
+			if tc.leaveOpen || tc.loadedReceipt {
+				if tc.loadedReceipt {
+					saved, err := srv.store.GetByID(ctx, entity.Name, id, entity)
+					if err != nil || saved["НомерВ1С"] != "Квитанция из закрытия" {
+						t.Fatalf("no receipt applied: receipt=%v error=%v handler=%s", saved["НомерВ1С"], err, result.Error)
+					}
+					if result.Version != persistedEntityVersion(saved) {
+						t.Fatalf("response version %d differs from persisted version %d", result.Version, persistedEntityVersion(saved))
+					}
+				}
 				if closeResponse.Code != http.StatusOK || result.Close == nil || result.Close.Allowed || !result.Close.Saved ||
 					result.Version <= oldVersion || len(result.CallFormBusinessProof) != 64 {
 					t.Fatalf("the open card must receive proof of its saved version: status=%d saved=%t version=%d proof=%t",
 						closeResponse.Code, result.Close != nil && result.Close.Saved, result.Version, result.CallFormBusinessProof != "")
+				}
+				if tc.loadedReceipt {
+					second["НомерВ1С"] = "Квитанция из закрытия"
 				}
 				second["Комментарий"] = "Правка оператора"
 				second["ИдЗаписи"] = "later recording"
@@ -161,7 +186,7 @@ func TestOperatorCallCloseReconcilesOnlyServiceUpdates(t *testing.T) {
 					t.Fatalf("retry after a service write failed: HTTP%d %s", closeResponse.Code, result.Error)
 				}
 				final, err := srv.store.GetByID(ctx, entity.Name, id, entity)
-				if err != nil || final["Комментарий"] != "Вторая правка" || final["ИдЗаписи"] != "later recording" {
+				if err != nil || final["Комментарий"] != "Вторая правка" || final["ИдЗаписи"] != "later recording" || final["НомерВ1С"] != second["НомерВ1С"] {
 					t.Fatalf("retry did not preserve the operator edit and recording: %v", err)
 				}
 				return

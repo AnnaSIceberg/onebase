@@ -1669,13 +1669,18 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 		// Popup save-and-select must publish the final canonical, field-masked
 		// label—not the snapshot captured before the handler ran.
 		if finalPersisted, finalErr := closePersisted, closePersistedErr; finalErr == nil {
-			if persistedEntityVersion(finalPersisted) != closeInv.version &&
-				callMerge != nil && !hasBidReceipt(entity) && callMerge.acceptsCommitted(liveCtx, finalPersisted, false) {
+			finalVersion := persistedEntityVersion(finalPersisted)
+			// A loaded DSL object can apply the 1C receipt after the form's
+			// save. The save observer then knows the final version while the
+			// merge proof still describes the earlier commit.
+			if callMerge != nil && !hasBidReceipt(entity) &&
+				(finalVersion != closeInv.version || finalVersion != callMerge.savedVersion) &&
+				callMerge.acceptsCommitted(liveCtx, finalPersisted, false) {
 				closeInv.version = callMerge.savedVersion
 			}
 			// A newer token needs proof that the business state still matches.
 			// Publishing it with stale operator fields would hide the conflict.
-			if persistedEntityVersion(finalPersisted) == closeInv.version {
+			if finalVersion == closeInv.version {
 				previousFields := cloneRecord(obj.Fields)
 				previousTableParts := cloneTablePartRowMap(obj.TablePartRows)
 				obj.Fields["_version"] = closeInv.version
