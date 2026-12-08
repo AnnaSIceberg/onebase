@@ -32,7 +32,7 @@ func reportChoiceSourceRead(ctx context.Context, target *metadata.Entity) bool {
 }
 
 func (p reportParamUI) ChoiceContext(reportName string, allParams ...[]reportpkg.Param) string {
-	if !p.NativeChoice && !p.DocumentChoice && len(p.Choice.ChoiceFilter) == 0 && p.Choice.ChoiceLabelSuffix == "" && p.Choice.ChoiceOrderBy == "" {
+	if !p.NativeChoice && !p.DocumentChoice && len(p.Choice.ChoiceFilter) == 0 && p.Choice.ChoiceLabelSuffix == "" && p.Choice.ChoiceOrderBy == "" && p.Choice.ChoiceQuery == "" {
 		return ""
 	}
 	sources := map[string]string{}
@@ -52,6 +52,9 @@ func (p reportParamUI) ChoiceContext(reportName string, allParams ...[]reportpkg
 			sources[f.Param] = f.Param
 		}
 	}
+	for _, source := range p.Choice.ChoiceQueryParams {
+		sources[source] = source
+	}
 	b, _ := json.Marshal(managedChoiceContext{FormEntity: reportName, FormKind: reportChoiceKind, Form: "params", Element: p.Name, Sources: sources})
 	return string(b)
 }
@@ -68,6 +71,31 @@ func reportChoiceParam(rep *reportpkg.Report, name string) *reportpkg.Param {
 // Choice metadata belongs to the report. Only values travel from the browser.
 func (s *Server) reportChoicePredicates(ctx context.Context, p reportpkg.Param, target *metadata.Entity, values map[string]any) ([]storage.ChoicePredicate, error) {
 	var out []storage.ChoicePredicate
+	if p.ChoiceQuery != "" {
+		parameters := make(map[string]any, len(p.ChoiceQueryParams))
+		for _, name := range p.ChoiceQueryParams {
+			if value := refValueString(values[name]); value != "" {
+				id, err := uuid.Parse(value)
+				if err != nil {
+					return nil, fmt.Errorf("invalid report choice parameter: %s", name)
+				}
+				parameters[name] = id.String()
+			} else {
+				parameters[name] = nil
+			}
+		}
+		refs, err := s.listFilterQueryIDs(ctx, p.ChoiceQuery, auth.UserFromContext(ctx), parameters)
+		if err != nil {
+			return nil, err
+		}
+		references := make([]uuid.UUID, 0, len(refs))
+		for _, ref := range refs {
+			if id, err := uuid.Parse(ref); err == nil && id != uuid.Nil {
+				references = append(references, id)
+			}
+		}
+		out = append(out, storage.ChoicePredicate{ByIDs: true, IDs: references})
+	}
 	for _, f := range p.ChoiceFilter {
 		if f.ExcludeIfReferencedBy != "" {
 			source, field, err := reportpkg.ResolveChoiceExclusion(f, target.Name, s.reg.GetEntity)
@@ -245,7 +273,7 @@ func (s *Server) resolveReportChoiceRequest(r *http.Request, target *metadata.En
 		return nil, fmt.Errorf("invalid report choice target")
 	}
 	documentChoice := target.Kind == metadata.KindDocument && p.FormReferenceChoice != ""
-	if !documentChoice && !s.reportUsesNativeChoice(r.Context(), target.Name) && len(p.ChoiceFilter) == 0 && p.ChoiceLabelSuffix == "" && p.ChoiceOrderBy == "" {
+	if !documentChoice && !s.reportUsesNativeChoice(r.Context(), target.Name) && len(p.ChoiceFilter) == 0 && p.ChoiceLabelSuffix == "" && p.ChoiceOrderBy == "" && p.ChoiceQuery == "" {
 		return nil, fmt.Errorf("invalid report choice target")
 	}
 	if _, ok := q["row_id"]; ok {
@@ -261,6 +289,9 @@ func (s *Server) resolveReportChoiceRequest(r *http.Request, target *metadata.En
 	}
 	values := map[string]any{}
 	expected := map[string]bool{}
+	for _, source := range p.ChoiceQueryParams {
+		expected[source] = true
+	}
 	for _, f := range p.ChoiceFilter {
 		if f.ExcludeIfReferencedBy != "" {
 			continue

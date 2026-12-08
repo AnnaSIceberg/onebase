@@ -15,13 +15,14 @@ type LinkedDocumentPath struct {
 }
 
 type LinkedDocument struct {
-	Document   *metadata.Entity
-	RequireAll bool
-	TextKey    bool
-	Links      []LinkedDocumentPath
-	Scope      *Predicate
-	Match      func(uuid.UUID) (bool, error)
-	MatchText  func(string) (bool, error)
+	Document    *metadata.Entity
+	RequireAll  bool
+	TextKey     bool
+	RecordsOnly bool
+	Links       []LinkedDocumentPath
+	Scope       *Predicate
+	Match       func(uuid.UUID) (bool, error)
+	MatchText   func(string) (bool, error)
 }
 
 // List/query policies and individual object checks use the same visible links.
@@ -47,6 +48,9 @@ func (l *LinkedDocument) predicateSQL(d Dialect, reference string, args []any, n
 			return "", nil, nextArg, err
 		}
 		conditions := owner + ".deletion_mark = FALSE AND " + projection + " IS NOT NULL"
+		if l.RecordsOnly && l.Document.Hierarchical {
+			conditions += " AND " + owner + ".is_folder = FALSE"
+		}
 		if l.TextKey {
 			conditions += " AND " + projection + " <> ''"
 		}

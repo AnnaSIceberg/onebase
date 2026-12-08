@@ -6,8 +6,9 @@ import (
 )
 
 type ChoiceLabel struct {
-	SuffixField string   `yaml:"suffix_field"`
-	ExceptRoles []string `yaml:"except_roles,omitempty"`
+	SuffixField         string   `yaml:"suffix_field"`
+	PickerColumnCaption string   `yaml:"picker_column_caption,omitempty"`
+	ExceptRoles         []string `yaml:"except_roles,omitempty"`
 }
 
 func validateChoiceLabel(e *Entity) error {

@@ -10,6 +10,11 @@ import (
 	"github.com/ivantit66/onebase/internal/metadata"
 )
 
+const (
+	refOptionCaptionKey = "\x00ref_caption"
+	refOptionSuffixKey  = "\x00ref_suffix"
+)
+
 // Apply only to option copies whose fields have already been masked.
 func (s *Server) applyCatalogChoiceLabels(ctx context.Context, entity *metadata.Entity, rows []map[string]any) {
 	if entity == nil || entity.ChoiceLabel == nil || len(rows) == 0 {
@@ -44,6 +49,10 @@ func (s *Server) applyCatalogChoiceLabels(ctx context.Context, entity *metadata.
 		}
 		if suffix := labels[id.String()]; suffix != "" {
 			row["_label"] = caption + " (" + suffix + ")"
+			if spec.PickerColumnCaption != "" {
+				row[refOptionCaptionKey] = caption
+				row[refOptionSuffixKey] = suffix
+			}
 		}
 	}
 }

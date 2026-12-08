@@ -2337,6 +2337,7 @@ function obRowUrl(row, kind) {
   var item = base + '/' + encodeURIComponent(id);
   switch (kind) {
     case 'open': return item + (sub ? '?subsystem=' + encodeURIComponent(sub) : '');
+    case 'hierarchy': return item + '/hierarchy';
     case 'mark': return item + '/delete?mark=1';
     case 'unmark': return item + '/delete?mark=0';
     case 'del': return item + '/delete';
@@ -3589,6 +3590,12 @@ document.addEventListener('click',function(e) {
       var button = command.querySelector('button');
       if (!row || !button || button.disabled) return;
       switch (command.dataset.obListCommand) {
+        case 'open':
+          listOpen(obRowUrl(row, 'open'));
+          break;
+        case 'hierarchy':
+          listOpen(obRowUrl(row, 'hierarchy'), 'Структура подчинённости');
+          break;
         case 'copy':
           listOpen(obRowUrl(row, 'copy'));
           break;
@@ -5187,7 +5194,7 @@ window.obPickerSearchEmpty = function (request) {
   obPickerFirePending();
 };
 
-function openItemPicker(payload, elementName, eventContext, request) {
+function openItemPicker(payload, elementName, eventContext, request, onSelect) {
   if (!payload) return;
   // Ответ серверного поиска может прийти уже после «Отмена»/«Перенести»/Esc.
   // Открывать окно заново нельзя: человек его закрыл.
@@ -5201,6 +5208,9 @@ function openItemPicker(payload, elementName, eventContext, request) {
   if (old) old.remove();
   var modal = document.createElement('div');
   modal.id = '_item-picker-modal';
+  modal.setAttribute('role', 'dialog');
+  modal.setAttribute('aria-modal', 'true');
+  modal.setAttribute('aria-label', cfg.title || 'Подбор');
   modal.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.4);z-index:9999;display:flex;align-items:center;justify-content:center';
   var box = document.createElement('div');
   // Конфиг.Ширина — ширина окна в пикселях; на узком экране — не шире 96vw.
@@ -5898,6 +5908,10 @@ function openItemPicker(payload, elementName, eventContext, request) {
     }
     obPickerForget();
     modal.remove();
+    if (onSelect) {
+      onSelect(result);
+      return;
+    }
     sendPick(result, fieldsParam);
   }
   function sendPick(result, fieldsParam) {
@@ -6845,6 +6859,7 @@ function openRefPicker(selOrId) {
   // rpPreviewField — имя реквизита области просмотра; приезжает вместе со
   // строками (choice_preview сущности). Пусто — области просмотра нет.
   var rpPreviewField = '';
+  var rpSuffixColumn = '';
   // Preview всегда обычный текст, даже для реквизита richtext.
   function rpApplyPreviewLayout() {
     var box = document.getElementById('_rp-preview');
@@ -6905,6 +6920,22 @@ function openRefPicker(selOrId) {
     if (!list) return;
     var keepKeyboardFocus = rpKeyboardActive && keepId === rpActiveId();
     list.innerHTML = '';
+    function fillColumns(row, name, suffix) {
+      row.style.display = 'grid';
+      row.style.gridTemplateColumns = 'minmax(0, 2fr) minmax(0, 1fr)';
+      row.style.columnGap = '10px';
+      var title = document.createElement('span');
+      title.textContent = name;
+      var detail = document.createElement('span');
+      detail.textContent = suffix || '—';
+      row.replaceChildren(title, detail);
+    }
+    if (rpSuffixColumn) {
+      var header = document.createElement('div');
+      header.style.cssText = 'position:sticky;top:0;z-index:1;background:#f8fafc;padding:8px 14px;font-weight:600;color:#1e293b';
+      fillColumns(header, 'Наименование', rpSuffixColumn);
+      list.appendChild(header);
+    }
     rpActive = -1;
     rpKeyboardActive = false;
     if (!opts || opts.length === 0) {
@@ -6943,7 +6974,8 @@ function openRefPicker(selOrId) {
       }
       // choice_row_style disabled: строка видна (архивная реклама), но не выбирается.
       if (opts[i].disabled) { item.setAttribute('data-ob-ref-disabled', '1'); item.style.cursor = 'not-allowed'; item.style.opacity = '0.7'; }
-      item.textContent = opts[i].label;
+      if (rpSuffixColumn) fillColumns(item, opts[i].caption || opts[i].label, opts[i].suffix);
+      else item.textContent = opts[i].label;
       if (opts[i].depth != null) {
         item.style.paddingInlineStart = (10 + 16 * opts[i].depth) + 'px';
         if (opts[i].folder) {
@@ -6957,7 +6989,8 @@ function openRefPicker(selOrId) {
           disclosure.setAttribute('aria-label', (pickerExpanded[opts[i].id] ? 'Свернуть ' : 'Раскрыть ') + opts[i].label);
           disclosure.style.cssText = 'background:none;border:0;margin-right:6px;padding:0 3px;color:#475569;cursor:pointer';
           disclosure.textContent = pickerExpanded[opts[i].id] ? '▾' : '▸';
-          item.prepend(disclosure);
+          if (rpSuffixColumn) item.firstElementChild.prepend(disclosure);
+          else item.prepend(disclosure);
         }
       }
       if (opts[i].path && opts[i].path.length) {
@@ -7166,6 +7199,7 @@ function openRefPicker(selOrId) {
         var keep = rpActiveId();
         var rows = (data && data.items) || [];
         rpPreviewField = (data && data.preview) || '';
+        rpSuffixColumn = (data && data.picker_suffix_column) || '';
         rpApplyPreviewLayout();
         pickerHierarchical = !!(data && data.picker_hierarchy);
         paintPickerView();
@@ -7174,7 +7208,8 @@ function openRefPicker(selOrId) {
           var preview = '';
           if (rpPreviewField && row && row[rpPreviewField] != null) preview = String(row[rpPreviewField]);
           var meta = tree && tree[id] || {};
-          return { id: id, label: String((row && row._label) || id), preview: preview, style: (row && row['\u0000ref_style']) || '', bg: (row && row['\u0000ref_style_bg']) || '', disabled: !!(row && row['\u0000ref_disabled']), folder: !!meta.folder, pick: meta.pick, path: meta.path };
+          return { id: id, label: String((row && row._label) || id), preview: preview,
+            caption: row['\u0000ref_caption'] || '', suffix: row['\u0000ref_suffix'] || '', style: (row && row['\u0000ref_style']) || '', bg: (row && row['\u0000ref_style_bg']) || '', disabled: !!(row && row['\u0000ref_disabled']), folder: !!meta.folder, pick: meta.pick, path: meta.path };
         }).filter(function (opt) { return opt.id !== ''; });
         var total = data && typeof data.total === 'number' ? data.total : opts.length;
         var shown = opts.length;
@@ -7758,6 +7793,10 @@ window.onebaseDevice = {
       return url;
     }
     var f = pairs(link['отбор'] || link.filter, 'f.');
+    if (kind === 'document' && link['видоснования'] && link['idоснования']) {
+      f.push('based_on=' + encodeURIComponent(String(link['видоснования'])));
+      f.push('based_on_id=' + encodeURIComponent(String(link['idоснования'])));
+    }
     return f.length ? base + '?' + f.join('&') : base;
   }
   // В режиме страниц отдельное окно выбора оставляет открытой форму,

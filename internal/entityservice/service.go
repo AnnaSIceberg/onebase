@@ -1426,6 +1426,8 @@ type FillRequest struct {
 	SourceType string
 	// SourceID — идентификатор существующего объекта-источника в БД.
 	SourceID uuid.UUID
+	// FromLinkedList distinguishes an explicit add from a linked document list.
+	FromLinkedList bool
 }
 
 // FillResult — результат Service.Fill: заполненные значения шапки и
@@ -1554,6 +1556,7 @@ func (s *Service) Fill(ctx context.Context, req FillRequest) (FillResult, error)
 	// Имя параметра процедуры — как объявил пользователь (ДанныеЗаполнения,
 	// Основание, Src и т.п.). Если параметров нет — хук вызывается без
 	// источника (странный случай, но не ошибка).
+	vars["ИзСвязанногоСписка"] = req.FromLinkedList
 	if len(proc.Params) > 0 {
 		vars[proc.Params[0].Literal] = srcObj
 	}

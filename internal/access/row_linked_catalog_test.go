@@ -14,7 +14,7 @@ func TestLinkedCatalogOnlyReturnsLinesWithVisibleStations(t *testing.T) {
 	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
 		ctx := t.Context()
 		line := &metadata.Entity{Name: "ScopeLine", Kind: metadata.KindCatalog}
-		station := &metadata.Entity{Name: "ScopeStation", Kind: metadata.KindCatalog,
+		station := &metadata.Entity{Name: "ScopeStation", Kind: metadata.KindCatalog, Hierarchical: true,
 			Fields: []metadata.Field{
 				{Name: "Line", Type: "reference:ScopeLine", RefEntity: line.Name},
 				{Name: "Branch", Type: metadata.FieldTypeString},
@@ -32,8 +32,12 @@ func TestLinkedCatalogOnlyReturnsLinesWithVisibleStations(t *testing.T) {
 			},
 		}}}
 		dc := DecisionContext{Lookup: entitySliceLookup{line, station}, LinkedDocuments: db}
-		rule := auth.RowPolicy{Field: "id", LinkedCatalog: &auth.RowLinkedDocument{Name: station.Name, Fields: []string{"Line"}}}
+		rule := auth.RowPolicy{Field: "id", LinkedCatalog: &auth.RowLinkedDocument{Name: station.Name, Fields: []string{"Line"}, RecordsOnly: true}}
 		predicate, err := compilePolicy(rule, user, line, dc.Lookup, rowLinkCompiler(ctx, user, dc, line, "read", false))
+		if err != nil {
+			t.Fatal(err)
+		}
+		write, err := compilePolicy(rule, user, line, dc.Lookup, rowLinkCompiler(ctx, user, dc, line, "write", false))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -47,18 +51,27 @@ func TestLinkedCatalogOnlyReturnsLinesWithVisibleStations(t *testing.T) {
 			{[]string{"MSK", "LPC"}, true},
 			{[]string{"SPB"}, false},
 			{nil, false},
+			{[]string{"LPC-folder"}, false},
 		} {
 			id := uuid.New()
 			if err := db.Upsert(ctx, line.Name, id, nil, line); err != nil {
 				t.Fatal(err)
 			}
 			for _, branch := range fixture.branches {
-				if err := db.Upsert(ctx, station.Name, uuid.New(), map[string]any{"Line": id, "Branch": branch}, station); err != nil {
+				fields := map[string]any{"Line": id, "Branch": branch}
+				if branch == "LPC-folder" {
+					fields["Branch"] = "LPC"
+					fields["is_folder"] = true
+				}
+				if err := db.Upsert(ctx, station.Name, uuid.New(), fields, station); err != nil {
 					t.Fatal(err)
 				}
 			}
 			if got := storage.MatchPredicateWithRefs(map[string]any{"id": id}, &predicate, nil); got != fixture.visible {
 				t.Fatalf("direct card for %v = %t, want %t", fixture.branches, got, fixture.visible)
+			}
+			if got := storage.MatchPredicateWithRefs(map[string]any{"id": id}, &write, nil); got != fixture.visible {
+				t.Fatalf("write access via catalogs %v = %t, want %t", fixture.branches, got, fixture.visible)
 			}
 			if fixture.visible {
 				want[id.String()] = true

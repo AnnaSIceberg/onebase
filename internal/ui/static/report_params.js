@@ -34,6 +34,128 @@
     });
   }
 
+  function renderMultipleChoice(button) {
+    var control = document.getElementById(button.dataset.obReportMultiple);
+    var selected = Array.from(control.selectedOptions, function (option) { return option.text; });
+    var caption = selected.join(', ');
+    button.textContent = caption || button.dataset.empty;
+    button.title = button.textContent;
+  }
+
+  async function pickMultipleChoices(button) {
+    var control = document.getElementById(button.dataset.obReportMultiple);
+    var context = control.getAttribute('data-ref-choice-context');
+    if (context) {
+      var spec = JSON.parse(context);
+      var sources = {};
+      Object.keys(spec.sources || {}).forEach(function (name) {
+        var input = control.form.elements.namedItem(spec.sources[name]);
+        sources[name] = input ? input.value : '';
+      });
+      var selected = new Set(Array.from(control.selectedOptions, function (option) { return option.value; }));
+      var query = new URLSearchParams({form_kind: spec.form_kind, form_entity: spec.form_entity,
+        form: spec.form, element: spec.element, sources: JSON.stringify(sources), limit: '100'});
+      var options = [];
+      button.disabled = true;
+      try {
+        for (;;) {
+          query.set('offset', String(options.length));
+          var response = await fetch('/ui/_ref-options/' + encodeURIComponent(control.dataset.refEntity) + '?' + query);
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+          var page = await response.json();
+          options = options.concat(page.items.map(function (item) { return new Option(item._label, item.id, false, selected.has(item.id)); }));
+          if (!page.items.length || options.length >= page.total) break;
+        }
+        var sameSources = Object.keys(sources).every(function (name) {
+          var input = control.form.elements.namedItem(spec.sources[name]);
+          return sources[name] === (input ? input.value : '');
+        });
+        if (!sameSources || !control.isConnected) return;
+        control.replaceChildren.apply(control, options);
+        renderMultipleChoice(button);
+      } catch (_) {
+        button.title = 'Не удалось загрузить список. Повторите выбор.';
+        if (typeof window.toast === 'function') window.toast(button.title, 'err');
+        return;
+      } finally {
+        button.disabled = false;
+      }
+    }
+    var rows = Array.from(control.options, function (option) {
+      return {id: option.value, checked: option.selected, data: {name: option.text}};
+    });
+    openItemPicker({
+      columns: [{name: 'name', title: 'Наименование'}],
+      rows: rows,
+      config: {title: button.getAttribute('aria-label'), bulkChecks: true, valueList: true}
+    }, null, null, null, function (result) {
+      var selected = new Set(result.map(function (row) { return row.id; }));
+      Array.from(control.options).forEach(function (option) { option.selected = selected.has(option.value); });
+      control.dispatchEvent(new Event('change', {bubbles: true}));
+      renderMultipleChoice(button);
+      button.focus();
+    });
+  }
+
+  function installSettingsTab() {
+    var report = document.getElementById('ob-report-main-tab');
+    var settings = document.getElementById('ob-report-settings-tab');
+    if (!settings) return;
+    var frame = document.getElementById('ob-report-settings-frame');
+    var loadedURL = '';
+    function toggle(active) {
+      [report, settings].forEach(function (tab) {
+        var selected = tab === active;
+        tab.classList.toggle('active', selected);
+        tab.setAttribute('aria-selected', String(selected));
+        tab.tabIndex = selected ? 0 : -1;
+        document.getElementById(tab.getAttribute('aria-controls')).hidden = !selected;
+      });
+      active.focus();
+    }
+    report.addEventListener('click', function () { toggle(report); });
+    settings.addEventListener('click', async function () {
+      var form = document.getElementById('ob-report-params');
+      var control = form && form.elements.namedItem(frame.dataset.reportParameter);
+      var url = new URL(frame.dataset.url, window.location.origin);
+      url.searchParams.set('__ob_report_settings', '1');
+      if (control && control.value) url.searchParams.set(frame.dataset.processorParameter, control.value);
+      var next = url.pathname + url.search;
+      toggle(settings);
+      if (next === loadedURL) return;
+      if (loadedURL && typeof window.obRequestFrameClose === 'function') {
+        var decision = await window.obRequestFrameClose(frame, 'close');
+        if (!decision || !decision.allowed || !window.obFinalizeFrameClose(frame, decision)) return;
+      }
+      loadedURL = next;
+      frame.src = next;
+    });
+    settings.parentElement.addEventListener('keydown', function (event) {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault();
+      (event.key === 'Home' || (event.key !== 'End' && event.target === settings) ? report : settings).click();
+    });
+  }
+
+  function init() {
+    update(document);
+    document.querySelectorAll('[data-ob-report-multiple]').forEach(function (button) {
+      renderMultipleChoice(button);
+      button.addEventListener('click', function () { pickMultipleChoices(button); });
+      var control = document.getElementById(button.dataset.obReportMultiple);
+      var context = control.getAttribute('data-ref-choice-context');
+      if (context) {
+        var sources = JSON.parse(context).sources || {};
+        control.form.addEventListener('change', function (event) {
+          if (!Object.values(sources).includes(event.target.name)) return;
+          Array.from(control.options).forEach(function (option) { option.selected = false; });
+          renderMultipleChoice(button);
+        });
+      }
+    });
+    installSettingsTab();
+  }
+
   var variantDefault = 'data-ob-report-variant-defaults';
   var variantDefaultSelector = '[' + variantDefault + ']';
 
@@ -81,8 +203,8 @@
     });
   }
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function () { update(document); });
+    document.addEventListener('DOMContentLoaded', init);
   } else {
-    update(document);
+    init();
   }
 }());

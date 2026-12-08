@@ -5024,6 +5024,20 @@ function obGridColumnWidths(columns) {
       dropBtn.title = 'Выбрать из списка (F4)';
       dropBtn.style.cssText = 'border:none;background:none;cursor:pointer;font-size:12px;padding:0 4px;color:#2563eb;flex-shrink:0';
 
+      var clearBtn = document.createElement('button');
+      clearBtn.type = 'button';
+      clearBtn.textContent = '×';
+      clearBtn.title = 'Очистить';
+      clearBtn.style.cssText = dropBtn.style.cssText;
+      clearBtn.addEventListener('mousedown', function (e) { e.preventDefault(); });
+      clearBtn.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        selectedId = '';
+        input.value = '';
+        closeList();
+        args.commitChanges();
+      });
       wrapper.appendChild(input);
       wrapper.appendChild(dropBtn);
       if (args.column.openElement) {
@@ -5041,6 +5055,7 @@ function obGridColumnWidths(columns) {
         });
         wrapper.appendChild(openBtn);
       }
+      wrapper.appendChild(clearBtn);
       args.container.appendChild(wrapper);
 
       list = document.createElement('div');

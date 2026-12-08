@@ -933,7 +933,8 @@ const tplManagedForm = `
 {{end}}
 
 {{define "page-managed-form"}}
-{{template "head" .}}{{if not .IsPopup}}{{template "nav" .}}{{end}}
+{{template "head" .}}{{if not (or .IsPopup .EmbeddedReportSettings)}}{{template "nav" .}}{{end}}
+{{if .EmbeddedReportSettings}}<style>.ob-form-head,.ob-form-actions,[data-ob-form-footer-close]{display:none!important}.ob-embedded main{padding-top:0}</style>{{end}}
 {{if .TabTitle}}<meta name="ob-tab-title" content="{{.TabTitle}}">{{end}}
 <style>
 /* density: compact (form.density) — плотная раскладка ЭТОЙ формы: поле 28px,

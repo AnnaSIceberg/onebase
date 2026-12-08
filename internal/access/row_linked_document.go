@@ -53,7 +53,7 @@ func rowLinkCompiler(ctx context.Context, user *auth.User, dc DecisionContext, r
 			src, kind, rule = p.LinkedCatalog, metadata.KindCatalog, "linked_catalog"
 		}
 		useRowID := source != nil && (source.Kind == metadata.KindCatalog || source.Kind == metadata.KindDocument) && strings.EqualFold(p.Field, "id")
-		if (op != "read" && !(op == "write" && useRowID && kind == metadata.KindDocument)) || dc.Lookup == nil || len(p.All) != 0 || len(p.Any) != 0 || p.Not != nil ||
+		if (op != "read" && !(op == "write" && useRowID)) || dc.Lookup == nil || len(p.All) != 0 || len(p.Any) != 0 || p.Not != nil ||
 			p.Op != "" || p.SameAs != "" || p.Value.User != "" || p.Value.UserAttr != "" ||
 			p.Value.UserCard != nil || p.Value.LiteralSet || p.Value.Literal != nil || p.Value.List != nil {
 			return deny, fmt.Errorf("%s requires a read reference or an immutable row id", rule)
@@ -76,7 +76,13 @@ func rowLinkCompiler(ctx context.Context, user *auth.User, dc DecisionContext, r
 		if !ok || doc == nil || doc.Kind != kind || len(src.Fields) == 0 {
 			return deny, fmt.Errorf("%s requires a reference, a %s and its reference paths", rule, kind)
 		}
-		linked := &storage.LinkedDocument{Document: doc, RequireAll: op == "write" || src.TextKey, TextKey: src.TextKey}
+		if src.RecordsOnly && kind != metadata.KindCatalog {
+			return deny, fmt.Errorf("records_only requires a linked catalog")
+		}
+		linked := &storage.LinkedDocument{
+			Document: doc, RequireAll: op == "write" && kind == metadata.KindDocument || src.TextKey,
+			TextKey: src.TextKey, RecordsOnly: src.RecordsOnly,
+		}
 		for _, path := range src.Fields {
 			var tp *metadata.TablePart
 			var field *metadata.Field
