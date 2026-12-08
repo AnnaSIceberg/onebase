@@ -8737,6 +8737,7 @@ function obEnterNavigateFrom(target) {
     }
 
     var busy = false, shownBefore = false;
+    var pollInFlight = false, actionRevision = 0;
     function render(state) {
       if (!state || !state.visible) {
         if (shownBefore) { bar.hidden = true; setHeight(false); shownBefore = false; }
@@ -8784,8 +8785,17 @@ function obEnterNavigateFrom(target) {
     function poll() {
       // Скрытую вкладку браузера не опрашиваем: строку там никто не видит.
       if (document.hidden || busy) { schedule(); return; }
-      request('GET').then(function (state) { if (state) render(state); }, function () {})
-        .then(schedule, schedule);
+      if (pollInFlight) return;
+      pollInFlight = true;
+      var revision = actionRevision;
+      function finishPoll() {
+        pollInFlight = false;
+        schedule();
+      }
+      request('GET').then(function (state) {
+        // Ответ опроса до нажатия может прийти уже после выполнения команды.
+        if (state && revision === actionRevision) render(state);
+      }).then(finishPoll, finishPoll);
     }
     document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });
 
@@ -8793,6 +8803,7 @@ function obEnterNavigateFrom(target) {
       var btn = e.target && e.target.closest ? e.target.closest('[data-ob-sb-button]') : null;
       if (!btn || busy) return;
       busy = true;
+      actionRevision++;
       Array.prototype.forEach.call(buttons.querySelectorAll('button'), function (b) { b.disabled = true; });
       request('POST', 'button=' + encodeURIComponent(btn.getAttribute('data-ob-sb-button')))
         .then(function (state) {
