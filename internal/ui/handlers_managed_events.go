@@ -1188,7 +1188,7 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 			closeInv.suppressState = true
 			closeInv.terminal = true
 		}
-		if persistedEntityVersion(persisted) != canonicalVersion && !callMerge.acceptsCommitted(r.Context(), persisted) {
+		if persistedEntityVersion(persisted) != canonicalVersion && !callMerge.acceptsCommitted(r.Context(), persisted, true) {
 			w.WriteHeader(http.StatusConflict)
 			resp := s.serializeManagedFormEventState(r.Context(), form, entity, obj, nil, msgs).response(false)
 			resp.Error = "объект изменён другим пользователем после записи"
@@ -1244,6 +1244,9 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 			compactFormCloseDelta(&resp, closeInv)
 			respondJSON(enc, resp)
 			return
+		}
+		if verifiedVersion != canonicalVersion && callMerge != nil && !hasBidReceipt(entity) {
+			closeInv.version = verifiedVersion
 		}
 		obj.Fields = canonicalFields
 		obj.TablePartRows = canonicalTableParts
@@ -1665,9 +1668,12 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 		// Popup save-and-select must publish the final canonical, field-masked
 		// label—not the snapshot captured before the handler ran.
 		if finalPersisted, finalErr := closePersisted, closePersistedErr; finalErr == nil {
-			// Only state carrying the exact token written by this lifecycle may be
-			// adopted. A newer row belongs to a concurrent writer; publishing its
-			// token with our stale/unsaved form state would launder the conflict.
+			if persistedEntityVersion(finalPersisted) != closeInv.version &&
+				callMerge != nil && !hasBidReceipt(entity) && callMerge.acceptsCommitted(liveCtx, finalPersisted, false) {
+				closeInv.version = callMerge.savedVersion
+			}
+			// A newer token needs proof that the business state still matches.
+			// Publishing it with stale operator fields would hide the conflict.
 			if persistedEntityVersion(finalPersisted) == closeInv.version {
 				previousFields := cloneRecord(obj.Fields)
 				previousTableParts := cloneTablePartRowMap(obj.TablePartRows)

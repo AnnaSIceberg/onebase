@@ -2598,6 +2598,7 @@ function obIsInteractiveTarget(el) {
 function obHasBlockingModal() {
   return !!((window.obImageViewerIsOpen && window.obImageViewerIsOpen()) ||
     document.getElementById('ob-managed-close-confirm') ||
+    document.querySelector('.ob-result-overlay') ||
     document.getElementById('_ref-picker-modal') ||
     document.getElementById('_item-picker-modal') ||
     document.getElementById('_ref-create-modal'));
@@ -4325,7 +4326,8 @@ function obDismissToast() {
 window.obDismissToast = obDismissToast;
 if (window.addEventListener) window.addEventListener('keydown', function (e) {
   if (e.defaultPrevented || e.key !== 'Escape' || e.altKey || e.ctrlKey || e.metaKey ||
-      (window.obHasBlockingModal && window.obHasBlockingModal())) return;
+      (window.obHasBlockingModal && window.obHasBlockingModal()) ||
+      (window.obManagedConfig && window.obManagedConfig().resultForm)) return;
   var dismissed = obDismissToast();
   if (!dismissed) {
     try {

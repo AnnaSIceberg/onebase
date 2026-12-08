@@ -255,7 +255,7 @@ function runtime(fetchImpl, cfgOverride = {}, productionValues = false, producti
       function flash(value, kind){ globalThis.__applied.push(['flash', value, kind]); }
   ` + messageStatus;
   vm.runInNewContext(submitChecks + prefix + (productionValues ? valueRenderer + dirtyListeners : controlStateRenderer) + eventController + controller + '\n})();', context, {filename: 'managed-close-controller.js'});
-  vm.runInNewContext(escapeHandler, context, {filename: 'managed-close-escape.js'});
+  vm.runInNewContext('(function(){ var cfg = globalThis.__cfg;' + escapeHandler + '})();', context, {filename: 'managed-close-escape.js'});
 	return {
 	  context, form, idInput, versionInput, applied, listeners, document, closeButton, assigned, dirtyReports,
 	  advanceClock(ms) { monotonicNow += ms; },
@@ -3037,3 +3037,34 @@ if (process.env.ONEBASE_PROGRAMMATIC_CLOSE_HTTP_URL) {
     }
   });
 }
+
+test('operator call can close despite a background display update', async (t) => {
+  for (const [name, reason, edit, allowed] of [
+    ['button', 'close', '', true],
+    ['cross', 'cross', '', true],
+    ['user field', 'close', 'business field', false],
+    ['table row', 'cross', 'table part', false],
+    ['native edit clock', 'close', 'revision', false],
+  ]) {
+    await t.test(name, async () => {
+      const app = runtime(async (_url, options) => {
+        app.form.values.set('_version', '2');
+        app.form.values.set('_ob_call_business', 'new proof');
+        app.form.values.set('СтатусФоновогоОбмена', '1С подтвердила запись');
+        if (edit === 'business field') app.form.values.set('Комментарий', 'Новое примечание');
+        if (edit === 'table part') app.form.values.set('tp_json.ФайлыЗвонка', '[{"ИмяФайла":"new"}]');
+        if (edit === 'revision') app.context.obSetManagedFormDirty(true);
+        assert.equal(options.body.get('_version'), '1');
+        return response({ok: true, close: {intentId: closeIntent(options), allowed: true}});
+      }, {kind: 'object', docId: '00000000-0000-4000-8000-000000000033',
+        callClosePassiveFields: ['СтатусФоновогоОбмена', 'НомерВ1С']});
+      app.form.values.set('_version', '1');
+      app.form.values.set('_ob_call_business', 'opening proof');
+      app.form.values.set('Комментарий', 'Исходное примечание');
+      app.form.values.set('СтатусФоновогоОбмена', 'Обмен выполняется');
+      const decision = await app.context.obRequestFormClose({reason, mode: 'discard'});
+      assert.equal(decision.allowed, allowed);
+      if (edit === 'business field') assert.equal(app.form.values.get('Комментарий'), 'Новое примечание');
+    });
+  }
+});

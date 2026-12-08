@@ -253,7 +253,7 @@ func (m *callFormMerge) accepts(version int64, digest string) bool {
 	return proof != "" && hmac.Equal([]byte(m.proof), []byte(proof))
 }
 
-func (m *callFormMerge) acceptsCommitted(ctx context.Context, row map[string]any) bool {
+func (m *callFormMerge) acceptsCommitted(ctx context.Context, row map[string]any, allowTaskWrites bool) bool {
 	if m == nil || m.savedDigest == "" {
 		return false
 	}
@@ -262,16 +262,13 @@ func (m *callFormMerge) acceptsCommitted(ctx context.Context, row map[string]any
 		return false
 	}
 	if digest != m.savedDigest {
-		if hasBidReceipt(m.entity) || len(m.server.callTaskWrites.fieldsSince(m.id, m.savedVersion,
+		if !allowTaskWrites || hasBidReceipt(m.entity) || len(m.server.callTaskWrites.fieldsSince(m.id, m.savedVersion,
 			persistedEntityVersion(row), digest, false, func(d string) bool { return d == m.savedDigest })) == 0 {
 			return false
 		}
 		m.savedDigest = digest
-		m.savedVersion = persistedEntityVersion(row)
 	}
-	if hasBidReceipt(m.entity) {
-		m.savedVersion = persistedEntityVersion(row)
-	}
+	m.savedVersion = persistedEntityVersion(row)
 	return true
 }
 

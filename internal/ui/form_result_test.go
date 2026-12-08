@@ -164,6 +164,9 @@ func TestResultFormCanKeepDirtySourceOpen(t *testing.T) {
 	if !resp.OK || resp.ResultForm == nil || !resp.ResultForm.KeepSource || resp.Dirty == nil || !*resp.Dirty {
 		t.Fatalf("no retained result for dirty source: %+v", resp)
 	}
+	if resp.ResultForm.CloseSourceOnDismiss {
+		t.Fatal("existing keep-source callers must not close their card")
+	}
 	mini := resultProcessorEvent(t, s, proc, resp.ResultForm, "Номер", nil)
 	if !mini.OK || strings.Join(mini.Messages, "") != "saved name" {
 		t.Fatalf("result did not read the saved record: %+v", mini)
@@ -173,6 +176,27 @@ func TestResultFormCanKeepDirtySourceOpen(t *testing.T) {
 	})
 	if newCard.OK || newCard.ResultForm != nil {
 		t.Fatalf("unsaved card received a result context: %+v", newCard)
+	}
+}
+
+func TestResultFormCanCloseSourceOnDismiss(t *testing.T) {
+	s, ent, _ := resultTestServer(t)
+	ent.Forms[0].ProgramAST = mustParse(t, `
+Процедура Завершить()
+  ОткрытьФормуРезультата("Результат", Объект.Ссылка, "Документ", Истина, Истина);
+КонецПроцедуры
+`)
+	id := uuid.New()
+	if err := s.store.Upsert(context.Background(), ent.Name, id, map[string]any{"Наименование": "saved name"}, ent); err != nil {
+		t.Fatal(err)
+	}
+	resp := resultSourceEvent(t, s, ent, url.Values{
+		"_event": {"Нажатие"}, "_element": {"Завершить"}, "_id": {id.String()},
+		"Наименование": {"unsaved edit"},
+	})
+	if !resp.OK || resp.ResultForm == nil || !resp.ResultForm.KeepSource ||
+		!resp.ResultForm.CloseSourceOnDismiss || resp.Dirty == nil || !*resp.Dirty {
+		t.Fatalf("the result lost its request to check closing the source: %+v", resp)
 	}
 }
 
