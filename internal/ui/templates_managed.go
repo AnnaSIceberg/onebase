@@ -620,7 +620,7 @@ const tplManagedForm = `
     {{$clickAction := hasHandler . "Нажатие"}}
     {{$hotKey := ""}}{{if and (not $cmdRO) $clickAction}}{{$hotKey = normalizedFormHotkey .HotKey}}{{end}}
     <button type="button" class="btn btn-sm" style="background:#eef2ff;color:#3730a3;border:1px solid #c7d2fe;{{elLayout .}}"
-      {{if .AccessKey}}accesskey="{{.AccessKey}}" {{end}}{{if $hotKey}}data-ob-hotkey="{{$hotKey}}" aria-keyshortcuts="{{formHotkeyARIA $hotKey}}" title="{{$hotKey}}" {{end}}{{if $cmdRO}}disabled{{end}}{{if and (not $cmdRO) $clickAction}} data-ob-fire-click="{{.Name}}" data-ob-fire-tp="{{$tpName}}"{{end}}>
+      {{if .AccessKey}}accesskey="{{.AccessKey}}" {{end}}{{if $hotKey}}data-ob-hotkey="{{$hotKey}}" aria-keyshortcuts="{{formHotkeyARIA $hotKey}}" title="{{$hotKey}}" {{end}}{{if $cmdRO}}disabled{{end}}{{if and (not $cmdRO) $clickAction}} data-ob-fire-click="{{.Name}}" data-ob-fire-tp="{{$tpName}}"{{if .TableCurrentRow}} data-ob-table-current-row{{end}}{{end}}>
       {{fieldTitleRU .TitleMap .Name}}
     </button>
     {{end}}
@@ -632,7 +632,7 @@ const tplManagedForm = `
   {{if not $tpReadOnly}}<div class="ob-grid-validation" role="alert" data-ob-grid-validation="{{t (str $ctx.Lang) "Строка {row}, «{column}». Значение не выбрано из списка."}}" hidden></div>{{end}}
   <div id="sg-{{$tpName}}" class="ob-grid{{tableHeaderClass $el}}" style="{{tpGridCSS $tableLayout (len $tpRows)}}{{tableHeaderVars $el}}"
        data-sg-tp="{{$tpName}}"
-       data-sg-el="{{$el.Name}}"{{if $el.HideTotals}} data-sg-hide-totals="1"{{end}}{{if and (not $ctx.LegacyEntityUI) $el.GridRowHeight}} data-sg-row-height="{{$el.GridRowHeight}}"{{end}}{{if $el.RowNumbers}} data-sg-row-numbers="1"{{end}}{{if $el.WrapHeaders}} data-sg-wrap-headers="1"{{end}}{{with $el.TotalsCaption}} data-sg-totals-caption="{{.}}"{{end}}{{if $tableLayout.FitWindow}}
+       data-sg-el="{{$el.Name}}"{{if and $el.GridAddOnEmptyClick $rowActions (not $tpReadOnly) (not $el.GridPickRowsOnly)}} data-sg-add-on-empty-click="1"{{end}}{{if $el.HideTotals}} data-sg-hide-totals="1"{{end}}{{if and (not $ctx.LegacyEntityUI) $el.GridRowHeight}} data-sg-row-height="{{$el.GridRowHeight}}"{{end}}{{if $el.RowNumbers}} data-sg-row-numbers="1"{{end}}{{if $el.WrapHeaders}} data-sg-wrap-headers="1"{{end}}{{with $el.TotalsCaption}} data-sg-totals-caption="{{.}}"{{end}}{{if $tableLayout.FitWindow}}
        data-ob-fit-grid="1"{{end}}
        data-sg-path="{{elPath $ctx $el}}"
        {{with gridLayoutAttr $ctx $el.Name}}data-sg-layout="{{.}}"{{end}}

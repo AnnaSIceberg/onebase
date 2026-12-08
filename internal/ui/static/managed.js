@@ -3811,6 +3811,15 @@ async function obFireManagedClick(button, imageSelected) {
     // A table command can depend on the row selected just before the click.
     var grid = table && (window._obGrids || {})[table];
     if (grid && grid.flushRowActivation) await grid.flushRowActivation();
+    if (grid && button.hasAttribute('data-ob-table-current-row')) {
+      var active = grid.grid.getActiveCell();
+      var item = active && grid.dataView.getItem(active.row);
+      if (item) {
+        var items = grid.dataView.getItems().slice().sort(function(a, b) { return (a._ord || 0) - (b._ord || 0); });
+        var index = items.indexOf(item);
+        if (index >= 0) params._tp_row = String(index);
+      }
+    }
     await window.obFire(button.getAttribute('data-ob-fire-click') || '', 'Нажатие', params);
   } finally {
     if (singleFlight) button.removeAttribute('aria-busy');
@@ -6389,6 +6398,14 @@ function obGridColumnWidths(columns) {
     if (!readOnly) {
       div.addEventListener("mousedown", function() { rememberActiveGrid(tpName); }, true);
       div.addEventListener("focusin", function() { rememberActiveGrid(tpName); });
+      if (div.getAttribute("data-sg-add-on-empty-click") === "1") {
+        div.addEventListener("click", function(e) {
+          var target = e.target;
+          if (!target || !target.classList ||
+              !(target.classList.contains("slick-viewport") || target.classList.contains("grid-canvas"))) return;
+          window.obGridAddRow(tpName);
+        });
+      }
     }
 
    try {

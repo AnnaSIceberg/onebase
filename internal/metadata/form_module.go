@@ -354,6 +354,12 @@ type FormElement struct {
 	RowNumbers       bool              `yaml:"row_numbers,omitempty"`
 	WrapHeaders      bool              `yaml:"wrap_headers,omitempty"`
 	TotalsCaption    string            `yaml:"totals_caption,omitempty"`
+	// GridAddOnEmptyClick включает добавление щелчком в свободной области.
+	// В обработках пустые строки такой сетки сохраняются как черновики.
+	GridAddOnEmptyClick bool `yaml:"grid_add_on_empty_click,omitempty"`
+	// TableCurrentRow передаёт активную строку команде SlickGrid.
+	TableCurrentRow bool `yaml:"table_current_row,omitempty"`
+
 	// TextColor — цвет текста поля ввода или надписи (подпись и значение,
 	// у нередактируемого поля тоже); цвет проверяет csssafe.Color, как у
 	// background. Importance — смысловое выделение вместо конкретного цвета:
