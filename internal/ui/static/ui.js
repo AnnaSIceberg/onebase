@@ -4257,6 +4257,9 @@ function obClaimMessage(id, recentHistory) {
   var sharedIDs;
   try { sharedIDs = JSON.parse(localStorage.getItem('obPopupMessageIDs') || '[]'); } catch (e) {}
   var alreadyShown = Array.isArray(sharedIDs) && sharedIDs.indexOf(id) !== -1;
+  // A poll may see a command's message before its form response arrives.
+  // Claim it in this window only when it is actually shown here.
+  if (recentHistory && alreadyShown) return false;
   ids.push(id);
   // The store keeps 200 entries. Retain twice that many recent receipts.
   if (ids.length > 400) ids.splice(0, ids.length - 400);
@@ -4265,7 +4268,7 @@ function obClaimMessage(id, recentHistory) {
     sharedIDs.push(id);
     try { localStorage.setItem('obPopupMessageIDs', JSON.stringify(sharedIDs.slice(-400))); } catch (e) {}
   }
-  return !(recentHistory && alreadyShown);
+  return true;
 }
 window.obClaimMessage = obClaimMessage;
 // obToast — всплывающая плашка вверху справа, общий контейнер с плашками

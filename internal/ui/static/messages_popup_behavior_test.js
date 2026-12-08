@@ -69,7 +69,10 @@ test('сообщение из ответа формы не повторяетс�
   const reports = sandbox(10, storage).ctx;
   assert.equal(editor.obClaimMessage('detail-edit'), true);
   assert.equal(reports.obClaimMessage('detail-edit', true), false);
+  assert.equal(reports.obClaimMessage('detail-edit', true), false);
+  assert.equal(reports.obClaimMessage('detail-edit'), true);
   assert.equal(reports.obClaimMessage('detail-edit'), false);
+  assert.equal(reports.obClaimMessage('detail-edit', true), false);
   assert.equal(reports.obClaimMessage('unread-background-result', true), true);
   assert.equal(editor.obClaimMessage('unread-background-result'), true);
   assert.equal(editor.obClaimMessage('new-detail-edit'), true);
