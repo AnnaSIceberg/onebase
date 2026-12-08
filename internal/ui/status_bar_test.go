@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -281,4 +282,15 @@ func mountedStatusBarTestServer(t *testing.T, s *Server) *httptest.Server {
 	server := httptest.NewServer(router)
 	t.Cleanup(func() { s.CloseEventStreams(); server.Close(); s.Close() })
 	return server
+}
+
+func TestStatusBarBehaviorInNode(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	cmd := exec.Command(node, "--test", "static/status_bar_behavior_test.js") //nolint:gosec // test-only executable resolved by exec.LookPath
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("node status bar behavior test: %v\n%s", err, output)
+	}
 }
