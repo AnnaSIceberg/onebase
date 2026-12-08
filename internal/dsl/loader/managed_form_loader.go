@@ -182,11 +182,14 @@ func (mfl *ManagedFormLoader) LoadFormFile(yamlPath, entityName string) (*metada
 type formYAMLDoc struct {
 	Schema string `yaml:"schema"`
 	Form   struct {
-		Name                   string                        `yaml:"name"`
-		Kind                   string                        `yaml:"kind"`
-		Entity                 string                        `yaml:"entity"`
-		TitleProc              string                        `yaml:"title_proc"`
-		CloseConfirmation      string                        `yaml:"close_confirmation"`
+		Name      string `yaml:"name"`
+		Kind      string `yaml:"kind"`
+		Entity    string `yaml:"entity"`
+		TitleProc string `yaml:"title_proc"`
+
+		CloseConfirmation              string `yaml:"close_confirmation"`
+		CloseResumeAfterTransportError bool   `yaml:"close_resume_after_transport_error"`
+
 		InstanceContext        bool                          `yaml:"instance_context"`
 		RetainInstanceOnReload bool                          `yaml:"retain_instance_on_reload"`
 		EditPresenceRegister   string                        `yaml:"edit_presence_register"`
@@ -264,12 +267,15 @@ func (mfl *ManagedFormLoader) parseYAML(data []byte, entityNameFallback string) 
 	}
 
 	form := &metadata.FormModule{
-		EntityName:             entity,
-		Name:                   doc.Form.Name,
-		Kind:                   doc.Form.Kind,
-		LayoutKind:             metadata.FormLayoutManaged,
-		TitleProc:              doc.Form.TitleProc,
-		CloseConfirmation:      doc.Form.CloseConfirmation,
+		EntityName: entity,
+		Name:       doc.Form.Name,
+		Kind:       doc.Form.Kind,
+		LayoutKind: metadata.FormLayoutManaged,
+		TitleProc:  doc.Form.TitleProc,
+
+		CloseConfirmation:              doc.Form.CloseConfirmation,
+		CloseResumeAfterTransportError: doc.Form.CloseResumeAfterTransportError,
+
 		InstanceContext:        doc.Form.InstanceContext,
 		RetainInstanceOnReload: doc.Form.RetainInstanceOnReload,
 		EditPresenceRegister:   strings.TrimSpace(doc.Form.EditPresenceRegister),
