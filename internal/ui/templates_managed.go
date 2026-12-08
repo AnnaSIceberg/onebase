@@ -1488,6 +1488,7 @@ main:has(#main-form .ob-equal-columns.ob-equal-columns-conditional)>.card,
   "closeServerNowMs" .FormCloseServerNowMS
   "closeMessages" $closeMessages
   "handlerCloseConfirmation" (eq .Form.CloseConfirmation "handler")
+  "callClosePassiveFields" .CallClosePassiveFields
   "initialDirty" .InitialDirty
   "docId" ""
   "autoOpen" (hasFormHandler .Form "ПриОткрытии")
@@ -1509,6 +1510,7 @@ main:has(#main-form .ob-equal-columns.ob-equal-columns-conditional)>.card,
   "closeServerNowMs" .FormCloseServerNowMS
   "closeMessages" $closeMessages
   "handlerCloseConfirmation" (eq .Form.CloseConfirmation "handler")
+  "callClosePassiveFields" .CallClosePassiveFields
   "initialDirty" .InitialDirty
   "docId" .ID
   "autoOpen" (hasFormHandler .Form "ПриОткрытии")
