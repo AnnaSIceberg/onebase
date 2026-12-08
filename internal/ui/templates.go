@@ -35,6 +35,7 @@ type managedTPColumnJSON struct {
 	PickElement     string `json:"pickElement,omitempty"`
 	OpenElement     string `json:"openElement,omitempty"`
 	ActivateElement string `json:"activateElement,omitempty"`
+	SelectElement   string `json:"selectElement,omitempty"`
 	OpenLabel       string `json:"openLabel,omitempty"`
 	// RefMarked — ключ choice_show_deleted реквизита: "1"/"0", пусто — правило по месту.
 	RefMarked   string `json:"refMarked,omitempty"`
@@ -1652,6 +1653,9 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 				})
 				if el := column.Element; el != nil && strings.TrimSpace(el.Handlers[metadata.FormEventOnCellActivated]) != "" {
 					cols[len(cols)-1].ActivateElement = el.Name
+				}
+				if el := column.Element; field.Type == metadata.FieldTypeNumber && el != nil && strings.TrimSpace(el.Handlers[metadata.FormEventOnChoice]) != "" {
+					cols[len(cols)-1].SelectElement = el.Name
 				}
 				if el := column.Element; field.RefEntity != "" && el != nil {
 					if strings.TrimSpace(el.Handlers[metadata.FormEventStartChoice]) != "" {
