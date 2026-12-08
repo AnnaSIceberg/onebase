@@ -622,6 +622,47 @@ func TestCaptureFormClosePanicReturnsExactStoredReplay(t *testing.T) {
 	}
 }
 
+func TestCloseIntentPanicRecoveryDistinguishesBeforeCloseSideEffects(t *testing.T) {
+	for _, handlerStarted := range []bool{false, true} {
+		t.Run(fmt.Sprintf("handler-started-%t", handlerStarted), func(t *testing.T) {
+			srv := &Server{closeIntents: newFormCloseReplayLedger()}
+			hash := sha256.Sum256([]byte("exact discarded snapshot"))
+			reservation, _, err := srv.closeIntents.reserve(t.Context(), "user", "key", hash)
+			if err != nil {
+				t.Fatal(err)
+			}
+			inv := &formCloseInvocation{
+				intentID: uuid.NewString(), mode: "discard", reservation: reservation,
+				closeHandlerStarted: handlerStarted,
+			}
+			first := httptest.NewRecorder()
+			srv.captureFormCloseResponse(first, httptest.NewRequest(http.MethodPost, "/close", nil), inv, func(http.ResponseWriter) {
+				panic("injected close-check panic")
+			})
+			if first.Code != http.StatusInternalServerError {
+				t.Fatalf("first close response: %d", first.Code)
+			}
+			_, replay, err := srv.closeIntents.reserve(t.Context(), "user", "key", hash)
+			if err != nil || replay == nil {
+				t.Fatalf("panic result missing from ledger: replay=%v err=%v", replay, err)
+			}
+			rec := httptest.NewRecorder()
+			writeFormCloseReplay(rec, *replay)
+			response := decodeCloseIntentResponse(t, rec)
+			if rec.Code != http.StatusConflict || response.Close == nil || response.Close.RetryableFailure == handlerStarted {
+				t.Fatalf("unexpected panic recovery: code=%d body=%s", rec.Code, rec.Body.String())
+			}
+
+			rec = httptest.NewRecorder()
+			writeFormCloseReplay(rec, sanitizeFormCloseReplay(&formCloseInvocation{authorizationChanged: true}, *replay))
+			response = decodeCloseIntentResponse(t, rec)
+			if response.Close == nil || response.Close.RetryableFailure {
+				t.Fatalf("permission change permitted a fresh check: %s", rec.Body.String())
+			}
+		})
+	}
+}
+
 func TestCaptureFormCloseAccessCheckFailureIsIdentityFreeReconcile(t *testing.T) {
 	srv := &Server{closeIntents: newFormCloseReplayLedgerWithLimits(4096, 8192)}
 	hash := sha256.Sum256([]byte("access failure"))

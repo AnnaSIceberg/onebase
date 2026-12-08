@@ -1510,6 +1510,7 @@ main:has(#main-form .ob-equal-columns.ob-equal-columns-conditional)>.card,
   "closeServerNowMs" .FormCloseServerNowMS
   "closeMessages" $closeMessages
   "handlerCloseConfirmation" (eq .Form.CloseConfirmation "handler")
+  "closeResumeAfterTransportError" .Form.CloseResumeAfterTransportError
   "callClosePassiveFields" .CallClosePassiveFields
   "initialDirty" .InitialDirty
   "docId" .ID

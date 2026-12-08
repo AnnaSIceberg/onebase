@@ -19,6 +19,7 @@ form:
     ru: "Контрагент"
   original_id: "0"
   auto_save_settings: true
+  close_resume_after_transport_error: true
   vertical_scroll: auto
 
 attributes:
@@ -78,6 +79,9 @@ func TestManagedFormLoader_ParseYAML(t *testing.T) {
 	form, err := mfl.LoadFormFile(yamlPath, "Контрагенты")
 	if err != nil {
 		t.Fatalf("LoadFormFile: %v", err)
+	}
+	if !form.CloseResumeAfterTransportError {
+		t.Error("close_resume_after_transport_error was not loaded")
 	}
 
 	if form.Name != "ФормаОбъекта" {

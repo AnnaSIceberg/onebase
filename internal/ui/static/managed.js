@@ -2269,7 +2269,7 @@ window.obManagedApplyHints = obManagedApplyHints;
 	  flash(closeMessage('reloadRequired', 'Результат уже сохранён. Скопируйте текущие правки и перезагрузите форму перед продолжением.'), 'err');
 	  return Promise.resolve();
 	}
-	if (closePending || retryableClose ||
+	if (closePending || closeRecoveryBlocksFormEvents() ||
         (closeHandoffPending && (!beforePostOwner || beforePostOwner !== beforePostState)) ||
         (beforePostState && beforePostOwner !== beforePostState)) {
 	  flash(closeMessage('closePending', 'Сначала завершите или восстановите проверку закрытия формы.'), 'err');
@@ -2474,6 +2474,9 @@ window.obManagedApplyHints = obManagedApplyHints;
   // correlated terminal response arrives, the server has recorded it in the
   // replay ledger and another explicit close attempt needs a fresh UUID.
   var retryableClose = null;
+  function closeRecoveryBlocksFormEvents(){
+    return !!retryableClose && !retryableClose.resumeEditing;
+  }
 	var reloadRequired = false;
   // A successful native POST replaces this document only after its response.
   // During that wait the old /new snapshot must never be sent by an idle tick.
@@ -2497,7 +2500,7 @@ window.obManagedApplyHints = obManagedApplyHints;
     var form = document.getElementById('main-form');
     var fileSubmitPending = form && typeof obManagedFileSubmitPending !== 'undefined' && obManagedFileSubmitPending.has(form);
     return nativeSubmitPending || nativeSubmitEvents.some(function(e){ return !e.defaultPrevented; }) ||
-      fileSubmitPending || formEventPendingCount > 0 || !!closePending || !!retryableClose || closeHandoffPending ||
+      fileSubmitPending || formEventPendingCount > 0 || !!closePending || closeRecoveryBlocksFormEvents() || closeHandoffPending ||
       !!beforePostState || reloadRequired || formEventWriteUnknown || manualReconcileRequired;
   };
 	var CLOSE_EPOCH = cfg.closeEpoch == null ? '' : String(cfg.closeEpoch);
@@ -2977,22 +2980,35 @@ window.obManagedApplyHints = obManagedApplyHints;
 	  mode = String(envelope.mode || 'discard');
 	  reason = String(envelope.reason || 'close');
 	  function rememberRetry(){
+		// Keep the original UUID even when the form can take commands again.
+		// New records, saves and answers to a close question stay fenced.
+		var resumeEditing = pendingRetry ? pendingRetry.resumeEditing :
+		  cfg.closeResumeAfterTransportError === true && mode === "discard" &&
+		  !!envelope.recordId && !options.__questionExtra && !previousSave;
 		retryableClose = {
 		  key: snapshotKey, intentId: intentID, body: body.toString(),
 		  mode: previousSave ? previousSave.mode : mode, reason: reason, envelope: Object.assign({}, envelope),
-		  savedResult: previousSave || null
+		  savedResult: previousSave || null, resumeEditing: resumeEditing
 		};
 	  }
 
       var controller = typeof AbortController === 'function' ? new AbortController() : null;
-      var timer = setTimeout(function(){ if (controller) controller.abort(); }, Math.max(1000, CLOSE_TIMEOUT_MS));
+      var timer;
       var retryIntentAfterFailure = true;
       try {
         // The retry key stays exact. Only the final local removal check
         // may disregard an integration update to the operator call display.
         var closeEditRevision = formEditState.revision;
         var callSnapshot = callCloseBusinessSnapshot(body);
-        var response = await fetch(CLOSE_URL, {
+        var deadline = new Promise(function(_, reject){
+          timer = setTimeout(function(){
+            var error = new Error("close response deadline");
+            error.name = "AbortError";
+            reject(error);
+            if (controller) controller.abort();
+          }, Math.max(1000, CLOSE_TIMEOUT_MS));
+        });
+        var transport = fetch(CLOSE_URL, {
           method: 'POST', body: body,
 		  // Lifecycle metadata never enters the form body: `_close_*` are legal
 		  // user field names. Fixed headers form a collision-free recovery envelope
@@ -3014,16 +3030,18 @@ window.obManagedApplyHints = obManagedApplyHints;
 			'X-OneBase-Close-Schema': String(envelope.schema || '')
 		  },
           credentials: 'same-origin', signal: controller ? controller.signal : undefined
+        }).then(async function(response){
+          try { return {response: response, data: await response.json()}; }
+          catch (parseErr) {
+            if (parseErr && parseErr.name === "AbortError") throw parseErr;
+            // A malformed proxy response cannot prove that the close did not run.
+            throw new Error(closeMessage('invalidResponse', 'Сервер вернул некорректный ответ при проверке закрытия.'));
+          }
         });
-        var data;
-        try { data = await response.json(); }
-        catch (parseErr) {
-		  // Without a valid correlated JSON envelope the client cannot know
-		  // whether a save committed. Preserve the UUID for exact replay even
-		  // when a proxy returned truncated HTML/SyntaxError.
-		  retryIntentAfterFailure = true;
-          throw new Error(closeMessage('invalidResponse', 'Сервер вернул некорректный ответ при проверке закрытия.'));
-        }
+        var reply = await Promise.race([transport, deadline]);
+        clearTimeout(timer);
+        var response = reply.response;
+        var data = reply.data;
         if (!data || typeof data !== 'object' || !data.close || String(data.close.intentId || '') !== intentID) {
 		  rememberRetry();
           flash(closeMessage('correlationMismatch', 'Ответ закрытия не совпал с запросом. Форма оставлена открытой.'), 'err');
@@ -3127,6 +3145,14 @@ window.obManagedApplyHints = obManagedApplyHints;
 		  setManagedFormDirty(true);
           flash(closeMessage('formChanged', 'Форма изменилась во время проверки закрытия. Повторите закрытие.'), 'err');
           return {allowed: false, intentId: intentID, error: 'form-changed'};
+        }
+        if (pendingRetry && pendingRetry.resumeEditing &&
+            response.status === 409 && data.close.retryableFailure === true &&
+            data.ok !== true && data.close.allowed !== true && data.close.saved !== true &&
+            closeEditRevision === formEditState.revision) {
+          // The ledger confirmed a technical failure before the close handler.
+          // Reuse the operator's click only for the unchanged snapshot.
+          return continueClose(Object.assign({}, options, {mode: requestedMode}));
         }
         applyCloseResponse(data);
 		if (data.close && data.close.saved === true) {
