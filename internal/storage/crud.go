@@ -279,7 +279,7 @@ func (db *DB) upsertInTx(ctx context.Context, entityName string, id uuid.UUID, f
 	// required-поля, update — не стереть их пропущенным ключом. Провизорная
 	// вставка перед OnWrite исключена; финальный UpsertPreserveVersion проверит
 	// уже дополненный хуком объект в той же транзакции.
-	effectiveFields := effectiveEntityValues(entity, oldRow, fields)
+	effectiveFields := effectiveEntityValues(entity, oldRow, fields, stageModeFromCtx(ctx).Source != StageSourceExchange)
 	if options.validateRequired {
 		// effectiveFields is the complete persisted snapshot for both create and
 		// update, so every required field must now be present. The only incomplete
@@ -1768,10 +1768,13 @@ func fieldValueDialect(d Dialect, f metadata.Field, fields map[string]any) (any,
 // local/DSL write must instead surface ErrReferenceTypeMismatch to its caller.
 func fieldValueForWrite(ctx context.Context, d Dialect, f metadata.Field, fields map[string]any) (any, error) {
 	value, err := fieldValueDialect(d, f, fields)
-	if err != nil && stageModeFromCtx(ctx).Source == StageSourceExchange {
-		return nil, nil
+	if stageModeFromCtx(ctx).Source == StageSourceExchange {
+		if err != nil {
+			return nil, nil
+		}
+		return value, nil
 	}
-	return value, err
+	return f.CleanWriteValue(value), err
 }
 
 func isNilReferenceValue(v any) bool {
