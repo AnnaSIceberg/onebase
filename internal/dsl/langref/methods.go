@@ -1234,6 +1234,14 @@ var methodDescriptors = []Descriptor{
 		Doc:       "Возвращает значение заголовка ответа по имени (пустая строка, если нет).",
 	},
 
+	{
+		Name: "секунддоповтора", Display: "СекундДоПовтора", Aliases: []string{"RetryAfterSeconds"},
+		Kind: KindMethod, Object: "HTTPОтвет",
+		Signature: "HTTPОтвет.СекундДоПовтора()",
+		Returns:   "число",
+		Doc:       "Число секунд по Retry-After (секунды или HTTP-дата), либо -1 при отсутствующем или неверном заголовке.",
+	},
+
 	// ─── HTTPСервисОтвет ─────────────────────────────────────────────────────
 	{
 		Name: "получитьтелокакстроку", Display: "ПолучитьТелоКакСтроку", Aliases: []string{"GetBodyAsString"},
