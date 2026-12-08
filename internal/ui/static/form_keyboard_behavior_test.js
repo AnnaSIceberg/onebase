@@ -8,6 +8,9 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const source = fs.readFileSync('static/managed.js', 'utf8');
+const activationStart = source.indexOf('function obManagedVtActivationRow(');
+const activationEnd = source.indexOf('function obManagedVtRowActivated(', activationStart);
+assert.ok(activationStart >= 0 && activationEnd > activationStart);
 const start = source.indexOf('var obAutofocusDone = null;');
 const end = source.indexOf('window.obFormKeyboard = obFormKeyboard;', start);
 assert.ok(start >= 0 && end > start, 'managed.js: блок клавиатуры формы не найден');
@@ -21,7 +24,11 @@ function control(name, opts) {
     setAttribute: (k, v) => attrs.set(k, String(v)),
     hasAttribute: (k) => attrs.has(k),
     removeAttribute: (k) => attrs.delete(k),
-    closest: (sel) => (opts.inTable && /tp-table|data-ob-table-readonly/.test(sel) ? {} : null),
+    matches: (sel) => (sel === 'input[readonly]:not([disabled])' && el.readOnly && !el.disabled),
+    closest: (sel) => {
+      if (sel.startsWith('tbody[data-ob-vt-activate]')) return opts.selectableRow ? {} : null;
+      return opts.inTable && /tp-table|data-ob-table-readonly/.test(sel) ? {} : null;
+    },
     focus() { ctx.document.activeElement = el; el.focused = true; },
   };
   return el;
@@ -36,7 +43,7 @@ function run(controls, formAttrs) {
   };
   ctx = { document: { body: {}, activeElement: null, getElementById: (id) => (id === 'main-form' ? form : null) } };
   ctx.document.activeElement = ctx.document.body;
-  vm.runInNewContext(source.slice(start, end) + '\nthis.obFormKeyboard = obFormKeyboard;', ctx);
+  vm.runInNewContext(source.slice(activationStart, activationEnd) + source.slice(start, end) + '\nthis.obFormKeyboard = obFormKeyboard;', ctx);
   ctx.obFormKeyboard(false);
 }
 
@@ -95,4 +102,14 @@ test('table navigation buttons leave Tab but stay enabled; commands and autofocu
   ctx.obFormKeyboard(true);
   assert.equal(ctx.document.activeElement, first);
   assert.equal(card.getAttribute('data-ob-tab-orig'), 'null');
+});
+
+test('Tab допускает доступную строку выбора и пропускает заблокированную', () => {
+  const result = control('vt.Результаты.0.Улица', { readOnly: true, selectableRow: true });
+  const blocked = control('vt.Результаты.1.Улица', { readOnly: true, disabled: true, selectableRow: true });
+  const output = control('vt.История.0.Улица', { readOnly: true });
+  run([result, blocked, output], { 'data-ob-tab-skip-readonly': '1' });
+  assert.equal(result.getAttribute('tabindex'), null);
+  assert.equal(blocked.getAttribute('tabindex'), '-1');
+  assert.equal(output.getAttribute('tabindex'), '-1');
 });
