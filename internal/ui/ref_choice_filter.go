@@ -556,8 +556,8 @@ func (s *Server) choiceRefVisible(ctx context.Context, target *metadata.Entity, 
 // значение колонки так же, как отбор по замаскированному реквизиту шапки
 // (выдача и total отвечают на вопрос «есть ли строка с этой ссылкой»), поэтому
 // правило то же: закрыта — пустая выдача. Решение считает общий
-// access.ClientFieldDecisions: политика на «<ТЧ>.<Колонка>» или на «<ТЧ>» целиком и
-// pii/report_pii колонки — по тем же правилам голосования ролей, что у шапки
+// access.FieldDecisions: политика на «<ТЧ>.<Колонка>» или на «<ТЧ>» целиком и
+// pii: true колонки — по тем же правилам голосования ролей, что у шапки
 // (молчащая роль маскирует ПДн, явный read: full открывает).
 func (s *Server) choiceTablePartMasked(ctx context.Context, target *metadata.Entity, fieldName string) bool {
 	tpName, columnName, isTablePart := strings.Cut(fieldName, ".")
@@ -569,10 +569,10 @@ func (s *Server) choiceTablePartMasked(ctx context.Context, target *metadata.Ent
 		return false // такое условие отвергнет SQL-компилятор
 	}
 	path := tp.Name + "." + column.Name
-	field := *column
-	field.Name = path
-	meta := &metadata.Entity{Name: target.Name, Kind: target.Kind, Fields: []metadata.Field{field}}
-	decisions := access.ClientFieldDecisions(auth.UserFromContext(ctx), string(target.Kind), target.Name, meta)
+	meta := &metadata.Entity{Name: target.Name, Kind: target.Kind, Fields: []metadata.Field{{
+		Name: path, Type: column.Type, RefEntity: column.RefEntity, PII: column.PII,
+	}}}
+	decisions := access.FieldDecisions(auth.UserFromContext(ctx), string(target.Kind), target.Name, meta)
 	return choiceAttrMasked(decisions, path) || choiceAttrMasked(decisions, tp.Name)
 }
 

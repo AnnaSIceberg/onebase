@@ -162,7 +162,7 @@ func (s *Server) dslFieldMasked(ctx context.Context, entity *metadata.Entity, fi
 		return true
 	}
 	decision, ok := s.fieldDecisions(ctx, entity)[canonicalDSLField(entity, field)]
-	if !ok || !decision.Masked() {
+	if !ok || !decision.Masked() || decision.ClientConditional() {
 		return false
 	}
 	if access.IsReportOutput(ctx) {

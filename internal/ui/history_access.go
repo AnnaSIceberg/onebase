@@ -50,7 +50,8 @@ func (s *Server) loadAuthorizedRecordHistory(w http.ResponseWriter, r *http.Requ
 		s.serverError(w, r, err)
 		return nil, false
 	}
-	entries, full := redactAuditEntries(s.fieldDecisions(ctx, entity), entity, entries)
+	decisions := access.ClientHistoryDecisions(s.fieldDecisions(ctx, entity), row, entries)
+	entries, full := redactAuditEntries(decisions, entity, entries)
 	s.enrichAuditEntries(ctx, entity, entries, full)
 	return entries, true
 }
