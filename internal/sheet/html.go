@@ -109,7 +109,11 @@ td:has(a[data-sheet-reference]):hover{cursor:pointer;box-shadow:inset 0 0 0 100v
 	sb.WriteString(`
 </style>
 </head>
-<body>
+<body`)
+	if d.ViewHeaderStart > 0 {
+		sb.WriteString(` class="sheet-viewport"`)
+	}
+	sb.WriteString(`>
 <div class="doc-toolbar`)
 	if opts.CompactToolbar {
 		sb.WriteString(" doc-toolbar-compact")

@@ -341,6 +341,8 @@ func (d *SpreadsheetDocument) Set(field string, v any) {
 		d.Doc.FreezeRows = int(toFloatOr0(v))
 	case "фиксацияслева", "fixedleft":
 		d.Doc.FreezeCols = int(toFloatOr0(v))
+	case "началошапкипросмотра", "viewheaderstart":
+		d.Doc.ViewHeaderStart = int(toFloatOr0(v))
 	case "количествострокотчета", "reportrowcount":
 		value, ok := toFloat(v)
 		count := int(value)

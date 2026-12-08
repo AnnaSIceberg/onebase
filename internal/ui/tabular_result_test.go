@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"embed"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -453,5 +454,118 @@ func TestTabularResultProcedureForReportVariant(t *testing.T) {
 		if report.ResultProc != originalResultProc {
 			t.Fatal("variant modified the shared report")
 		}
+	})
+}
+
+func TestLargeTabularResultsPreserveOpenExports(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		s, user, small := tabularFixture(t, db)
+		big := &reportpkg.Report{Name: "LargeSheet", Title: "Large sheet", ResultProc: "Build", TabularViewCells: 250000}
+		user.Roles[0].Permissions.Reports[big.Name] = []string{"run"}
+		ordinary := mustParse(t, "Функция Build()\nД=Новый ТабличныйДокумент;\nД.Ячейка(1,1).Значение=42;\nВозврат Д;\nКонецФункции")
+		large := mustParse(t, "Функция Build()\nД=Новый ТабличныйДокумент;\nД.Ячейка(8000,30).Значение=42;\nВозврат Д;\nКонецФункции")
+		s.reg.Load(runtime.LoadOptions{Reports: []*reportpkg.Report{small, big}, Programs: map[string]*ast.Program{small.Name: ordinary, big.Name: large}})
+		first := tabularHTTP(s, user, "ordinary-session", "POST", "/ui/report/"+small.Name, nil)
+		if first.Code != http.StatusSeeOther {
+			t.Fatal(first.Code, first.Body.String())
+		}
+		var firstLargeURL string
+		for n := 0; n < 7; n++ {
+			view := tabularHTTP(s, user, fmt.Sprintf("other-session-%d", n), "POST", "/ui/report/"+big.Name, nil)
+			if n < 3 {
+				if view.Code != http.StatusSeeOther {
+					t.Fatal(view.Code, view.Body.String())
+				}
+				if n == 0 {
+					firstLargeURL = view.Header().Get("Location") + "/xlsx"
+				}
+				continue
+			}
+			if view.Code != http.StatusServiceUnavailable || !strings.Contains(view.Body.String(), "предел хранения больших отчётов") {
+				t.Fatal(view.Code, view.Body.String())
+			}
+		}
+		if download := tabularHTTP(s, user, "ordinary-session", "GET", first.Header().Get("Location")+"/xlsx", nil); download.Code != http.StatusOK {
+			t.Fatal(download.Code, download.Body.String())
+		}
+		if download := tabularHTTP(s, user, "other-session-0", "GET", firstLargeURL, nil); download.Code != http.StatusOK {
+			t.Fatal(download.Code, download.Body.String())
+		}
+	})
+}
+
+func TestRejectedMixedWorkbookPreservesOpenExcel(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		s, user, small := tabularFixture(t, db)
+		big := &reportpkg.Report{Name: "LargeSheet", Title: "Large sheet", ResultProc: "Build", TabularViewCells: 250000}
+		mixed := &reportpkg.Report{Name: "MixedBook", Title: "Mixed workbook", ResultProc: "Build", TabularViewCells: 250000}
+		user.Roles[0].Permissions.Reports[big.Name] = []string{"run"}
+		user.Roles[0].Permissions.Reports[mixed.Name] = []string{"run"}
+		ordinary := mustParse(t, "Функция Build()\nД=Новый ТабличныйДокумент;\nД.Ячейка(1,1).Значение=42;\nВозврат Д;\nКонецФункции")
+		large := mustParse(t, "Функция Build()\nД=Новый ТабличныйДокумент;\nД.Ячейка(8000,30).Значение=42;\nВозврат Д;\nКонецФункции")
+		mixedProgram := mustParse(t, `Функция Build()
+Книга = Новый КнигаТабличныхДокументов;
+Малый = Новый ТабличныйДокумент;
+Малый.Ячейка(1, 1).Значение = 42;
+Книга.ДобавитьЛист("Малый", Малый);
+Большой = Новый ТабличныйДокумент;
+Большой.Ячейка(8000, 30).Значение = 42;
+Книга.ДобавитьЛист("Большой", Большой);
+Возврат Книга;
+КонецФункции`)
+		s.reg.Load(runtime.LoadOptions{Reports: []*reportpkg.Report{small, big, mixed}, Programs: map[string]*ast.Program{small.Name: ordinary, big.Name: large, mixed.Name: mixedProgram}})
+		var firstURL string
+		for n := 0; n < 16; n++ {
+			view := tabularHTTP(s, user, fmt.Sprintf("ordinary-%d", n), "POST", "/ui/report/"+small.Name, nil)
+			if view.Code != http.StatusSeeOther {
+				t.Fatal(view.Code, view.Body.String())
+			}
+			if n == 0 {
+				firstURL = view.Header().Get("Location") + "/xlsx"
+			}
+		}
+		var firstLargeToken string
+		for n := 0; n < 3; n++ {
+			view := tabularHTTP(s, user, fmt.Sprintf("large-%d", n), "POST", "/ui/report/"+big.Name, nil)
+			if view.Code != http.StatusSeeOther {
+				t.Fatal(view.Code, view.Body.String())
+			}
+			if n == 0 {
+				firstLargeToken = strings.TrimPrefix(view.Header().Get("Location"), "/ui/tabular/")
+			}
+		}
+		before := tabularHTTP(s, user, "ordinary-0", "GET", firstURL, nil)
+		if before.Code != http.StatusOK {
+			t.Fatalf("ordinary Excel before rejected book: %d", before.Code)
+		}
+		rejected := tabularHTTP(s, user, "mixed", "POST", "/ui/report/"+mixed.Name, nil)
+		if rejected.Code != http.StatusServiceUnavailable || !strings.Contains(rejected.Body.String(), "предел хранения больших отчётов") {
+			t.Fatal(rejected.Code, rejected.Body.String())
+		}
+		if location := rejected.Header().Get("Location"); location != "" {
+			t.Fatalf("rejected workbook returned a result URL: %q", location)
+		}
+		after := tabularHTTP(s, user, "ordinary-0", "GET", firstURL, nil)
+		t.Logf("ordinary Excel before = %d, mixed book = %d, ordinary Excel after = %d", before.Code, rejected.Code, after.Code)
+		if after.Code != http.StatusOK {
+			t.Fatalf("ordinary Excel HTTP %d before and %d after the mixed book was refused with %d", before.Code, after.Code, rejected.Code)
+		}
+
+		// Once a large slot becomes available the same book publishes both sheets.
+		store := &s.tabularResults
+		store.mu.Lock()
+		store.items[firstLargeToken].expires = time.Now().Add(-time.Minute)
+		store.mu.Unlock()
+		accepted := tabularHTTP(s, user, "mixed", "POST", "/ui/report/"+mixed.Name, nil)
+		if accepted.Code != http.StatusOK ||
+			!strings.Contains(accepted.Body.String(), ">Малый</a>") ||
+			!strings.Contains(accepted.Body.String(), ">Большой</a>") {
+			t.Fatalf("admitted workbook did not provide both sheet links, HTTP %d", accepted.Code)
+		}
+		afterAdmission := tabularHTTP(s, user, "ordinary-0", "GET", firstURL, nil)
+		if afterAdmission.Code != http.StatusNotFound {
+			t.Fatalf("oldest ordinary result after accepted workbook: HTTP %d", afterAdmission.Code)
+		}
+		t.Logf("mixed book after large-slot expiry = %d, both sheets linked", accepted.Code)
 	})
 }

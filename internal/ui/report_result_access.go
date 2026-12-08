@@ -39,6 +39,10 @@ func (s *Server) writeTabularReportError(w http.ResponseWriter, r *http.Request,
 		http.Error(w, refused.message, http.StatusForbidden)
 		return
 	}
+	if errors.Is(err, errLargeTabularStoreFull) {
+		http.Error(w, errLargeTabularStoreFull.Error(), http.StatusServiceUnavailable)
+		return
+	}
 	http.Error(w, s.errText(r, err), reportResultErrorStatus(err))
 }
 
