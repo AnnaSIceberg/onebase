@@ -39,7 +39,7 @@ function statusBar() {
     getElementById() { return null; },
     addEventListener(name, fn) { this[name] = fn; },
   };
-  const window = {dispatchEvent() {}};
+  const window = {dispatchEvent() {}, addEventListener(name, fn) { this[name] = fn; }};
   window.top = window;
   vm.runInNewContext(source, {
     document, window, obCheckSessionResponse: () => true,
@@ -50,7 +50,7 @@ function statusBar() {
     },
   });
   const [, note, right, buttons] = document.body.children[0].children;
-  return {document, note, right, buttons, requests};
+  return {document, window, note, right, buttons, requests};
 }
 
 const ready = {visible: true, right: 'На линии', buttons: [{name: 'dnd'}]};
@@ -91,5 +91,18 @@ test('returning to the tab during an outstanding read starts no duplicate reques
 
   document.visibilitychange();
   assert.equal(requests.length, 2);
+  assert.equal(right.textContent, ready.right);
+});
+
+test('a confirmed background change refreshes immediately and supersedes a stale read', async () => {
+  const {document, window, right, requests} = statusBar();
+  await respond(requests[0], paused);
+  document.visibilitychange();
+  window['onebase:ui.обновитьСтрокуСостояния']();
+  assert.equal(requests.length, 2);
+  await respond(requests[1], {...paused, right: 'Устаревший статус'});
+  assert.equal(right.textContent, paused.right);
+  assert.equal(requests.length, 3);
+  await respond(requests[2], ready);
   assert.equal(right.textContent, ready.right);
 });

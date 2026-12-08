@@ -662,3 +662,68 @@ func TestPool_ОбщиеИсполнителиБерутНезависимыеВ
 		}
 	})
 }
+
+func TestPool_ОтложенныйВозвратОтделенОтОбщейОчереди(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		const isolated = "ВозвратПослеЗадачиФоном"
+		ctx := context.Background()
+		release := make(chan struct{})
+		finish := make(chan struct{})
+		exec := newFakeExec(func(ctx context.Context, params map[string]any) (string, error) {
+			var releaseSlot <-chan struct{}
+			switch params["stage"] {
+			case "general":
+				releaseSlot = release
+			case "first":
+				releaseSlot = finish
+			}
+			if releaseSlot != nil {
+				select {
+				case <-releaseSlot:
+				case <-ctx.Done():
+					return "", ctx.Err()
+				}
+			}
+			return params["stage"].(string), nil
+		})
+		cfg := testConfig(1)
+		cfg.IsolatedJobs = []string{isolated}
+		pool, _ := startPool(t, db, exec, cfg)
+
+		enqueue := func(name, stage string, delay time.Duration) storage.JobTask {
+			t.Helper()
+			job, created, err := pool.EnqueueAfter(ctx, name, map[string]any{"stage": stage}, "", delay)
+			if err != nil || !created {
+				t.Fatalf("постановка %s: created=%v err=%v", stage, created, err)
+			}
+			return job
+		}
+
+		general := enqueue("Обычная", "general", 0)
+		waitStatus(t, pool, general.ID, storage.JobTaskRunning)
+		retry := enqueue(isolated, "retry", 500*time.Millisecond)
+		first := enqueue(isolated, "first", 0)
+		if db.Dialect().Name() == "sqlite" {
+			waitStatus(t, pool, first.ID, storage.JobTaskPending)
+			close(release)
+		}
+		waitStatus(t, pool, first.ID, storage.JobTaskRunning)
+		result, err := pool.Task(ctx, retry.ID)
+		if err != nil || result.Status != storage.JobTaskPending || result.AvailableAt-result.CreatedAt != 500 {
+			t.Fatalf("неверная отсрочка: task=%+v err=%v", result, err)
+		}
+		if db.Dialect().Name() == "postgres" {
+			close(release)
+			waitStatus(t, pool, general.ID, storage.JobTaskDone)
+			// Общий исполнитель освободился, но изолированное задание остаётся
+			// в отдельной полосе, даже когда его отсрочка истекла.
+			time.Sleep(time.Until(time.UnixMilli(retry.AvailableAt).Add(60 * time.Millisecond)))
+			waitStatus(t, pool, retry.ID, storage.JobTaskPending)
+		}
+		close(finish)
+		finished := waitStatus(t, pool, retry.ID, storage.JobTaskDone)
+		if finished.StartedAt < retry.AvailableAt {
+			t.Fatalf("повтор начался до срока: %+v", finished)
+		}
+	})
+}

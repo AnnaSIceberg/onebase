@@ -197,6 +197,7 @@ type DBConfig struct {
 // На SQLite число исполнителей срезается до одного (там один коннект на базу) —
 // с предупреждением при старте, см. jobqueue.New.
 type QueueConfig struct {
+	IsolatedJobs    []string `yaml:"isolated_jobs,omitempty"`     // задания отдельного исполнителя, исключённые из общей очереди PostgreSQL
 	DedicatedJobs   []string `yaml:"dedicated_jobs,omitempty"`    // точные имена заданий для одного отдельного исполнителя PostgreSQL
 	Workers         *int     `yaml:"workers,omitempty"`           // nil = 4; 0 = выключено
 	PollIntervalSec int      `yaml:"poll_interval_sec,omitempty"` // как часто спрашивать очередь (по умолчанию 2)

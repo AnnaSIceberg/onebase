@@ -261,20 +261,28 @@ func (db *DB) ClaimJobTasks(ctx context.Context, worker string, limit int, nowMs
 // ClaimJobTasksByName захватывает готовые задачи с указанными именами.
 // Пустой список отключает фильтр.
 func (db *DB) ClaimJobTasksByName(ctx context.Context, worker string, limit int, nowMs, leaseUntilMs int64, names []string) ([]JobTask, error) {
+	return db.ClaimJobTasksFiltered(ctx, worker, limit, nowMs, leaseUntilMs, names, nil)
+}
+
+// ClaimJobTasksFiltered позволяет выделить исполнителя под определённые задания.
+func (db *DB) ClaimJobTasksFiltered(ctx context.Context, worker string, limit int, nowMs, leaseUntilMs int64, names, excluded []string) ([]JobTask, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
 	d := db.dialect
 	args := []any{uuid.NewString(), nowMs, leaseUntilMs, worker, nowMs}
-	nameFilter := ""
-	if len(names) > 0 {
-		placeholders := make([]string, 0, len(names))
-		for _, name := range names {
+	filter := func(operator string, list []string) string {
+		if len(list) == 0 {
+			return ""
+		}
+		placeholders := make([]string, 0, len(list))
+		for _, name := range list {
 			placeholders = append(placeholders, d.Placeholder(len(args)+1))
 			args = append(args, name)
 		}
-		nameFilter = " AND job_name IN (" + strings.Join(placeholders, ", ") + ")"
+		return " AND job_name " + operator + " (" + strings.Join(placeholders, ", ") + ")"
 	}
+	nameFilter := filter("IN", names) + filter("NOT IN", excluded)
 	args = append(args, limit)
 	skipLocked := ""
 	if d.Name() == "postgres" {
