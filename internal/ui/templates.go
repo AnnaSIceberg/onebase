@@ -854,11 +854,14 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 		// tabTitleStyle — стиль кнопки закладки страницы: title_color/title_bold
 		// страницы и tab_titles_bold набора. Цвет идёт через --ob-tab-color: им
 		// же красится черта активной закладки (правило .managed-tab-btn.active).
-		"tabTitleStyle": func(pages, page *metadata.FormElement) template.CSS {
+		"tabTitleStyle": func(pages, page *metadata.FormElement, contrast any) template.CSS {
 			var css string
 			if page != nil {
 				if color := csssafe.Color(page.TitleColor); color != "" {
 					css += "--ob-tab-color:" + color + ";color:" + color + ";"
+					if contrast == true {
+						css += formTabTitleContrastColors(color)
+					}
 				}
 			}
 			if pages != nil && pages.TabTitlesBold {

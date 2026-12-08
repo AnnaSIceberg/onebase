@@ -34,6 +34,8 @@ import (
 type Config struct {
 	UIListFilterAccountPriority *metadata.ListFilterAccountPriority
 	UIReportNativeChoices       []string
+	FormTabContrast             bool
+	FormTabContrastExceptRoles  []string
 
 	UIReportRoles           []string
 	UIReportExceptRoles     []string

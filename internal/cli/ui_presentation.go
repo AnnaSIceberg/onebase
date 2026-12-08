@@ -29,6 +29,11 @@ func applyAppUIPresentation(dst *ui.Config, app *project.AppConfig) {
 	dst.UIFormExceptRoles = settings.FormExceptRoles
 	dst.DefaultFormDensity = settings.FormDensity
 	dst.FormColorContrastByRole = settings.FormColorContrastByRole
+	dst.FormTabContrast = settings.FormTabContrast != nil
+	dst.FormTabContrastExceptRoles = nil
+	if settings.FormTabContrast != nil {
+		dst.FormTabContrastExceptRoles = settings.FormTabContrast.ExceptRoles
+	}
 	dst.UIReportRoles = settings.ReportRoles
 	dst.UIReportExceptRoles = settings.ReportExceptRoles
 	dst.UIListFilterAccountPriority = settings.ListFilterAccountPriority
