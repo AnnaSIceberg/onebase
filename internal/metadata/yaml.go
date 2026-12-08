@@ -25,6 +25,7 @@ type rawField struct {
 	// ChoiceShowDeleted — choice_show_deleted (см. Field.ChoiceShowDeleted).
 	ChoiceShowDeleted *bool `yaml:"choice_show_deleted"`
 	Required          bool  `yaml:"required"`
+	CleanInvisible    bool  `yaml:"clean_invisible"`
 	ListHidden        bool  `yaml:"list_hidden"`
 	// Default — значение по умолчанию при создании нового объекта (план 153).
 	// Читается строкой: и `сейчас`, и `12`, и `Истина` попадают сюда как есть,
@@ -417,6 +418,9 @@ func LoadFile(path string, kind Kind) (*Entity, error) {
 			legacy = &raw.Fields[i]
 			continue
 		}
+		if kind == KindCatalog && strings.EqualFold(rf.Name, StandardCodeField) {
+			rf.CleanInvisible = true
+		}
 		e.Fields = append(e.Fields, parseField(rf))
 	}
 	if standardName != "" {
@@ -440,6 +444,7 @@ func LoadFile(path string, kind Kind) (*Entity, error) {
 		// Legacy IDs can be random. The standard field has one identity in
 		// memory regardless of which compatible YAML representation was read.
 		rf.ID, rf.Name, rf.Type = standardID, standardName, "string"
+		rf.CleanInvisible = rf.CleanInvisible || kind == KindCatalog
 		e.Fields = append([]Field{parseField(rf)}, e.Fields...)
 	}
 	// Подчинённый справочник (1С: «Владелец»). Реквизит синтезируем, если его не
@@ -825,7 +830,7 @@ func parseField(rf rawField) Field {
 		title = rf.Label
 	}
 	f := Field{ID: strings.TrimSpace(rf.ID), Name: rf.Name, Title: title, Titles: rf.Titles, Type: FieldType(rf.Type),
-		AllowInlineCreate: rf.AllowInlineCreate, ChoiceShowDeleted: rf.ChoiceShowDeleted, Required: rf.Required, Default: string(rf.Default), PII: rf.PII, ReportPII: rf.ReportPII,
+		AllowInlineCreate: rf.AllowInlineCreate, ChoiceShowDeleted: rf.ChoiceShowDeleted, Required: rf.Required, CleanInvisible: rf.CleanInvisible, Default: string(rf.Default), PII: rf.PII, ReportPII: rf.ReportPII,
 		PIIOpenWhen: strings.TrimSpace(rf.PIIOpenWhen), ListHidden: rf.ListHidden}
 	if strings.HasPrefix(rf.Type, "reference:") {
 		f.RefEntity = strings.TrimPrefix(rf.Type, "reference:")

@@ -281,7 +281,7 @@ func (db *DB) syncPredefinedInTx(ctx context.Context, e *metadata.Entity) error 
 			argIdx++
 		}
 
-		effectiveFields := effectiveEntityValues(e, oldRow, incomingFields)
+		effectiveFields := effectiveEntityValues(e, oldRow, incomingFields, false)
 		if err := db.requiredBackstop(ctx, e, effectiveFields); err != nil {
 			return fmt.Errorf("sync predefined %s.%s: %w", e.Name, item.Name, err)
 		}

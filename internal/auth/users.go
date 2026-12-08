@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/storage"
 )
 
@@ -335,6 +336,10 @@ func scanTime(v any) time.Time {
 }
 
 func (r *Repo) Create(ctx context.Context, login, password, fullName string, isAdmin bool) (*User, error) {
+	login = metadata.CleanSingleLine(login)
+	if login == "" {
+		return nil, ValidateLogin(login)
+	}
 	if err := r.EffectivePasswordPolicy(ctx).validate(password); err != nil {
 		return nil, err
 	}
