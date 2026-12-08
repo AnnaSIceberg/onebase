@@ -418,9 +418,6 @@ func LoadFile(path string, kind Kind) (*Entity, error) {
 			legacy = &raw.Fields[i]
 			continue
 		}
-		if kind == KindCatalog && strings.EqualFold(rf.Name, StandardCodeField) {
-			rf.CleanInvisible = true
-		}
 		e.Fields = append(e.Fields, parseField(rf))
 	}
 	if standardName != "" {
@@ -444,7 +441,6 @@ func LoadFile(path string, kind Kind) (*Entity, error) {
 		// Legacy IDs can be random. The standard field has one identity in
 		// memory regardless of which compatible YAML representation was read.
 		rf.ID, rf.Name, rf.Type = standardID, standardName, "string"
-		rf.CleanInvisible = rf.CleanInvisible || kind == KindCatalog
 		e.Fields = append([]Field{parseField(rf)}, e.Fields...)
 	}
 	// Подчинённый справочник (1С: «Владелец»). Реквизит синтезируем, если его не

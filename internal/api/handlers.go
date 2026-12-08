@@ -733,8 +733,6 @@ func writeSaveError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, err.Error(), "", 0)
 	case errors.Is(err, storage.ErrForeignKeyViolation):
 		writeError(w, http.StatusUnprocessableEntity, "ссылка на несуществующий объект", "", 0)
-	case errors.Is(err, storage.ErrMaskedValueWrite):
-		writeError(w, http.StatusUnprocessableEntity, err.Error(), "", 0)
 	case errors.Is(err, storage.ErrCodeDuplicate):
 		// Занятый код — ошибка данных клиента, а не сбой сервера. Текст здесь
 		// уже человеческий (план 117E) и называет поле и значение, поэтому
