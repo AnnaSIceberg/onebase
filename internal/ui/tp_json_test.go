@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
@@ -182,5 +183,31 @@ func TestParseTablePartRows_LegacyNotBroken(t *testing.T) {
 	}
 	if rows[0]["Название"] != "Легаси" {
 		t.Errorf("row0 Название=%v, want Легаси", rows[0]["Название"])
+	}
+}
+
+func TestParseTablePartRows_AppendableProcessorKeepsDraftIndices(t *testing.T) {
+	part := metadata.TablePart{Name: "Строки", Fields: []metadata.Field{
+		{Name: "Комментарий", Type: metadata.FieldTypeString},
+	}}
+	entity := &metadata.Entity{Name: "Тест", TableParts: []metadata.TablePart{part}}
+	table := &metadata.FormElement{
+		Kind: metadata.FormElementTablePart, Name: "Строки", DataPath: "Объект.Строки", GridAddOnEmptyClick: true,
+	}
+	form := &metadata.FormModule{Kind: "processor", Elements: []*metadata.FormElement{table}}
+	request := &http.Request{PostForm: url.Values{
+		"tp_json.Строки": {`[{"Комментарий":"до"},{"Комментарий":""},{"Комментарий":"после"}]`},
+	}}
+	rows, err := parseTablePartRowsForManagedForm(request, entity, form, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := rows[part.Name]; len(got) != 3 || got[2]["Комментарий"] != "после" {
+		t.Fatalf("processor draft indices changed: %v", got)
+	}
+	form.Kind = "object"
+	rows, err = parseTablePartRowsForManagedForm(request, entity, form, true)
+	if err != nil || len(rows[part.Name]) != 2 {
+		t.Fatalf("ordinary form kept a blank row: %v, %v", rows, err)
 	}
 }

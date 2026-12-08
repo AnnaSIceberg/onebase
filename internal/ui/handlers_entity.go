@@ -3099,7 +3099,7 @@ func parseManagedTablePartRows(
 	canWrite bool,
 ) (map[string][]map[string]any, error) {
 	result := make(map[string][]map[string]any)
-	sources, err := managedFormTablePayloadSources(form, entity.TableParts, canWrite)
+	authorities, err := managedFormTableAuthorities(form, entity.TableParts, canWrite)
 	if err != nil {
 		return nil, err
 	}
@@ -3112,7 +3112,8 @@ func parseManagedTablePartRows(
 		for _, field := range tp.Fields {
 			columns = append(columns, field.Name)
 		}
-		switch sources[tp.Name] {
+		authority := authorities[tp.Name]
+		switch authority.source {
 		case managedFormTableJSONPayload:
 			blob, present, valueErr := managedFormSinglePayloadValue(bodyValues, "tp_json."+tp.Name)
 			if valueErr != nil {
@@ -3126,7 +3127,11 @@ func parseManagedTablePartRows(
 			if decodeErr != nil {
 				return nil, fmt.Errorf("некорректный JSON payload таблицы %q: %w", tp.Name, decodeErr)
 			}
-			converted, convErr := convertManagedTablePartRows(rawRows, tp)
+			// For an explicitly appendable processor grid, empty rows are drafts
+			// and must retain their indices between form commands.
+			keepEmpty := form.Kind == "processor" && authority.element.GridAddOnEmptyClick &&
+				!authority.element.FixedRows && !authority.element.GridPickRowsOnly
+			converted, convErr := convertManagedTablePartRowsWithDrafts(rawRows, tp, keepEmpty)
 			if convErr != nil {
 				return nil, convErr
 			}
@@ -3256,9 +3261,13 @@ func canonicalFormDate(raw string) (time.Time, bool) {
 }
 
 func convertManagedTablePartRows(rows []map[string]any, tablePart metadata.TablePart) ([]map[string]any, error) {
+	return convertManagedTablePartRowsWithDrafts(rows, tablePart, false)
+}
+
+func convertManagedTablePartRowsWithDrafts(rows []map[string]any, tablePart metadata.TablePart, keepEmpty bool) ([]map[string]any, error) {
 	cleaned := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
-		if len(row) == 0 {
+		if len(row) == 0 && !keepEmpty {
 			continue
 		}
 		converted := make(map[string]any, len(tablePart.Fields))
@@ -3287,7 +3296,7 @@ func convertManagedTablePartRows(rows []map[string]any, tablePart metadata.Table
 				break
 			}
 		}
-		if !empty {
+		if keepEmpty || !empty {
 			cleaned = append(cleaned, converted)
 		}
 	}

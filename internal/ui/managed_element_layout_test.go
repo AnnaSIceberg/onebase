@@ -739,3 +739,42 @@ func firstFormGroup(body string) string {
 	}
 	return body[i:end]
 }
+
+func TestManagedLayout_AddOnEmptyClickRequiresEditableRows(t *testing.T) {
+	part := metadata.TablePart{Name: "Колонки", Fields: []metadata.Field{
+		{Name: "Значение", Type: metadata.FieldTypeString},
+	}}
+	ent := &metadata.Entity{Name: "Конструктор", Kind: metadata.KindDocument, TableParts: []metadata.TablePart{part}}
+	for _, tc := range []struct {
+		name                             string
+		optIn, canWrite, fixed, pickOnly bool
+		want                             bool
+	}{
+		{name: "opt-in", optIn: true, canWrite: true, want: true},
+		{name: "default", canWrite: true},
+		{name: "read-only", optIn: true},
+		{name: "fixed", optIn: true, canWrite: true, fixed: true},
+		{name: "pick-only", optIn: true, canWrite: true, pickOnly: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			el := &metadata.FormElement{
+				Kind: metadata.FormElementTablePart, Name: part.Name, DataPath: "Объект.Колонки",
+				GridAddOnEmptyClick: tc.optIn, FixedRows: tc.fixed, GridPickRowsOnly: tc.pickOnly,
+			}
+			form := &metadata.FormModule{Kind: "object", Elements: []*metadata.FormElement{el}}
+			ctx := map[string]any{
+				"Entity": ent, "Form": form, "CanWrite": tc.canWrite,
+				"TablePartRows": map[string][]map[string]any{},
+				"TPRefOptions":  map[string]any{},
+				"TPEnumLabels":  map[string]any{},
+			}
+			var buf bytes.Buffer
+			if err := tmpl.ExecuteTemplate(&buf, "managed-element", map[string]any{"El": el, "Ctx": ctx}); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(buf.String(), `data-sg-add-on-empty-click="1"`); got != tc.want {
+				t.Errorf("add-on-empty-click marker = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
