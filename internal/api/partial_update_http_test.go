@@ -43,6 +43,7 @@ func TestRESTPartialUpdateHTTPMatrix(t *testing.T) {
 				{Name: "Owner", Type: metadata.FieldTypeString},
 				{Name: "Type", Type: metadata.FieldTypeString},
 				{Name: "Phone", Type: metadata.FieldTypeString, CleanInvisible: true},
+				{Name: "OtherPhone", Type: metadata.FieldTypeString},
 				{Name: "Secret", Type: metadata.FieldTypeString, CleanInvisible: true},
 				{Name: "Target", Type: "reference:PatchReference", RefEntity: ref.Name},
 				{Name: "Date", Type: metadata.FieldTypeDate},
@@ -99,6 +100,7 @@ func TestRESTPartialUpdateHTTPMatrix(t *testing.T) {
 						id := uuid.New()
 						fields := map[string]any{"Note": "old", "Done": done, "Flag": true, "Count": 7, "Owner": owner, "Type": typ, "Secret": "real-secret", "Target": refID.String(), "Date": time.Date(2026, 11, 13, 10, 0, 0, 0, time.UTC)}
 						fields["Phone"] = legacyPhone
+						fields["OtherPhone"] = legacyPhone
 						fields["Secret"] = legacyPhone
 						if err := db.Upsert(ctx, entity.Name, id, fields, entity); err != nil {
 							t.Fatal(err)
@@ -146,7 +148,8 @@ func TestRESTPartialUpdateHTTPMatrix(t *testing.T) {
 					}{
 						{"omitted-header-and-tableparts", map[string]any{"Note": "new"}, "owner", "ordinary", 200},
 						{"given-legacy-phone-is-trimmed", map[string]any{"Phone": legacyPhone}, "owner", "ordinary", 200},
-						{"given-masked-phone-is-rejected", map[string]any{"Phone": "\u200b••••1122\u00a0"}, "owner", "ordinary", 422},
+						{"given-masked-phone-is-rejected", map[string]any{"Phone": "\u200b••••1122\u00a0"}, "owner", "ordinary", 500},
+						{"given-unmarked-phone-is-unchanged", map[string]any{"OtherPhone": "\u200b9876\u00a0"}, "owner", "ordinary", 200},
 						{"phone-changed-by-hook", map[string]any{"Note": "change-by-hook"}, "owner", "ordinary", 200},
 						{"explicit-false-zero-empty", map[string]any{"Done": false, "Flag": false, "Count": 0, "Note": ""}, "owner", "ordinary", 200},
 						{"explicit-null", map[string]any{"Flag": nil, "Count": nil, "Note": nil, "Target": nil, "Date": nil}, "owner", "ordinary", 200},

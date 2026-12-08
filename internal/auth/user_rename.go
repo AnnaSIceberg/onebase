@@ -7,8 +7,6 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/ivantit66/onebase/internal/metadata"
 )
 
 var (
@@ -55,7 +53,6 @@ func ValidateLogin(login string) error {
 // логин записан строкой (например, регистры сведений), платформа не знает —
 // их переносит сама конфигурация.
 func (r *Repo) RenameUser(ctx context.Context, oldLogin, newLogin string) (*User, error) {
-	newLogin = metadata.CleanSingleLine(newLogin)
 	if err := ValidateLogin(newLogin); err != nil {
 		return nil, err
 	}
@@ -80,12 +77,6 @@ func (r *Repo) RenameUser(ctx context.Context, oldLogin, newLogin string) (*User
 // администратор) не применяет ничего: раньше логин успевал смениться, сессии —
 // завершиться, а сохранение карточки отказывало.
 func (r *Repo) UpdateAndRename(ctx context.Context, userID, oldLogin, newLogin, fullName string, isAdmin, denyPasswdChange, showInList, aiDataAccess bool) (renamed *User, err error) {
-	if newLogin != "" {
-		newLogin = metadata.CleanSingleLine(newLogin)
-		if newLogin == "" {
-			return nil, ValidateLogin(newLogin)
-		}
-	}
 	rename := newLogin != "" && newLogin != oldLogin
 	if rename {
 		if err := ValidateLogin(newLogin); err != nil {
