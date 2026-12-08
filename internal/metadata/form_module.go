@@ -931,6 +931,10 @@ type FormModule struct {
 	// CloseConfirmation "handler" lets ПередЗакрытием decide whether
 	// a plain close needs a confirmation.
 	CloseConfirmation string `yaml:"close_confirmation,omitempty"`
+	// CloseResumeAfterTransportError allows an existing object form to resume
+	// its commands after an unconfirmed discard close. Use only when the
+	// BeforeClose handler does not save the form object on that path.
+	CloseResumeAfterTransportError bool `yaml:"close_resume_after_transport_error,omitempty"`
 	// WriteActionsReadOnlyWhen governs standard write commands of a managed
 	// object form. Record permissions and domain write guards are independent.
 	WriteActionsReadOnlyWhen string `yaml:"write_actions_readonly_when,omitempty"`

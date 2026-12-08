@@ -1102,6 +1102,71 @@ test('received invalid JSON keeps the unknown intent id', async () => {
   assert.equal(calls[1], calls[0], 'unparseable response lost the exactly-once intent id');
 });
 
+for (const failure of ['HTTP 500', 'stalled response body']) {
+  test('existing opt-in task resumes form commands after ' + failure, {timeout: 3000}, async () => {
+    const attempts = [];
+    let eventCalls = 0;
+    const app = runtime(async (url, options) => {
+      if (url.endsWith('/form-event')) {
+        eventCalls++;
+        return response({ok: true, values: {Наименование: 'Команда формы'}});
+      }
+      attempts.push(closeIntent(options));
+      if (attempts.length > 1) {
+        return response({ok: true, close: {intentId: closeIntent(options), allowed: true}});
+      }
+      if (failure === 'HTTP 500') {
+        return {ok: false, status: 500, async json() { throw new SyntaxError('invalid JSON'); }};
+      }
+      return {ok: true, status: 200, json: () => new Promise(() => {})};
+    }, {kind: 'document', docId: 'existing-task', closeTimeoutMs: 1000, closeResumeAfterTransportError: true});
+
+    const attempt = app.context.obRequestFormClose({reason: 'cross', mode: 'discard'});
+    assert.equal(app.context.obManagedIdleBusy(), true);
+    const failed = await attempt;
+    assert.equal(failed.allowed, false);
+    assert.equal(failed.error, failure === 'HTTP 500' ? 'network' : 'timeout');
+    assert.equal(app.context.obManagedIdleBusy(), false, 'terminal transport failure left the task busy');
+
+    await app.context.obFire('Действие', 'Нажатие');
+    assert.equal(eventCalls, 1, 'form action remained blocked after the transport error');
+    const recovered = await app.context.obRequestFormClose({reason: 'cross', mode: 'discard'});
+    assert.equal(recovered.allowed, false, 'an earlier snapshot closed the form after an intervening action');
+    assert.equal(attempts[1], attempts[0], 'recovery must reuse the unknown close intent');
+    assert.equal((await app.context.obRequestFormClose({reason: 'cross', mode: 'discard'})).allowed, true);
+    assert.notEqual(attempts[2], attempts[1], 'the new snapshot needs a fresh close intent');
+  });
+}
+
+test('existing opt-in task starts a fresh close after recovery confirms the previous request failed', async () => {
+  const calls = [];
+  const app = runtime(async (url, options) => {
+    const id = closeIntent(options);
+    calls.push(id);
+    if (calls.length === 1) throw new Error('lost response');
+    if (calls.length === 2) return response({ok: false, close: {intentId: id, allowed: false}}, false, 500);
+    return response({ok: true, close: {intentId: id, allowed: true}});
+  }, {kind: 'document', docId: 'existing-task', closeResumeAfterTransportError: true});
+  assert.equal((await app.context.obRequestFormClose({reason: 'cross', mode: 'discard'})).allowed, false);
+  assert.equal((await app.context.obRequestFormClose({reason: 'cross', mode: 'discard'})).allowed, true);
+  assert.equal(calls[0], calls[1]);
+  assert.notEqual(calls[1], calls[2]);
+});
+
+for (const [mode, docId, enabled] of [['save', 'existing-task', true], ['discard', '', true], ['discard', 'other-form', false]]) {
+  test('does not release an unresolved ' + mode + ' of ' + (docId || 'a new form'), async () => {
+    let events = 0;
+    const app = runtime(async (url) => {
+      if (url.endsWith('/form-event')) events++;
+      throw new Error('lost response');
+    }, {kind: 'document', docId, closeResumeAfterTransportError: enabled});
+    await app.context.obRequestFormClose({reason: 'cross', mode});
+    await app.context.obFire('Действие', 'Нажатие');
+    assert.equal(events, 0);
+    assert.equal(app.context.obManagedIdleBusy(), true);
+  });
+}
+
 test('missing close endpoint is fail-closed', async () => {
   const app = runtime(async () => { throw new Error('must not fetch'); }, {closeUrl: ''});
   const result = await app.context.obRequestFormClose({reason: 'close'});
