@@ -6230,7 +6230,7 @@ function obGridColumnWidths(columns) {
               if(snapshot.selected && typeof data.selected_allowed!=='boolean')throw new Error('missing selected_allowed');
               state.pending='';state.applied=key;state.error=false;
               updateTPChoiceErrors(g,rowStates);
-              if(snapshot.selected && data.selected_allowed===false){
+              if(snapshot.selected && data.selected_allowed===false && !snapshot.preserveValue){
                 row[col.field]='';g.grid.invalidate();g.grid.render();
                 if(window.obSetManagedFormDirty)window.obSetManagedFormDirty(true);
                 return window.obRefreshTPChoiceFilters();

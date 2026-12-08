@@ -91,7 +91,7 @@ func (s *Server) applyTPChoiceFilters(ctx context.Context, owner *metadata.Entit
 				}
 			}
 		}
-		encoded, err := json.Marshal(managedChoiceContext{FormEntity: owner.Name, FormKind: kind, Form: form.Name, Element: tp + "." + el.ID, TablePart: tp, Sources: controls})
+		encoded, err := json.Marshal(managedChoiceContext{FormEntity: owner.Name, FormKind: kind, Form: form.Name, Element: tp + "." + el.ID, TablePart: tp, PreserveValue: el.ChoicePreserveValue, Sources: controls})
 		if err == nil {
 			render.Contexts[field.Name] = string(encoded)
 		}

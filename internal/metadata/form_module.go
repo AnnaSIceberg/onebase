@@ -497,6 +497,9 @@ type FormElement struct {
 	// контракт не входят. Порядок условий сохраняется для стабильного YAML
 	// round-trip, семантика списка — AND.
 	ChoiceFilter []FormChoiceCondition `yaml:"choice_filter,omitempty"`
+	// ChoicePreserveValue keeps a table cell's current value across choice refreshes.
+	// The filter still restricts the available options. Write validation belongs to the object.
+	ChoicePreserveValue bool `yaml:"choice_preserve_value,omitempty"`
 	// KPIChoice is an explicit managed KPI processor extension; ordinary forms
 	// retain the existing empty-source semantics of choice_filter.
 	KPIChoice *FormKPIChoice `yaml:"kpi_choice,omitempty"`

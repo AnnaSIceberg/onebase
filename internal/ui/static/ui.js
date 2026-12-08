@@ -6382,6 +6382,7 @@ function obRefChoiceSnapshot(sel) {
     query: query,
     fingerprint: JSON.stringify([ctx.form_entity, ctx.form_kind || '', ctx.form, ctx.element, rowID, fingerprintParts, ownerQuery]),
     selected: sel.value == null ? '' : String(sel.value),
+    preserveValue: ctx.preserve_value === true,
     bidHouse: ctx.form_entity === 'А_Заявка' && ctx.element === 'ПолеДомКлассификатор'
   };
 }
@@ -6456,7 +6457,7 @@ function obSyncEmptyOption(sel) {
 }
 window.obSyncEmptyOption = obSyncEmptyOption;
 
-function obChoiceApplyResponse(sel, data, selectedAtRequest) {
+function obChoiceApplyResponse(sel, data, selectedAtRequest, preserveValue) {
   var rows = data && Array.isArray(data.items) ? data.items : [];
   var selectedAllowed = null;
   if (selectedAtRequest) {
@@ -6473,7 +6474,7 @@ function obChoiceApplyResponse(sel, data, selectedAtRequest) {
   var locked = !!(sel.disabled || (sel.hasAttribute && sel.hasAttribute('readonly')) ||
     (sel.closest && sel.closest('fieldset[disabled]')));
   var keptOutside = false;
-  if (selectedAtRequest && selectedAllowed === false && locked) {
+  if (selectedAtRequest && selectedAllowed === false && (locked || preserveValue)) {
     selectedAllowed = true;
     keptOutside = true;
   }
@@ -6599,7 +6600,7 @@ function obRefreshChoiceSelect(sel, force) {
       state.pendingSelected = '';
       state.controller = null;
       state.promise = null;
-      obChoiceApplyResponse(sel, data, snapshot.selected);
+      obChoiceApplyResponse(sel, data, snapshot.selected, snapshot.preserveValue);
     })
     .catch(function (err) {
       if (seq !== state.seq) return;

@@ -188,7 +188,7 @@ func CheckFormChoiceFilter(proj *project.Project) []Issue {
 			})
 
 			form.Walk(func(el *metadata.FormElement) bool {
-				if el == nil || el.ChoiceFilter == nil {
+				if el == nil || (el.ChoiceFilter == nil && !el.ChoicePreserveValue) {
 					return true
 				}
 				label := item.label(form)
@@ -204,6 +204,9 @@ func CheckFormChoiceFilter(proj *project.Project) []Issue {
 				}
 
 				_, tpName := metadata.FormChoiceTablePart(form, el)
+				if el.ChoicePreserveValue && (tpName == "" || el.Kind != metadata.FormElementColumn || len(el.ChoiceFilter) == 0) {
+					add("choice_preserve_value допустим только у колонки ТЧ с choice_filter")
+				}
 				if el.Kind != metadata.FormElementField && (tpName == "" || el.Kind != metadata.FormElementColumn) {
 					add("choice_filter допустим только у kind: %s", metadata.FormElementField)
 				}

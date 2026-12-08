@@ -29,11 +29,12 @@ type managedChoiceContext struct {
 	// FormKind различает владельца формы: пусто — документ или справочник,
 	// "processor" — обработка (#1840). Имена обработок и сущностей живут в
 	// разных пространствах, поэтому вид едет явно, а не угадывается по имени.
-	FormKind  string            `json:"form_kind,omitempty"`
-	Form      string            `json:"form"`
-	Element   string            `json:"element"`
-	TablePart string            `json:"table_part,omitempty"`
-	Sources   map[string]string `json:"sources,omitempty"` // full metadata path -> browser control name
+	FormKind      string            `json:"form_kind,omitempty"`
+	Form          string            `json:"form"`
+	Element       string            `json:"element"`
+	TablePart     string            `json:"table_part,omitempty"`
+	PreserveValue bool              `json:"preserve_value,omitempty"`
+	Sources       map[string]string `json:"sources,omitempty"` // full metadata path -> browser control name
 }
 
 // choiceFormKindProcessor — значение form_kind для формы обработки.

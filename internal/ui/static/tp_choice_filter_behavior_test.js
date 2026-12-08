@@ -38,6 +38,22 @@ test('refresh clears only the rejected row and keeps allowed off-page values',as
  assert.equal(env.rows[0].Выбор,'');assert.equal(env.rows[1].Выбор,'b-pick');assert.equal(env.window.dirty,true);
  assert(calls.some(url=>url.includes('row_id=0'))&&calls.some(url=>url.includes('row_id=1')));
 });
+test('preserve_value keeps a rejected current value without marking the table dirty', async () => {
+ const requests = [];
+ const rows = [{Направление:'a',Выбор:'historic'}];
+ const env = runtime(rows, async url => {
+   requests.push(new URLSearchParams(url.split('?')[1]));
+   return response(false);
+ });
+ env.grid.columns[0].choiceContext = JSON.stringify({...JSON.parse(env.context), preserve_value:true});
+ await env.window.obRefreshTPChoiceFilters();
+ rows[0].Направление = 'b';
+ await env.window.obRefreshTPChoiceFilters();
+ assert.equal(rows[0].Выбор, 'historic');
+ assert.equal(env.window.dirty, undefined);
+ assert.deepEqual(requests.map(q => q.get('selected_id')), ['historic','historic']);
+ assert.deepEqual(requests.map(q => JSON.parse(q.get('sources'))['Строки.Направление']), ['a','b']);
+});
 test('ABA source changes reject stale replies and removed rows cannot be mutated',async()=>{
  const pending=[],env=runtime([{Направление:'a',Выбор:'keep'}],()=>{const p=deferred();pending.push(p);return p.promise;});
  const a=env.window.obRefreshTPChoiceFilters();env.rows[0].Направление='b';const b=env.window.obRefreshTPChoiceFilters();env.rows[0].Направление='a';const again=env.window.obRefreshTPChoiceFilters();
