@@ -212,6 +212,7 @@ type QueueConfig struct {
 type UIConfig struct {
 	ListFilterAccountPriority *metadata.ListFilterAccountPriority `yaml:"list_filter_account_priority,omitempty"`
 	ReportNativeChoices       []string                            `yaml:"report_native_choices,omitempty"`
+	FormTabContrast           *FormTabContrastConfig              `yaml:"form_tab_contrast,omitempty"`
 
 	HideHomeNavigation      bool               `yaml:"hide_home_navigation,omitempty"`
 	NavigationByType        bool               `yaml:"navigation_by_type,omitempty"`
@@ -233,6 +234,11 @@ type UIConfig struct {
 	// регистры и виджеты-списки: шрифт 12px, строка ≈ 22px, видимые границы
 	// строк и столбцов (как списки 1С).
 	ListDensity string `yaml:"list_density,omitempty"`
+}
+
+// FormTabContrastConfig enables the contrast palette on managed form tabs.
+type FormTabContrastConfig struct {
+	ExceptRoles []string `yaml:"except_roles,omitempty"`
 }
 
 // CompactLists — включены ли плотные списки.

@@ -224,7 +224,7 @@ const tplManagedForm = `
   <div class="managed-tabs{{if and (not $ctx.LegacyEntityUI) $el.Enhanced $el.Enhanced.Compact}} ob-compact-section{{end}}{{if elFill $el}} managed-tabs-fill{{end}}{{if $enhancedGrow}} ob-managed-tabs-grow{{end}}" data-tabs="{{$el.Name}}"{{if $el.EqualHeight}} data-ob-equal-height="1"{{end}}{{if $el.FitWindow}} data-ob-fit-window="1"{{end}}{{if hasHandler $el "ПриСменеСтраницы"}} data-ob-fire-pagechange="{{$el.Name}}"{{end}} style="border:1px solid var(--ob-form-standard-border,#e2e8f0);border-radius:8px;padding:12px 14px;margin-bottom:14px;{{elPanelBackground $el}}{{elLayout $el}}{{if $enhancedGrow}}flex:1 1 0;min-width:0;{{end}}">
     <div class="managed-tab-headers" style="display:flex;gap:2px;border-bottom:2px solid var(--ob-form-standard-border,#e2e8f0);margin-bottom:12px">
       {{range $i, $page := $pages}}
-        <button type="button" class="managed-tab-btn{{if eq $i $first}} active{{end}}" data-tab-idx="{{$i}}" data-tab-page="{{$page.Name}}"{{if $page.TabShowDisabled}} data-ob-tab-show-disabled="1"{{if elHidden $ctx $page}} disabled{{end}}{{end}}{{with elPath $ctx $page}} data-ob-tab-path="{{.}}"{{end}}{{with tabTitleStyle $el $page}} style="{{.}}"{{end}} data-ob-readonly-navigation="1">
+        <button type="button" class="managed-tab-btn{{if eq $i $first}} active{{end}}" data-tab-idx="{{$i}}" data-tab-page="{{$page.Name}}"{{if $page.TabShowDisabled}} data-ob-tab-show-disabled="1"{{if elHidden $ctx $page}} disabled{{end}}{{end}}{{with elPath $ctx $page}} data-ob-tab-path="{{.}}"{{end}}{{with tabTitleStyle $el $page $ctx.FormTabContrast}} style="{{.}}"{{end}} data-ob-readonly-navigation="1">
           {{fieldTitleRU $page.TitleMap $page.Name}}
         </button>
       {{end}}
@@ -1653,6 +1653,60 @@ window.MonacoEnvironment = window.MonacoEnvironment || { getWorkerUrl: function 
 /* text_bold у поля формы: жирное значение (ввод, список, надпись), подпись обычная. */
 .ob-text-bold input,.ob-text-bold textarea,.ob-text-bold select,.form-decoration.ob-text-bold{font-weight:700}
 .managed-tab-btn.active{color:var(--ob-tab-color,#1a4a80);border-bottom-color:var(--ob-tab-color,#1a4a80);font-weight:600}
+{{if .FormTabContrast}}
+/* Общая палитра и выделение активной закладки по настройке базы. */
+#main-form .managed-tab-headers {
+  --ob-form-tab-label:#163b65;
+  --ob-form-tab-bg:#f5f8fc;
+  --ob-form-tab-active-label:#102f54;
+  --ob-form-tab-hover:#eaf2fc;
+  --ob-form-tab-active-bg:#d5e6fb;
+  --ob-form-tab-indicator:#1a4a80;
+}
+@media (prefers-color-scheme:dark) {
+  body:not([data-theme="light"]) #main-form .managed-tab-headers {
+    --ob-form-tab-label:#cbdff6;
+    --ob-form-tab-bg:#172638;
+    --ob-form-tab-active-label:#f5faff;
+    --ob-form-tab-hover:#203752;
+    --ob-form-tab-active-bg:#25466c;
+    --ob-form-tab-indicator:#8fbfff;
+  }
+  body:not([data-theme="light"]) #main-form .managed-tab-btn {
+    --ob-form-tab-themed-label:var(--ob-tab-label-dark);
+  }
+}
+body[data-theme="dark"] #main-form .managed-tab-btn {
+  --ob-form-tab-themed-label:var(--ob-tab-label-dark);
+}
+body[data-theme="dark"] #main-form .managed-tab-headers {
+  --ob-form-tab-label:#cbdff6;
+  --ob-form-tab-bg:#172638;
+  --ob-form-tab-active-label:#f5faff;
+  --ob-form-tab-hover:#203752;
+  --ob-form-tab-active-bg:#25466c;
+  --ob-form-tab-indicator:#8fbfff;
+}
+#main-form .managed-tab-headers > .managed-tab-btn {
+  --ob-form-tab-themed-label:var(--ob-tab-label-light);
+  color:var(--ob-form-tab-themed-label,var(--ob-form-tab-label)) !important;
+  font-weight:700;
+  background:var(--ob-form-tab-bg);
+  border-radius:6px 6px 0 0;
+}
+#main-form .managed-tab-headers > .managed-tab-btn:not(.active):not(:disabled):hover {
+  background:var(--ob-form-tab-hover);
+}
+#main-form .managed-tab-headers > .managed-tab-btn.active {
+  color:var(--ob-form-tab-themed-label,var(--ob-form-tab-active-label)) !important;
+  background:var(--ob-form-tab-active-bg);
+  border-bottom-color:var(--ob-form-tab-indicator);
+}
+#main-form .managed-tab-headers > .managed-tab-btn:focus-visible {
+  outline:2px solid var(--ob-form-tab-indicator);
+  outline-offset:-3px;
+}
+{{end}}
 /* Мобильная адаптация управляемых форм (этап 45): заголовки вкладок скроллятся
    по горизонтали, поля в одну колонку. ТЧ по умолчанию рендерятся SlickGrid'ом
    (.ob-grid) — у него собственный горизонтальный скролл; .tp-table (режим

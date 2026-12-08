@@ -980,6 +980,10 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, dat
 		data["AudioOnlyPlayer"] = ent.AudioPlayer && effectiveCfg.HideAttachments
 	}
 	prepareDefaultFormDensity(name, data)
+	if name == "page-managed-form" && effectiveCfg.FormTabContrast &&
+		auth.RoleScopeMatches(auth.UserFromContext(r.Context()), nil, effectiveCfg.FormTabContrastExceptRoles, false) {
+		data["FormTabContrast"] = true
+	}
 	if factor := formColorContrastFactor(auth.UserFromContext(r.Context()), effectiveCfg.FormColorContrastByRole); factor > 1 {
 		data["FormColorContrastFactor"] = factor
 	}
