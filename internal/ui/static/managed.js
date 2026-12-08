@@ -3099,12 +3099,6 @@ window.obManagedApplyHints = obManagedApplyHints;
         retryIntentAfterFailure = response.status === 408;
 		if (retryIntentAfterFailure) rememberRetry();
 		else retryableClose = null;
-        if (pendingRetry && pendingRetry.resumeEditing && !replayingPrior &&
-            response.status >= 500 && data.ok !== true && data.close.saved !== true) {
-          // The operator explicitly retried. The exact replay confirmed a
-          // terminal failure, so this click can start a fresh check.
-          return continueClose(Object.assign({}, options, {mode: requestedMode}));
-        }
         // The user may keep editing while the server executes BeforeClose.
         // Re-snapshot before applying returned values: an answer for an older
         // form must neither overwrite newer input nor authorize its removal.
@@ -3151,6 +3145,14 @@ window.obManagedApplyHints = obManagedApplyHints;
 		  setManagedFormDirty(true);
           flash(closeMessage('formChanged', 'Форма изменилась во время проверки закрытия. Повторите закрытие.'), 'err');
           return {allowed: false, intentId: intentID, error: 'form-changed'};
+        }
+        if (pendingRetry && pendingRetry.resumeEditing &&
+            response.status === 409 && data.close.retryableFailure === true &&
+            data.ok !== true && data.close.allowed !== true && data.close.saved !== true &&
+            closeEditRevision === formEditState.revision) {
+          // The ledger confirmed a technical failure before the close handler.
+          // Reuse the operator's click only for the unchanged snapshot.
+          return continueClose(Object.assign({}, options, {mode: requestedMode}));
         }
         applyCloseResponse(data);
 		if (data.close && data.close.saved === true) {

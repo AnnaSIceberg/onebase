@@ -1144,7 +1144,9 @@ test('existing opt-in task starts a fresh close after recovery confirms the prev
     const id = closeIntent(options);
     calls.push(id);
     if (calls.length === 1) throw new Error('lost response');
-    if (calls.length === 2) return response({ok: false, close: {intentId: id, allowed: false}}, false, 500);
+    if (calls.length === 2) {
+      return response({ok: false, close: {intentId: id, allowed: false, retryableFailure: true}}, false, 409);
+    }
     return response({ok: true, close: {intentId: id, allowed: true}});
   }, {kind: 'document', docId: 'existing-task', closeResumeAfterTransportError: true});
   assert.equal((await app.context.obRequestFormClose({reason: 'cross', mode: 'discard'})).allowed, false);
@@ -1152,6 +1154,61 @@ test('existing opt-in task starts a fresh close after recovery confirms the prev
   assert.equal(calls[0], calls[1]);
   assert.notEqual(calls[1], calls[2]);
 });
+
+for (const changedDuringReplay of [false, true]) {
+  test('keeps task open after ' + (changedDuringReplay ? 'an edit during failure recovery' : 'an ordinary close veto'), async () => {
+    const calls = [];
+    const app = runtime(async (url, options) => {
+      const intentId = closeIntent(options);
+      calls.push(intentId);
+      if (calls.length === 1) throw new Error('lost response');
+      if (changedDuringReplay) {
+        app.form.values.set('Наименование', 'Новый ввод');
+        app.context.obSetManagedFormDirty(true);
+      }
+      return response({ok: false, close: {intentId, allowed: false, retryableFailure: changedDuringReplay}}, false, 409);
+    }, {kind: 'document', docId: 'existing-task', closeResumeAfterTransportError: true});
+    await app.context.obRequestFormClose({reason: 'cross', mode: 'discard'});
+    assert.equal((await app.context.obRequestFormClose({reason: 'cross', mode: 'discard'})).allowed, false);
+    assert.deepEqual(calls, [calls[0], calls[0]]);
+    if (changedDuringReplay) assert.equal(app.form.values.get('Наименование'), 'Новый ввод');
+  });
+}
+
+if (process.env.ONEBASE_CLOSE_RETRY_HTTP_URL) {
+  test('lost closing error retries once through mounted HTTP', {timeout: 20000}, async () => {
+    const base = process.env.ONEBASE_CLOSE_RETRY_HTTP_URL;
+    const id = process.env.ONEBASE_CLOSE_RETRY_ID;
+    const page = await fetch(base + '/ui/document/ЗадачаПовторЗакрытия/' + id);
+    assert.equal(page.status, 200);
+    const config = (await page.text()).match(/<script type="application\/json" id="ob-managed-config">([^]*?)<\/script>/);
+    assert.ok(config);
+    const cfg = JSON.parse(config[1]);
+    assert.equal(cfg.closeResumeAfterTransportError, true);
+    const replies = [];
+    const app = runtime(async (url, options) => {
+      const http = await fetch(base + url, options);
+      const data = await http.json();
+      replies.push({status: http.status, data, intent: closeIntent(options), first: options.headers['X-OneBase-Close-First-Attempt']});
+      if (replies.length === 1) throw new Error('proxy lost the first server response');
+      return response(data, http.ok, http.status);
+    }, cfg);
+    app.context.crypto = {randomUUID: require('node:crypto').randomUUID};
+    app.form.values.set('_version', process.env.ONEBASE_CLOSE_RETRY_VERSION);
+    app.form.values.set('Наименование', 'Обрыв связи');
+
+    const close = () => app.context.obRequestFormClose({reason: 'cross', mode: 'discard'});
+    assert.equal((await close()).allowed, false);
+    assert.equal(app.context.obManagedIdleBusy(), false);
+    assert.equal((await close()).allowed, true, JSON.stringify(replies));
+    assert.deepEqual(replies.map((reply) => reply.status), [500, 409, 200]);
+    assert.equal(replies[1].data.close.retryableFailure, true);
+    assert.equal(replies[1].intent, replies[0].intent);
+    assert.notEqual(replies[2].intent, replies[1].intent);
+    assert.deepEqual(replies.map((reply) => reply.first), ['1', '', '1']);
+    assert.deepEqual(replies[2].data.messages, ['Проверка завершена']);
+  });
+}
 
 for (const [mode, docId, enabled] of [['save', 'existing-task', true], ['discard', '', true], ['discard', 'other-form', false]]) {
   test('does not release an unresolved ' + mode + ' of ' + (docId || 'a new form'), async () => {

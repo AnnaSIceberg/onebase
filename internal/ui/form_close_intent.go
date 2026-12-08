@@ -115,6 +115,8 @@ type formCloseDecision struct {
 	Reload    bool   `json:"reload,omitempty"`
 	Terminal  bool   `json:"terminal,omitempty"`
 	Reconcile bool   `json:"reconcile,omitempty"`
+
+	RetryableFailure bool `json:"retryableFailure,omitempty"`
 }
 
 type formCloseInvocation struct {
@@ -129,6 +131,9 @@ type formCloseInvocation struct {
 	version    int64
 	callMerge  *callFormMerge
 	formURL    string
+
+	closeHandlerStarted bool
+
 	// suppressState is set after a durable write when the caller cannot read
 	// the resulting row. The lifecycle may still finish server-side, but no
 	// canonical fields, table parts, labels or handler-derived messages may be
@@ -154,6 +159,14 @@ type formCloseInvocation struct {
 
 	reservation *formCloseReservation
 	replay      *formCloseReplayResult
+}
+
+// A lost technical failure can be retried under a new intent only before
+// BeforeClose could write related data or publish other side effects.
+func (inv *formCloseInvocation) retryableFailure() bool {
+	return inv != nil && inv.reservation != nil && !inv.processor && inv.mode == "discard" &&
+		!inv.closeHandlerStarted && !inv.saved && !inv.forceReload && !inv.terminal &&
+		!inv.reconcile && !inv.suppressState && !inv.accessCheckFailed
 }
 
 type formCloseHTTPError struct {
@@ -1061,6 +1074,8 @@ func (s *Server) captureFormCloseResponse(w http.ResponseWriter, r *http.Request
 		response.Close.Reload = false
 		response.Close.Reconcile = false
 	}
+	response.Close.RetryableFailure = status >= http.StatusInternalServerError && !response.OK &&
+		!response.Close.Allowed && inv.retryableFailure()
 	if inv.rebindInstance != nil && !inv.suppressState && !inv.forceReload && response.SavedID != "" {
 		response.FormInstance = inv.rebindInstance(response.SavedID)
 	}
@@ -1149,6 +1164,7 @@ func sanitizeFormCloseReplay(inv *formCloseInvocation, replay formCloseReplayRes
 		response.Close = &formCloseDecision{IntentID: inv.intentID}
 	}
 	response.Close.Allowed = false
+	response.Close.RetryableFailure = false
 	if inv.authorizationChanged {
 		// Cached event payload can contain arbitrary handler-derived data. Field
 		// masks cannot safely be re-applied to messages, picker data, form-only
@@ -1432,6 +1448,7 @@ func marshalFormCloseFailure(inv *formCloseInvocation, version int64, message st
 		decision.Terminal = inv.terminal
 		decision.Reconcile = inv.reconcile
 		decision.Allowed = inv.terminal
+		decision.RetryableFailure = inv.retryableFailure()
 		if inv.saved {
 			response.SavedID = inv.savedID
 			// A failure never selects the popup value. Keep the durable identity

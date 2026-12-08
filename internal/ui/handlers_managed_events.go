@@ -1566,6 +1566,7 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 	writesBefore := requestWrites.Load()
 	endDSL := serverTimingSpan(r.Context(), "dsl")
 	if closeInv != nil {
+		closeInv.closeHandlerStarted = true
 		var entryResult interpreter.EntryCallResult
 		entryResult, runErr = s.interp.CallEntrySandboxedWithBindings(decl, thisObj, closeArgs,
 			interpreter.SandboxProfile{Context: dslCtx, MaxWallClock: timeout}, vars)

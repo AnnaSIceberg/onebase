@@ -2,9 +2,12 @@ package ui
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -91,5 +94,72 @@ func TestBeforeCloseQuestionSavesOnceHTTPMatrix(t *testing.T) {
 			t.Fatalf("want one newly saved input per mode, got %d", fresh)
 		}
 		t.Logf("real close-question modal/controller and HTTP (%s): %s", db.Dialect().Name(), output)
+	})
+}
+
+// The handler itself returns the initial 500 and the exact replay 409.
+// The Node controller drops the first response as a proxy would.
+func TestCloseIntentLostTechnicalFailureRetriesThroughHTTP(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("node is required for the close recovery HTTP test")
+	}
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		form := managedObjectForm()
+		form.CloseResumeAfterTransportError = true
+		form.Elements = append(form.Elements, fieldEl("Наименование", "Объект.Наименование"))
+		form.Handlers = map[metadata.FormEventType]string{metadata.FormEventBeforeClose: "ПроверкаЗакрытия"}
+		form.ProgramAST = mustParse(t, `Процедура ПроверкаЗакрытия(Отказ)
+    Сообщить("Проверка завершена");
+КонецПроцедуры`)
+		entity := &metadata.Entity{Name: "ЗадачаПовторЗакрытия", Kind: metadata.KindDocument,
+			Fields: []metadata.Field{{Name: "Наименование", Type: metadata.FieldTypeString}},
+			Forms:  []*metadata.FormModule{form}}
+		if err := db.Migrate(t.Context(), []*metadata.Entity{entity}); err != nil {
+			t.Fatal(err)
+		}
+		id := uuid.New()
+		if err := db.Upsert(t.Context(), entity.Name, id, map[string]any{"Наименование": "Обрыв связи"}, entity); err != nil {
+			t.Fatal(err)
+		}
+		row, err := db.GetByID(t.Context(), entity.Name, id, entity)
+		if err != nil {
+			t.Fatal(err)
+		}
+		version := persistedEntityVersion(row)
+		reg := runtime.NewRegistry()
+		reg.Load(runtime.LoadOptions{Entities: []*metadata.Entity{entity}})
+		srv := &Server{store: db, reg: reg, interp: interpreter.New(), lockMgr: runtime.NewLockManager(), messages: NewMessageStore()}
+		srv.entitySvc = srv.newEntityService(nil)
+		router := chi.NewRouter()
+		srv.Mount(router)
+		var firstClose atomic.Bool
+		httpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/form-close-intent") && firstClose.CompareAndSwap(false, true) {
+				ctx, cancel := context.WithCancel(r.Context())
+				cancel()
+				r = r.WithContext(ctx)
+			}
+			router.ServeHTTP(w, r)
+		}))
+		t.Cleanup(httpServer.Close)
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "node", "--test", "--test-name-pattern=lost closing error retries once through mounted HTTP", "static/managed_close_intent_behavior_test.js")
+		cmd.Env = append(os.Environ(),
+			"ONEBASE_CLOSE_RETRY_HTTP_URL="+httpServer.URL,
+			"ONEBASE_CLOSE_RETRY_ID="+id.String(),
+			"ONEBASE_CLOSE_RETRY_VERSION="+strconv.FormatInt(version, 10))
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("close recovery HTTP JavaScript (%s): %v\n%s", db.Dialect().Name(), err, output)
+		} else {
+			t.Logf("%s", output)
+		}
+		row, err = db.GetByID(t.Context(), entity.Name, id, entity)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if persistedEntityVersion(row) != version || row["Наименование"] != "Обрыв связи" {
+			t.Fatalf("discard recovery unexpectedly wrote the document: %+v", row)
+		}
 	})
 }
