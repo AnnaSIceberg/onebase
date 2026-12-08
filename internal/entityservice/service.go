@@ -658,6 +658,7 @@ func (s *Service) Save(ctx context.Context, req SaveRequest) (SaveResult, error)
 		// выдаётся внутри транзакции записи и до provisional/hook: хук его
 		// видит, а его исключение или последующий сбой БД откатывает счётчик.
 		if req.IsNew {
+			req.Entity.CleanObjectWriteValues(obj.Fields, nil)
 			if err := s.EnsureAutoNumber(txCtx, req.Entity, obj); err != nil {
 				return err
 			}
@@ -697,6 +698,7 @@ func (s *Service) Save(ctx context.Context, req SaveRequest) (SaveResult, error)
 		}
 		obj.Fields["ссылка"] = selfRef
 		obj.Fields["reference"] = selfRef
+		req.Entity.CleanObjectWriteValues(obj.Fields, obj.TablePartRows)
 		req.Fields = obj.Fields
 		req.TablePartRows = obj.TablePartRows
 		// Enrichment must follow caller preflight: row predicates retain their
@@ -744,6 +746,9 @@ func (s *Service) Save(ctx context.Context, req SaveRequest) (SaveResult, error)
 		if err := s.runSaveHook(writeCtx, req.Entity, obj, writeProc, writeMovements, &msgs, lockCollector, serverAssigned); err != nil {
 			return err
 		}
+		if writeProc != nil {
+			req.Entity.CleanObjectWriteValues(obj.Fields, obj.TablePartRows)
+		}
 		if isPosting {
 			if req.IsNew {
 				if err := s.Store.UpdateProvisional(txCtx, req.Entity.Name, req.ID, obj.Fields, req.Entity); err != nil {
@@ -771,6 +776,7 @@ func (s *Service) Save(ctx context.Context, req SaveRequest) (SaveResult, error)
 			if err := s.runSaveHook(txCtx, req.Entity, obj, s.Reg.GetProcedure(req.Entity.Name, "OnPost"), mc, &msgs, lockCollector, nil); err != nil {
 				return err
 			}
+			req.Entity.CleanObjectWriteValues(obj.Fields, obj.TablePartRows)
 		}
 
 		// Required проверяется по ФИНАЛЬНОМУ объекту: автонумерация, Preflight,

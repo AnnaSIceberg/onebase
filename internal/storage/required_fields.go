@@ -153,7 +153,7 @@ func isBlankRequiredFieldValue(f metadata.Field, value any) bool {
 		id, err := uuid.Parse(refUUIDString(value))
 		return err != nil || id == uuid.Nil
 	}
-	return isBlankRequiredValue(value)
+	return isBlankRequiredValue(f.CleanWriteValue(value))
 }
 
 // isBlankRequiredValue — что считается незаполненным. Ноль и Ложь заполнены:
@@ -174,13 +174,16 @@ func isBlankRequiredValue(v any) bool {
 // effectiveEntityValues строит снимок итоговых прикладных реквизитов, не
 // мутируя caller map. Он нужен проверке required, FTS и аудиту при частичной
 // записи: отсутствующий ключ сохраняет значение из БД.
-func effectiveEntityValues(entity *metadata.Entity, old, incoming map[string]any) map[string]any {
+func effectiveEntityValues(entity *metadata.Entity, old, incoming map[string]any, cleanIncoming bool) map[string]any {
 	if entity == nil {
 		return incoming
 	}
 	out := make(map[string]any, len(entity.Fields))
 	for _, f := range entity.Fields {
 		if value, given := canonicalFieldValue(incoming, f.Name); given {
+			if cleanIncoming {
+				value = f.CleanWriteValue(value)
+			}
 			out[f.Name] = value
 			continue
 		}
