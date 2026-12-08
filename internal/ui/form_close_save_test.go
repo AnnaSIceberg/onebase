@@ -821,6 +821,28 @@ func TestManagedFormCloseIntentCopyPreservesUnplacedTableParts(t *testing.T) {
 	}
 }
 
+func TestManagedFormCloseSaveBeforeWriteCanRejectPlainSave(t *testing.T) {
+	srv, ent := setupManagedEventsServer(t, `
+Процедура Проверить()
+	Если СохранениеПриЗакрытии Тогда
+		ВызватьИсключение("Для корректировки используйте ОК.");
+	КонецЕсли;
+КонецПроцедуры
+`, map[metadata.FormEventType]string{metadata.FormEventBeforeWrite: "Проверить"}, nil)
+	body := closeIntentBody(uuid.NewString(), "close", "pending revision")
+	body.Set("_close_mode", "save")
+	rec := executeFormCloseIntent(t, srv, ent, body)
+	response := decodeCloseIntentResponse(t, rec)
+	if response.Close == nil || response.Close.Allowed || response.Close.Saved ||
+		!strings.Contains(response.Error, "используйте ОК") {
+		t.Fatalf("close-save did not respect BeforeWrite: %s", rec.Body.String())
+	}
+	rows, err := srv.store.List(context.Background(), ent.Name, ent, storage.ListParams{})
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("rejected save wrote %d rows: %v", len(rows), err)
+	}
+}
+
 func TestManagedFormCloseIntentFailedSaveNeverCallsBeforeClose(t *testing.T) {
 	srv, ent := setupManagedEventsServer(t, `
 Процедура ПроверитьЗакрытие()

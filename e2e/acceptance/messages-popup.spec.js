@@ -140,6 +140,55 @@ test('event delivered after switching tabs remains visible in the shell exactly 
 });
 
 
+test('first poll in a new window does not consume its pending form reply', async ({ context, page }) => {
+  const url = '/ui/catalog/PopupProbe/new';
+  await page.goto(url);
+  await page.evaluate(() => window.obReloadMessages());
+
+  const origin = await context.newPage();
+  let releasePoll, releaseEvent, eventMessageIDs;
+  const pollBarrier = new Promise(resolve => { releasePoll = resolve; });
+  const eventBarrier = new Promise(resolve => { releaseEvent = resolve; });
+  await origin.route('**/ui/messages', async route => {
+    await pollBarrier;
+    await route.continue();
+  }, { times: 1 });
+  await origin.route('**/form-event', async route => {
+    const response = await route.fetch();
+    eventMessageIDs = (await response.json()).messageIDs;
+    await eventBarrier;
+    await route.fulfill({ response });
+  });
+
+  try {
+    await origin.goto(url);
+    const notify = origin.locator('[data-ob-el="Notify"]');
+    await notify.click();
+    await expect.poll(() => eventMessageIDs).toHaveLength(1);
+    await page.evaluate(() => window.obReloadMessages());
+    await expect(toast(page).filter({ hasText: 'same-message' })).toHaveCount(1);
+
+    releasePoll();
+    await origin.evaluate(() => window.obReloadMessages());
+    const ownMessage = toast(origin).filter({ hasText: 'same-message' });
+    await expect(ownMessage).toHaveCount(0);
+
+    releaseEvent();
+    await expect(ownMessage).toHaveCount(1);
+    await origin.evaluate(() => window.obReloadMessages());
+    await expect(ownMessage).toHaveCount(1);
+
+    const later = await context.newPage();
+    await later.goto(url);
+    await later.evaluate(() => window.obReloadMessages());
+    await expect(toast(later).filter({ hasText: 'same-message' })).toHaveCount(0);
+  } finally {
+    releasePoll();
+    releaseEvent();
+    await origin.unrouteAll({ behavior: 'wait' });
+  }
+});
+
 test('popup close button and Escape dismiss one notification without closing a form tab', async ({ page }) => {
   await page.goto('/ui/app');
   await page.evaluate(() => window.obOpenTab('/ui/catalog/PopupProbe/new', 'Popup'));

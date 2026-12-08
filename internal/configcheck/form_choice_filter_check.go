@@ -245,11 +245,10 @@ func CheckFormChoiceFilter(proj *project.Project) []Issue {
 							continue
 						}
 					}
-					// Условие запросом (как filter[].query формы списка, #2181):
-					// реквизит цели не задаётся, текст запроса проверяет
-					// CheckQueries, здесь — форма условия и источники параметров.
+					// Текст запроса проверяет CheckQueries, здесь — реквизит цели
+					// и источники параметров.
 					if cond.IsQuery() || len(cond.Params) > 0 {
-						if problem := formChoiceQueryProblem(owner, form, el, cond, entities); problem != "" {
+						if problem := formChoiceQueryProblem(owner, form, el, target, cond, entities); problem != "" {
 							add("%s: %s", where, problem)
 						}
 						continue
@@ -366,10 +365,11 @@ func CheckFormChoiceFilter(proj *project.Project) []Issue {
 						}
 
 					case metadata.FormChoiceOpEqualOrEmpty:
-						// Только ссылка со ссылочным источником того же типа:
-						// «пусто» у служебного is_folder не нужно.
+						if !isFolder && !isRoot && hasValue && targetField.Type == metadata.FieldTypeBool {
+							continue
+						}
 						if isFolder || isRoot || hasValue {
-							add("%s: eq_or_empty требует ссылочный field и from", where)
+							add("%s: eq_or_empty требует ссылочный field и from или булев field и value", where)
 							continue
 						}
 						// Источник — тот же общий разбор, что у eq: прямая ссылка
@@ -631,12 +631,18 @@ func formChoiceColumnSourceEntity(owner *metadata.Entity, form *metadata.FormMod
 // те же источники, что from: Объект.<Ссылка>, Форма.<Ссылка> или один переход
 // Объект.<Ссылка>.<Реквизит> к ссылке или строке. В колонке ТЧ — только два
 // сегмента от корня формы: строка ТЧ параметром запроса не бывает.
-func formChoiceQueryProblem(owner *metadata.Entity, form *metadata.FormModule, el *metadata.FormElement, cond metadata.FormChoiceCondition, entities map[string]*metadata.Entity) string {
+func formChoiceQueryProblem(owner *metadata.Entity, form *metadata.FormModule, el *metadata.FormElement, target *metadata.Entity, cond metadata.FormChoiceCondition, entities map[string]*metadata.Entity) string {
 	if !cond.IsQuery() {
 		return "params допустим только вместе с query"
 	}
-	if strings.TrimSpace(cond.Field) != "" || cond.Op != "" || strings.TrimSpace(cond.From) != "" || cond.Value != nil || strings.TrimSpace(cond.Ref) != "" {
-		return "query несовместим с field, op, from, value и ref: допустимые записи задаёт первая колонка запроса"
+	if cond.Op != "" || strings.TrimSpace(cond.From) != "" || cond.Value != nil || strings.TrimSpace(cond.Ref) != "" {
+		return "query несовместим с op, from, value и ref: допустимые значения задаёт первая колонка запроса"
+	}
+	if name := strings.TrimSpace(cond.Field); name != "" {
+		field := entityFieldFold(target, name)
+		if field == nil || strings.TrimSpace(field.RefEntity) == "" {
+			return fmt.Sprintf("field %q с query должен быть ссылочным реквизитом %s", name, target.Name)
+		}
 	}
 	_, tpName := metadata.FormChoiceTablePart(form, el)
 	names := make([]string, 0, len(cond.Params))

@@ -607,6 +607,26 @@ test('ОдинВыбор: двойной щелчок выбирает стро�
   assert.equal(ctx.modal(), null, 'окно осталось открытым');
 });
 
+test('ОдинВыбор: Enter переносит начальную строку', () => {
+  const ctx = pickerContext();
+  const preselected = masterRows.map((row, index) => ({...row, checked: index === 1}));
+  const picker = ctx.open({columns: masterColumns, rows: preselected, config: {single: true}}, 'КнВыбратьМастера');
+  key(picker.search, 'Enter');
+  assert.deepEqual(picked(ctx), [preselected[1].id]);
+});
+
+test('картинка подбора использует только UUID штатного вложения', () => {
+  const ctx = pickerContext();
+  const attachment = '12b791d3-c2fb-4dfb-8726-a6136da2fd93';
+  ctx.open({columns: [{name: 'Фото', type: 'image'}], rows: [
+    {id: 'first', data: {'Фото': attachment}},
+    {id: 'second', data: {'Фото': '../../иное'}},
+  ], config: {single: true}}, 'КнПодбор');
+  const dataRows = tbodyOf(ctx).rows;
+  assert.equal(dataRows[0].children[1].children[0].src, '/ui/attachments/' + attachment + '/download');
+  assert.equal(dataRows[1].children[1].children.length, 0);
+});
+
 test('мультивыбор двойным щелчком ничего не отправляет', () => {
   const ctx = pickerContext();
   ctx.open({columns: masterColumns, rows: masterRows, config: {}}, 'КнПодбор', null);

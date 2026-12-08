@@ -154,16 +154,16 @@ func checkTablePartColumnEvents(add func(msg, fix string), tablePart, column *me
 		if strings.TrimSpace(proc) == "" {
 			continue
 		}
-		if event != metadata.FormEventOnChange {
+		if !metadata.BrowserFormEventAllowed(metadata.FormElementColumn, event) {
 			add(fmt.Sprintf("колонка %q объявляет событие %q, которого колонка не отправляет", name, event),
-				"колонка отправляет только ПриИзменении; события строки объявляйте на самой табличной части")
+				"проверьте события ячейки; события строки объявляйте на самой табличной части")
 			continue
 		}
 		// no_grid возвращает простую таблицу, а событий ячейки в ней нет вовсе —
 		// ни у колонки, ни у самой табличной части. Без этой проверки обработчик
 		// выглядел бы настроенным и никогда не срабатывал.
 		if tablePart.NoGrid {
-			add(fmt.Sprintf("колонка %q объявляет ПриИзменении при no_grid: true", name),
+			add(fmt.Sprintf("колонка %q объявляет %s при no_grid: true", name, event),
 				"события ячейки работают только в гриде: снимите no_grid у табличной части")
 		}
 	}

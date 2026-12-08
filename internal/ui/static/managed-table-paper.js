@@ -53,7 +53,7 @@
   function trackGrid(host) {
     const state = host._obGridState;
     const viewport = host.querySelector('.slick-viewport');
-    if (!state || !viewport) return;
+    if (!state || !viewport || state.pickRowsOnly) return;
     const grid = state.grid;
     const headers = host.querySelector('.slick-header-columns');
     function draw() {

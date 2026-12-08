@@ -2187,6 +2187,17 @@ window.obManagedApplyHints = obManagedApplyHints;
           formEditState.revision === snapshot.editRevision) {
         obManagedActivatePage(form, data.activePage, snapshot.eventName === 'ПослеОткрытия');
       }
+      if (res.ok && data.ok && !data.error && !data.cancel && !data.deferred &&
+          (data.focusCell || data.focusElements) && formEditState.revision === snapshot.editRevision) {
+        requestAnimationFrame(function () {
+          if (formEditState.revision !== snapshot.editRevision) return;
+          if (data.focusCell && window.obFocusManagedCell) {
+            window.obFocusManagedCell(form, data.focusCell);
+          } else if (data.focusElements && window.obFocusManagedElement) {
+            data.focusElements.some(function(name) { return window.obFocusManagedElement(form, name); });
+          }
+        });
+      }
       if (navigationBlocked) flash(closeMessage('navigationDirty', 'Форма содержит несохранённые изменения — переход не выполнен'), 'err');
       if (showRetainedResult()) return;
       // Apply the response, including disclosed values, before opening a
@@ -4879,9 +4890,25 @@ function obGridColumnWidths(columns) {
       return false;
     }
 
+    function fireReferenceCellEvent(element, event) {
+      var host = args.container.closest('[data-sg-tp]');
+      var state = host && host._obGridState;
+      var cell = args.grid.getActiveCell();
+      if (!state || !cell || typeof window.obFire !== 'function') return false;
+      var params = gridCellEventParams(state.tpName, {row: cell.row, cell: cell.cell, item: args.item},
+        args.grid.getColumns(), state.dataView);
+      args.cancelChanges();
+      window.obFire(element, event, params);
+      return true;
+    }
+
     // openPicker — общая форма выбора (ui.js). Ей нужен <select> как носитель
     // значения: отдаём временный и слушаем его change, который шлёт selectItem.
     function openPicker() {
+      if (args.column.pickElement) {
+        fireReferenceCellEvent(args.column.pickElement, 'НачалоВыбора');
+        return;
+      }
       if (typeof window.openRefPicker !== 'function') return;
       var selEl = document.createElement('select');
       selEl._obPickerHost = wrapper;
@@ -4984,6 +5011,21 @@ function obGridColumnWidths(columns) {
 
       wrapper.appendChild(input);
       wrapper.appendChild(dropBtn);
+      if (args.column.openElement) {
+        var openBtn = document.createElement('button');
+        openBtn.type = 'button';
+        openBtn.textContent = '↗';
+        openBtn.title = args.column.openLabel;
+        openBtn.setAttribute('aria-label', openBtn.title);
+        openBtn.style.cssText = dropBtn.style.cssText;
+        openBtn.addEventListener('mousedown', function(e) { e.preventDefault(); });
+        openBtn.addEventListener('click', function(e) {
+          e.preventDefault();
+          e.stopPropagation();
+          fireReferenceCellEvent(args.column.openElement, 'ОткрытиеСсылки');
+        });
+        wrapper.appendChild(openBtn);
+      }
       args.container.appendChild(wrapper);
 
       list = document.createElement('div');
@@ -5312,6 +5354,10 @@ function obGridColumnWidths(columns) {
       // Заголовок из реквизита формы (title_from) — текст, а шапка SlickGrid
       // рисует подпись как HTML: экранируем.
       var col = {id: c.id, name: c.titleFrom ? obEscapeColumnTitle(c.name) : c.name, field: c.id, width: 120, resizable: true, sortable: true,
+                 pickElement: c.pickElement,
+                 openElement: c.openElement,
+                 activateElement: c.activateElement,
+                 openLabel: c.openLabel,
                  metaIndex: (c && typeof c.index === "number") ? c.index : -1};
       // Ширина из `width` элемента Колонка (или виртуальной колонки).
       // obWidth — объявленная ширина: autosizeColumns перезаписывает width, а
@@ -5782,7 +5828,19 @@ function obGridColumnWidths(columns) {
   }
 
   // gridEnterNavigate — коммит текущей ячейки и переход к следующей.
-  function gridEnterNavigate(g) {
+  function gridNextEditColumn(g) {
+    var config = g.div && g.div.getAttribute("data-sg-edit-next");
+    if (!config) return -1;
+    var active = g.grid.getActiveCell();
+    var columns = g.grid.getColumns();
+    if (!active || !columns[active.cell]) return -1;
+    var next = JSON.parse(config)[columns[active.cell].field];
+    if (typeof next !== "string") return -1;
+    var index = columns.findIndex(function(col) { return !col.hidden && col.field === next; });
+    return index >= 0 && g.grid.canCellBeActive(active.row, index) && g.grid.isCellEditable(active.row, index) ? index : -1;
+  }
+
+  function gridEnterNavigate(g, nextEditColumn) {
     if (!g || !g.grid) return false;
     var grid = g.grid;
     var lock = grid.getEditorLock && grid.getEditorLock();
@@ -5795,6 +5853,11 @@ function obGridColumnWidths(columns) {
     var rows = (g.dataView && g.dataView.getLength) ? g.dataView.getLength() : 0;
     if (!active) {
       if (rows > 0) grid.setActiveCell(0, gridFirstEditableCell(g, 0));
+      return true;
+    }
+    if (nextEditColumn >= 0) {
+      grid.setActiveCell(active.row, nextEditColumn);
+      if (grid.focus) grid.focus();
       return true;
     }
     var all = grid.getColumns() || [], lastCell = -1;
@@ -5832,6 +5895,51 @@ function obGridColumnWidths(columns) {
     if (!active || active.row !== 0 || active.cell !== cell || !host.contains(document.activeElement)) return false;
     rememberActiveGrid(tpName);
     return true;
+  };
+
+  window.obFocusManagedCell = function(form, target) {
+    if (!form || !document.contains(form)) return false;
+    var hosts = form.querySelectorAll('[data-sg-tp][data-sg-el]');
+    for (var i = 0; i < hosts.length; i++) {
+      var host = hosts[i];
+      var g = host._obGridState;
+      if (host.getAttribute('data-sg-el') !== target.table || !g || g.readOnly ||
+          !managedElementVisible(host)) continue;
+      var lock = g.grid.getEditorLock();
+      var editor = g.grid.getCellEditor();
+      if (lock.isActive() && (!editor || editor.isValueChanged())) return false;
+      var items = g.dataView.getItems().slice().sort(function(a, b) { return (a._ord || 0) - (b._ord || 0); });
+      var item = items[target.row - 1];
+      if (!item) return false;
+      var row = g.dataView.getRowById(item.id);
+      var col = g.grid.getColumns().findIndex(function(column) { return column.field === target.column; });
+      if (row == null || col < 0 || !g.grid.canCellBeActive(row, col) || !g.grid.isCellEditable(row, col)) return false;
+      if (editor) lock.cancelCurrentEdit();
+      g.grid.scrollCellIntoView(row, col);
+      g.grid.setActiveCell(row, col);
+      g.grid.editActiveCell();
+      rememberActiveGrid(host.getAttribute('data-sg-tp'));
+      return true;
+    }
+    return false;
+  };
+
+  window.obFocusManagedElement = function(form, name) {
+    if (!form || !document.contains(form)) return false;
+    var fields = form.querySelectorAll('[data-ob-el], [data-sg-el]');
+    for (var i = 0; i < fields.length; i++) {
+      var element = fields[i];
+      var elementName = element.getAttribute('data-ob-el') || element.getAttribute('data-sg-el');
+      if (elementName !== name || !managedElementVisible(element)) continue;
+      var grid = element.matches('[data-sg-tp]') ? element : element.querySelector('[data-sg-tp]');
+      if (grid && window.obGridFocusFirstCell(grid)) return true;
+      var input = element.querySelector('input:not([type=hidden]):not(:disabled):not([readonly]), select:not(:disabled), textarea:not(:disabled):not([readonly])');
+      if (input && managedElementVisible(input)) {
+        input.focus();
+        return true;
+      }
+    }
+    return false;
   };
 
   function gridNameFromTarget(el) {
@@ -5944,6 +6052,14 @@ function obGridColumnWidths(columns) {
         if (window.obGridAddRow) window.obGridAddRow(tp);
         return;
       }
+      if (e.key === "Tab" && !e.ctrlKey && direct && active.grid.getCellEditor()) {
+        var nextEditColumn = gridNextEditColumn(active);
+        if (nextEditColumn >= 0) {
+          take();
+          gridEnterNavigate(active, nextEditColumn);
+          return;
+        }
+      }
       // Enter в табличной части — переход к следующей колонке, а из последней
       // колонки к первой колонке следующей строки (#1486). На конце таблицы
       // фокус остаётся на месте: строку не создаём и форму не записываем.
@@ -5961,7 +6077,7 @@ function obGridColumnWidths(columns) {
         var editor = active.grid.getCellEditor();
         if (editor && editor.ownsEnter && editor.ownsEnter(e.target)) return;
         take();
-        gridEnterNavigate(active);
+        gridEnterNavigate(active, editor ? gridNextEditColumn(active) : -1);
         return;
       }
       // Явный hotkey кнопки формы важнее встроенного значения клавиши.
@@ -6308,8 +6424,10 @@ function obGridColumnWidths(columns) {
     var validationNotice = div.previousElementSibling;
     if (validationNotice && !validationNotice.hasAttribute("data-ob-grid-validation")) validationNotice = null;
     grid.onValidationError.subscribe(function(e, args) {
-      var result = args.validationResults;
-      if (result.unselectedReference && validationNotice) {
+      var result = args && args.validationResults;
+      if (!result) return;
+      var restore = div.getAttribute("data-sg-restore-invalid-ref") === "1" && args.column && args.column.refLabels;
+      if (!restore && result.unselectedReference && validationNotice) {
         var message = validationNotice.getAttribute("data-ob-grid-validation")
           .replace(/\{(row|column)\}/g, function(_, field) {
             return field === "row" ? String(args.row + 1) : args.column.name;
@@ -6321,6 +6439,15 @@ function obGridColumnWidths(columns) {
       } else if (result.msg && window.obFlash) {
         window.obFlash(result.msg, "err");
       }
+      if (!restore) return;
+      var editor = grid.getCellEditor();
+      if (!editor) return;
+      // SlickGrid завершает обработку ошибки раньше, чем можно отменить редактор.
+      setTimeout(function() {
+        if (grid.getCellEditor() !== editor) return;
+        grid.getEditorLock().cancelCurrentEdit();
+        if (grid.focus) grid.focus();
+      }, 0);
     });
     if (validationNotice) {
       grid.onBeforeCellEditorDestroy.subscribe(function() {
@@ -6388,6 +6515,25 @@ function obGridColumnWidths(columns) {
             }
           };
           run(0);
+        }, 250);
+      });
+    }
+
+    if (!gridState.readOnly && columns.some(function(column) { return column.activateElement; })) {
+      var cellActivationTimer = null;
+      grid.onActiveCellChanged.subscribe(function(_, args) {
+        clearTimeout(cellActivationTimer);
+        var visibleColumns = grid.getColumns();
+        var col = args && visibleColumns[args.cell];
+        var item = col && dataView.getItem(args.row);
+        if (!col || !col.activateElement || !item || !grid.isCellEditable(args.row, args.cell)) return;
+        var params = gridCellEventParams(tpName, {row: args.row, cell: args.cell, item: item}, visibleColumns, dataView);
+        cellActivationTimer = setTimeout(function() {
+          var active = grid.getActiveCell();
+          var current = active && dataView.getItem(active.row);
+          if (!document.contains(div) || !managedElementVisible(div) || managedHasBlockingModal() ||
+              !current || current.id !== item.id || active.cell !== args.cell) return;
+          if (window.obFire) window.obFire(col.activateElement, "ПриАктивизацииЯчейки", params);
         }, 250);
       });
     }

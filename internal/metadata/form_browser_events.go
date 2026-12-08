@@ -61,11 +61,10 @@ var browserFormEventRules = []browserFormEventRule{
 		events: []FormEventType{FormEventOnPageChange, FormEventOnChoice, FormEventOnAnswer},
 	},
 	{
-		// Колонка табличной части шлёт только правку своей ячейки (план 154).
-		// Остальные события строки принадлежат таблице целиком: строка
-		// добавляется и удаляется не «в колонке».
+		// Колонка изменяет свою ячейку и может открывать собственный
+		// подбор ссылки. События добавления и удаления остаются у таблицы.
 		kinds:  []FormElementType{FormElementColumn},
-		events: []FormEventType{FormEventOnChange},
+		events: []FormEventType{FormEventOnChange, FormEventStartChoice, FormEventOnSearch, FormEventOnChoice, FormEventOnReferenceOpen, FormEventOnCellActivated},
 	},
 }
 
@@ -94,7 +93,8 @@ var browserFormCommandEvents = []FormEventType{FormEventOnClick, FormEventOnSear
 // SSE: обработчик обязан видеть несохранённое состояние открытой формы, а оно
 // есть только в браузере. Что именно оповестили, сервер берёт из своей записи
 // по идентификатору оповещения, а не из запроса.
-var browserFormLevelEvents = []FormEventType{FormEventOnOpen, FormEventBeforePost, FormEventOnAnswer, FormEventNotify}
+// Выбор может вернуться форме целиком, если её обработчик открытия показал подбор.
+var browserFormLevelEvents = []FormEventType{FormEventOnOpen, FormEventBeforePost, FormEventOnAnswer, FormEventOnChoice, FormEventNotify}
 
 // BrowserFormEventsFor возвращает копию перечня событий, которые браузер вправе
 // отправить элементу формы данного вида. Вид, ничего не отправляющий (надпись,

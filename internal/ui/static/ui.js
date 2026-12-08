@@ -4243,7 +4243,7 @@ function obPickPopupMessages(messages, seenAt) {
   });
   return { show: show, seenAt: last };
 }
-function obClaimMessage(id) {
+function obClaimMessage(id, recentHistory) {
   if (!id) return true; // A local warning has no store identity.
   var ids = window.__obMessageIDs;
   if (!ids) {
@@ -4252,10 +4252,22 @@ function obClaimMessage(id) {
     window.__obMessageIDs = ids;
   }
   if (ids.indexOf(id) !== -1) return false;
+  // Keep the recent-history window from replaying notifications already
+  // shown elsewhere in the browser. Live messages still reach open windows.
+  var sharedIDs;
+  try { sharedIDs = JSON.parse(localStorage.getItem('obPopupMessageIDs') || '[]'); } catch (e) {}
+  var alreadyShown = Array.isArray(sharedIDs) && sharedIDs.indexOf(id) !== -1;
+  // A poll may see a command's message before its form response arrives.
+  // Claim it in this window only when it is actually shown here.
+  if (recentHistory && alreadyShown) return false;
   ids.push(id);
   // The store keeps 200 entries. Retain twice that many recent receipts.
   if (ids.length > 400) ids.splice(0, ids.length - 400);
   try { sessionStorage.setItem('obMessageIDs', JSON.stringify(ids)); } catch (e) {}
+  if (Array.isArray(sharedIDs) && !alreadyShown) {
+    sharedIDs.push(id);
+    try { localStorage.setItem('obPopupMessageIDs', JSON.stringify(sharedIDs.slice(-400))); } catch (e) {}
+  }
   return true;
 }
 window.obClaimMessage = obClaimMessage;
@@ -4392,16 +4404,17 @@ function obFetchMessages() {
   window.__obMsgInit = true;
   // messages: popup — нижней панели нет. Сообщения хранилища (фоновые задания,
   // другие окна, запись формы) показываются плашкой; идентичные записи из ответа
-  // события формы не дублируются. Курсор и ID сохраняются в sessionStorage
-  // — переход на другую страницу не повторяет уже показанное.
+  // события формы не дублируются. Курсор хранится в sessionStorage, а при
+  // первом чтении журнала учитываются ID, уже показанные в других окнах.
   function initPopup() {
-    var seenAt = 0;
+    var seenAt = 0, openedAt;
     try { seenAt = parseInt(sessionStorage.getItem('obMsgSeenAtV2'), 10) || 0; } catch (e) {}
     function load() {
       return obFetchMessages().then(function (d) {
         if (!d) return;
         var serverNow = Date.parse(d.serverTime);
         if (!isFinite(serverNow)) return;
+        if (openedAt === undefined) openedAt = serverNow;
         // A fresh session shows the recent server history. Never compare the
         // browser clock with server timestamps, even after a redirect/reload.
         if (!seenAt || seenAt > serverNow) seenAt = serverNow - 30000;
@@ -4409,7 +4422,7 @@ function obFetchMessages() {
         seenAt = picked.seenAt;
         try { sessionStorage.setItem('obMsgSeenAtV2', String(seenAt)); } catch (e) {}
         picked.show.forEach(function (m) {
-          if (obClaimMessage(m.id)) obToast(m.text, m.kind);
+          if (obClaimMessage(m.id, Date.parse(m.time) <= openedAt)) obToast(m.text, m.kind);
         });
       }).catch(function () {});
     }
@@ -5429,6 +5442,7 @@ function openItemPicker(payload, elementName, eventContext, request) {
   var tbody = document.createElement('tbody');
   function rowText(r) {
     return cols.map(function (c) {
+      if (c.type === 'image') return '';
       var v = (r.data || {})[c.name];
       return v == null ? '' : String(v);
     }).join(' ').toLowerCase();
@@ -5449,7 +5463,8 @@ function openItemPicker(payload, elementName, eventContext, request) {
     cb.type = single ? 'radio' : 'checkbox';
     if (single) cb.name = '_ip-choice';
     cb.className = '_ip-cb';
-    if (!single && (cfg.checkAll || (r.checked && (!searchResponse || cfg.resetChecks)))) cb.checked = true;
+    if ((single && !noSelect && !searchResponse && r.checked) ||
+        (!single && (cfg.checkAll || (r.checked && (!searchResponse || cfg.resetChecks))))) cb.checked = true;
     cb.onchange = function () {
       if (serverMode) rememberRow(tr);
       updateCounter();
@@ -5485,6 +5500,15 @@ function openItemPicker(payload, elementName, eventContext, request) {
         inp.setAttribute('data-col', c.name);
         inp.style.cssText = 'width:90px;padding:3px 6px';
         td.appendChild(inp);
+      } else if (c.type === 'image') {
+        if (typeof v === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v)) {
+          var preview = document.createElement('img');
+          preview.src = '/ui/attachments/' + v + '/download';
+          preview.alt = c.title || c.name;
+          preview.loading = 'lazy';
+          preview.style.cssText = 'display:block;max-width:48px;max-height:36px;object-fit:contain';
+          td.appendChild(preview);
+        }
       } else {
         td.textContent = (v == null ? '' : String(v));
         td.setAttribute('data-col', c.name);
@@ -5600,6 +5624,11 @@ function openItemPicker(payload, elementName, eventContext, request) {
   box.appendChild(foot);
   modal.appendChild(box);
   document.body.appendChild(modal);
+  if (single && !noSelect && !searchResponse) {
+    var initialChoice = checkedRows()[0];
+    var initialRow = initialChoice && initialChoice.closest('tr');
+    if (initialRow && initialRow.scrollIntoView) initialRow.scrollIntoView({ block: 'nearest' });
+  }
   function checkedRows() {
     return Array.prototype.slice.call(tbody.querySelectorAll('._ip-cb')).filter(function (cb) {
       return cb.checked && (bulkChecks || cb.closest('tr').style.display !== 'none');
@@ -5831,14 +5860,14 @@ function openItemPicker(payload, elementName, eventContext, request) {
   });
   // Esc закрывает диалог тем же путём, что «Отмена»: общий обработчик Escape
   // зовёт modal._obClose, если он есть.
-  modal._obClose = function () {
+  function cancelPick() {
+    if (document.getElementById('_item-picker-modal') !== modal) return;
     obPickerForget();
     modal.remove();
-  };
-  btnCancel.addEventListener('click', function () {
-    obPickerForget();
-    modal.remove();
-  });
+    if (cfg.selectOnCancel && !noSelect) sendPick([], '');
+  }
+  modal._obClose = cancelPick;
+  btnCancel.addEventListener('click', cancelPick);
   btnOk.addEventListener('click', function () { submitPick(); });
   function submitPick() {
     if (noSelect) return;
@@ -5869,16 +5898,18 @@ function openItemPicker(payload, elementName, eventContext, request) {
     }
     obPickerForget();
     modal.remove();
-    if (typeof obFire === 'function') {
-      var params = {};
-      if (eventContext) {
-        Object.keys(eventContext).forEach(function (key) { params[key] = eventContext[key]; });
-      }
-      params._pick_result = JSON.stringify(result);
-      delete params._pick_fields;
-      if (fieldsParam) params._pick_fields = fieldsParam;
-      obFire(elementName, 'Выбор', params);
+    sendPick(result, fieldsParam);
+  }
+  function sendPick(result, fieldsParam) {
+    if (typeof obFire !== 'function') return;
+    var params = {};
+    if (eventContext) {
+      Object.keys(eventContext).forEach(function (key) { params[key] = eventContext[key]; });
     }
+    params._pick_result = JSON.stringify(result);
+    delete params._pick_fields;
+    if (fieldsParam) params._pick_fields = fieldsParam;
+    obFire(elementName, 'Выбор', params);
   }
 }
 
@@ -7716,7 +7747,16 @@ window.onebaseDevice = {
       return q.length ? path + '?' + q.join('&') : path;
     }
     var base = '/ui/' + kind + '/' + encodeURIComponent(String(ent).toLowerCase());
-    if (id) return base + '/' + encodeURIComponent(String(id));
+    if (id) {
+      var url = base + '/' + encodeURIComponent(String(id));
+      var basisEntity = link['видоснования'] || link.basedOn;
+      var basisID = link['idоснования'] || link.basedOnID;
+      if (kind === 'document' && id === 'new' && typeof basisEntity === 'string' &&
+          typeof basisID === 'string' && basisEntity && basisID) {
+        url += '?' + pairs({based_on: basisEntity, based_on_id: basisID}, '').join('&');
+      }
+      return url;
+    }
     var f = pairs(link['отбор'] || link.filter, 'f.');
     return f.length ? base + '?' + f.join('&') : base;
   }

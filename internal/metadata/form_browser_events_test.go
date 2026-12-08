@@ -1,6 +1,9 @@
 package metadata
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 // Таблица браузерных событий — источник правды сразу для трёх читателей:
 // маршрутизатора событий, сторожа руководства и (через них) проверки
@@ -98,13 +101,10 @@ func TestBrowserFormEvents_НаборСтраницТолькоСменаСтр�
 	}
 }
 
-// Колонка табличной части шлёт только правку своей ячейки (план 154):
-// остальные события строки принадлежат таблице целиком. Решение
-// продуктовое — меняя его, тест правят осознанно.
-func TestBrowserFormEvents_КолонкаТолькоПриИзменении(t *testing.T) {
-	got := BrowserFormEventsFor(FormElementColumn)
-	if len(got) != 1 || got[0] != FormEventOnChange {
-		t.Errorf("колонка ТЧ отправляет %v, ожидалось только %q", got, FormEventOnChange)
+func TestBrowserFormEvents_КолонкаСПодбором(t *testing.T) {
+	want := []FormEventType{FormEventOnChange, FormEventStartChoice, FormEventOnSearch, FormEventOnChoice}
+	if got := BrowserFormEventsFor(FormElementColumn); !reflect.DeepEqual(got, want) {
+		t.Errorf("колонка ТЧ отправляет %v, ожидалось %v", got, want)
 	}
 	for _, event := range []FormEventType{
 		FormEventOnRowAdded, FormEventOnRowDeleted, FormEventOnRowActivated,

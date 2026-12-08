@@ -29,21 +29,23 @@ const (
 	FormEventOnClose          FormEventType = "ПриЗакрытии"        // OnClose
 	FormEventOnActivate       FormEventType = "ПриАктивации"       // OnActivate
 	FormEventItemChoice       FormEventType = "ОбработкаВыбора"    // ItemChoice
-	FormEventStartChoice      FormEventType = "НачалоВыбора"       // StartChoice
-	FormEventOnChange         FormEventType = "ПриИзменении"       // OnChange
-	FormEventOnCreate         FormEventType = "ПриСоздании"        // OnCreate
-	FormEventBeforeDelete     FormEventType = "ПередУдалением"     // BeforeDelete
-	FormEventOnDelete         FormEventType = "ПриУдалении"        // OnDelete
-	FormEventAfterDelete      FormEventType = "ПослеУдаления"      // AfterDelete
+	FormEventOnReferenceOpen  FormEventType = "ОткрытиеСсылки"
+	FormEventStartChoice      FormEventType = "НачалоВыбора"   // StartChoice
+	FormEventOnChange         FormEventType = "ПриИзменении"   // OnChange
+	FormEventOnCreate         FormEventType = "ПриСоздании"    // OnCreate
+	FormEventBeforeDelete     FormEventType = "ПередУдалением" // BeforeDelete
+	FormEventOnDelete         FormEventType = "ПриУдалении"    // OnDelete
+	FormEventAfterDelete      FormEventType = "ПослеУдаления"  // AfterDelete
 	// События для табличных частей (замечание #15): даём YAML-конфигу
 	// возможность их объявлять. UI дёргает их generic-маршрутом через
 	// handleManagedFormEvent (resolveHandlerProc + interp.Run) — кастомные
 	// триггеры (auto-fill цены при добавлении/удалении строки и т.п.)
 	// реализуются в конфиге пользователя.
-	FormEventOnRowAdded     FormEventType = "ПриДобавленииСтроки"  // OnRowAdded
-	FormEventOnRowChanged   FormEventType = "ПриИзмененииСтроки"   // OnRowChanged
-	FormEventOnRowDeleted   FormEventType = "ПриУдаленииСтроки"    // OnRowDeleted
-	FormEventOnRowActivated FormEventType = "ПриАктивизацииСтроки" // OnRowActivated
+	FormEventOnRowAdded      FormEventType = "ПриДобавленииСтроки" // OnRowAdded
+	FormEventOnRowChanged    FormEventType = "ПриИзмененииСтроки"  // OnRowChanged
+	FormEventOnRowDeleted    FormEventType = "ПриУдаленииСтроки"   // OnRowDeleted
+	FormEventOnCellActivated FormEventType = "ПриАктивизацииЯчейки"
+	FormEventOnRowActivated  FormEventType = "ПриАктивизацииСтроки" // OnRowActivated
 	// События, добавленные для управляемых форм (план 37). Используются
 	// конвертером 1С и редактором; интерпретатор вызывает их по той же
 	// generic-схеме что и существующие row-события.
@@ -98,10 +100,12 @@ var knownFormEventTypes = map[FormEventType]bool{
 	FormEventBeforeWrite: true, FormEventOnWrite: true, FormEventAfterWrite: true,
 	FormEventBeforeClose: true, FormEventOnClose: true, FormEventOnActivate: true,
 	FormEventItemChoice: true, FormEventStartChoice: true, FormEventOnChange: true,
-	FormEventOnCreate: true, FormEventBeforeDelete: true, FormEventOnDelete: true,
+	FormEventOnReferenceOpen: true,
+	FormEventOnCreate:        true, FormEventBeforeDelete: true, FormEventOnDelete: true,
 	FormEventAfterDelete: true, FormEventOnRowAdded: true, FormEventOnRowChanged: true,
 	FormEventOnRowDeleted: true, FormEventOnRowActivated: true, FormEventOnClick: true,
-	FormEventBeforeRowAdd: true, FormEventAfterRowAdd: true,
+	FormEventOnCellActivated: true,
+	FormEventBeforeRowAdd:    true, FormEventAfterRowAdd: true,
 	FormEventBeforeRowDelete: true, FormEventStartListChoice: true,
 	FormEventAutoComplete: true, FormEventExecuteCommand: true, FormEventOnChoice: true,
 	FormEventOnSearch:     true,
@@ -338,13 +342,17 @@ type FormElement struct {
 	// TitleHidden hides the heading of a table, the visible label of a
 	// numeric or reference input, or the text of a label used as a layout spacer.
 	TitleHidden bool `yaml:"title_hidden,omitempty"`
+	// GridRestoreInvalidReference returns the edited cell to its last accepted value
+	// when a reference editor rejects the text.
+	GridRestoreInvalidReference bool `yaml:"grid_restore_invalid_reference,omitempty"`
 	// TotalsCaption replaces the managed grid’s default label in its totals row.
-	GridFitColumns   bool   `yaml:"grid_fit_columns,omitempty"`
-	GridPickRowsOnly bool   `yaml:"grid_pick_rows_only,omitempty"`
-	GridRowHeight    int    `yaml:"grid_row_height,omitempty"` // высота строки SlickGrid в пикселях для этой табличной части
-	RowNumbers       bool   `yaml:"row_numbers,omitempty"`
-	WrapHeaders      bool   `yaml:"wrap_headers,omitempty"`
-	TotalsCaption    string `yaml:"totals_caption,omitempty"`
+	GridFitColumns   bool              `yaml:"grid_fit_columns,omitempty"`
+	GridPickRowsOnly bool              `yaml:"grid_pick_rows_only,omitempty"`
+	GridEditNext     map[string]string `yaml:"grid_edit_next,omitempty"`  // реквизит → следующий редактируемый реквизит после Tab или Enter
+	GridRowHeight    int               `yaml:"grid_row_height,omitempty"` // высота строки SlickGrid в пикселях для этой табличной части
+	RowNumbers       bool              `yaml:"row_numbers,omitempty"`
+	WrapHeaders      bool              `yaml:"wrap_headers,omitempty"`
+	TotalsCaption    string            `yaml:"totals_caption,omitempty"`
 	// TextColor — цвет текста поля ввода или надписи (подпись и значение,
 	// у нередактируемого поля тоже); цвет проверяет csssafe.Color, как у
 	// background. Importance — смысловое выделение вместо конкретного цвета:
@@ -627,9 +635,10 @@ func FormChoiceParentFieldOf(entity *Entity) *Field {
 // подбор пуст при любом операторе (fail-closed): иначе пропавшая папка
 // раскрыла бы весь справочник.
 //
-// Query — условие запросом вместо field/op (как filter[].query у формы списка,
-// #2181): допустимы только записи из первой колонки результата — ссылки или
-// строки с UUID. Правило «какие товарные группы есть в соответствии объектов
+// Query — отбор по UUID из первой колонки результата (как filter[].query у
+// формы списка, #2181). Без Field это идентификаторы записей. С Field —
+// допустимые значения ссылочного реквизита цели. Op при этом не задаётся.
+// Правило «какие товарные группы есть в соответствии объектов
 // 1С для базы филиала» одним реквизитом не выражается. Params — параметры
 // запроса из формы: имя параметра → путь Объект.<Реквизит> (ссылка) или
 // Объект.<Ссылка>.<Реквизит> (ссылка или строка за одним переходом), те же
