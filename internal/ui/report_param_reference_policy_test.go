@@ -110,10 +110,15 @@ func TestReportParamReferencePrivacyHTTP(t *testing.T) {
 			}
 			return result
 		}
-		otk := &auth.User{Login: "otk", Roles: []*auth.Role{{Permissions: auth.Permission{
+		otkPermissions := auth.Permission{
 			Reports:  map[string][]string{rep.Name: {"run"}},
 			Catalogs: map[string][]string{entity.Name: {"read", "disclose"}, public.Name: {"read"}},
-		}}}}
+		}
+		discloseOnly := &auth.User{Login: "disclose-only", Roles: []*auth.Role{{Permissions: otkPermissions}}}
+		otkPermissions.FieldAccess = auth.FieldAccess{Catalogs: map[string]auth.FieldPolicies{
+			entity.Name: {"Label": {Read: "full"}},
+		}}
+		otk := &auth.User{Login: "otk", Roles: []*auth.Role{{Permissions: otkPermissions}}}
 		for _, user := range []*auth.User{{IsAdmin: true}, otk} {
 			write(false)
 			before := options(request("/ui/report/ParamPrivacy", user))
@@ -135,6 +140,9 @@ func TestReportParamReferencePrivacyHTTP(t *testing.T) {
 			if body := request("/ui/_ref-options/ParamSensitive", user); !strings.Contains(body, "PRIVATE_PHONE_HOUSE_FLAT_") {
 				t.Fatal("ordinary privileged reference labels changed")
 			}
+		}
+		if body := request("/ui/_ref-options/ParamSensitive", discloseOnly); strings.Contains(body, "PRIVATE_PHONE_HOUSE_FLAT_") {
+			t.Fatal("object-level disclose exposed the report_pii label without an explicit field read grant")
 		}
 		noRead := &auth.User{Login: "report-only", Roles: []*auth.Role{{Permissions: auth.Permission{Reports: map[string][]string{rep.Name: {"run"}}}}}}
 		if got := options(request("/ui/report/ParamPrivacy", noRead)); len(got) != 0 {
