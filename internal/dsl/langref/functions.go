@@ -353,6 +353,14 @@ var functionDescriptors = []Descriptor{
 		Group:   "Строки",
 	},
 	{
+		Name: "очиститьточноезначение", Display: "ОчиститьТочноеЗначение", Aliases: []string{"CleanExactValue"}, Kind: KindFunc,
+		Signature: "ОчиститьТочноеЗначение(Строка)",
+		Params:    []Param{{Name: "Строка", Type: "строка"}},
+		Returns:   "строка",
+		Doc:       "Убирает пробелы по краям и невидимые символы из значения для точного поиска.",
+		Group:     "Строки",
+	},
+	{
 		Name: "стрзаменить", Display: "СтрЗаменить", Aliases: []string{"StrReplace"}, Kind: KindFunc,
 		Signature: "СтрЗаменить(Строка, Что, Чем)",
 		Params: []Param{

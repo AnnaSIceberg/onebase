@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ivantit66/onebase/internal/exacttext"
 	"github.com/ivantit66/onebase/internal/metadata"
 )
 
@@ -125,6 +126,11 @@ func init() {
 
 	builtins["стрзаменить"] = replaceFn
 	builtins["strreplace"] = replaceFn
+	cleanExactValue := func(args []any, _ string, _ int) (any, error) {
+		return exacttext.Clean(strArg(args, 0)), nil
+	}
+	builtins["очиститьточноезначение"] = cleanExactValue
+	builtins["cleanexactvalue"] = cleanExactValue
 	builtins["стрначинаетсяс"] = startsFn
 	builtins["strstartswith"] = startsFn
 	builtins["стрзаканчиваетсяна"] = endsFn
