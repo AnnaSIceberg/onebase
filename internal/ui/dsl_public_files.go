@@ -88,7 +88,7 @@ func (s *Server) registerPublicFileBuiltins(vars map[string]any, ctxFn func() co
 		// Право на вложение проверяем по его владельцу — тем же путём, что и
 		// скачивание в админке: публикация не должна быть обходным каналом к
 		// файлу, который вызывающему читать нельзя.
-		if err := s.checkAttachmentAccess(ctx, id, "write"); err != nil {
+		if err := s.checkAttachmentAccess(ctx, id, "publish"); err != nil {
 			return nil, fmt.Errorf("ОпубликоватьФайл: %w", err)
 		}
 		var opts storage.PublishOptions
@@ -133,7 +133,7 @@ func (s *Server) registerPublicFileBuiltins(vars map[string]any, ctxFn func() co
 			return nil, err
 		}
 		ctx := ctxFn()
-		if err := s.checkAttachmentAccess(ctx, id, "write"); err != nil {
+		if err := s.checkAttachmentAccess(ctx, id, "unpublish"); err != nil {
 			return nil, fmt.Errorf("СнятьПубликациюФайла: %w", err)
 		}
 		if err := s.store.UnpublishAttachment(ctx, id); err != nil {
@@ -262,5 +262,12 @@ func (s *Server) checkAttachmentAccess(ctx context.Context, attID uuid.UUID, mod
 	if err != nil {
 		return err
 	}
-	return s.checkDSLRowAccess(ctx, entity, mode, att.OwnerID, nil)
+	ownerMode := mode
+	if ownerMode != "read" {
+		ownerMode = "write"
+	}
+	if err := s.checkDSLRowAccess(ctx, entity, ownerMode, att.OwnerID, nil); err != nil {
+		return err
+	}
+	return s.CheckAttachmentPolicy(ctx, att, mode)
 }

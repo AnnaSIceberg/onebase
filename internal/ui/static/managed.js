@@ -1664,12 +1664,14 @@ window.obManagedApplyHints = obManagedApplyHints;
   // не превращаются в текст: в urlencoded-теле события их нет вовсе, а выбранные
   // файлы уходят multipart-ом (см. отправку события). Пустая строка на их месте
   // означала бы для сервера «двоичный файл через текст» — отказ.
-  function obBinaryFileFields(form){
+  function obBinaryFileFields(form, elementName){
     var names = {}, files = [];
     Array.prototype.forEach.call(form.querySelectorAll('input[type="file"][data-ob-binary-file]'), function(input){
       if (!input.name) return;
       names[input.name] = true;
       if (input.disabled) return;
+      var imageButton = input.dataset && input.dataset.obFormImageButton;
+      if (imageButton && imageButton !== elementName) return;
       Array.prototype.forEach.call(input.files || [], function(file){ files.push([input.name, file]); });
     });
     return {names: names, files: files};
@@ -1722,7 +1724,7 @@ window.obManagedApplyHints = obManagedApplyHints;
     // повторяем commit/sync и при любом veto оставляем событие неотправленным.
     if (window.obGridSync && window.obGridSync() === false) return;
     const body = new URLSearchParams();
-    const binaryFields = obBinaryFileFields(form);
+    const binaryFields = obBinaryFileFields(form, elementName);
     const eventFD = fileEventFormData(form, fileHelpers);
     if (vtEdit && !snapshotVtRowEdit(eventFD, vtEdit, extraParams)) {
       flash('Таблица обновилась. Повторите изменение строки.', 'err');
@@ -3792,8 +3794,14 @@ function obManagedPostRefSaved(decision) {
 }
 window.obManagedPostRefSaved = obManagedPostRefSaved;
 
-async function obFireManagedClick(button) {
+async function obFireManagedClick(button, imageSelected) {
   if (!window.obFire) return;
+  if (button.hasAttribute('data-ob-form-image-upload') && !imageSelected) {
+    var imageInput = button.nextElementSibling;
+    if (imageInput && imageInput.hasAttribute('data-ob-form-image-button') &&
+        button.getAttribute('aria-busy') !== 'true') imageInput.click();
+    return;
+  }
   var singleFlight = button.hasAttribute('data-ob-single-flight');
   if (singleFlight && button.getAttribute('aria-busy') === 'true') return;
   var table = button.getAttribute('data-ob-fire-tp');
@@ -3807,6 +3815,13 @@ async function obFireManagedClick(button) {
 }
 
 function obManagedInitDelegates() {
+  document.addEventListener('change', function (e) {
+    var input = e.target;
+    if (!input || !input.hasAttribute || !input.hasAttribute('data-ob-form-image-button')) return;
+    var button = input.previousElementSibling;
+    if (!button || button.disabled || !input.files || !input.files.length) return;
+    obFireManagedClick(button, true).finally(function () { input.value = ''; });
+  });
   document.addEventListener('click', function (e) {
     // data-ob-toggle-next НЕ обрабатываем здесь: managed-форма всегда грузит и
     // ui.js (из шаблона "head"), где этот же делегат уже висит на document.

@@ -10,6 +10,7 @@ package api
 // 201/204 вместо редиректов.
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -68,10 +69,13 @@ func (h *handler) listAttachmentsV2(kind metadata.Kind) http.HandlerFunc {
 			writeError(w, http.StatusInternalServerError, err.Error(), "", 0)
 			return
 		}
-		if atts == nil {
-			atts = []storage.Attachment{}
+		allowed := make([]storage.Attachment, 0, len(atts))
+		for _, att := range atts {
+			if h.checkAttachmentPolicy(r.Context(), &att, "read") == nil {
+				allowed = append(allowed, att)
+			}
 		}
-		writeJSONV2(w, http.StatusOK, restV2Envelope{Data: atts})
+		writeJSONV2(w, http.StatusOK, restV2Envelope{Data: allowed})
 	}
 }
 
@@ -182,6 +186,11 @@ func (h *handler) downloadAttachmentV2() http.HandlerFunc {
 			writeError(w, http.StatusForbidden, "forbidden", "", 0)
 			return
 		}
+		if err := h.checkAttachmentPolicy(r.Context(), att, "read"); err != nil {
+			w.Header().Set("Cache-Control", "private, no-store")
+			writeError(w, http.StatusForbidden, err.Error(), "", 0)
+			return
+		}
 		f, _, err := h.store.OpenAttachment(r.Context(), aid)
 		if err != nil {
 			if storage.IsNotFound(err) || os.IsNotExist(err) {
@@ -193,6 +202,9 @@ func (h *handler) downloadAttachmentV2() http.HandlerFunc {
 		}
 		defer closeReadAPI("вложение", f)
 
+		if entity := h.reg.GetEntity(att.OwnerName); att.Purpose != "" || (entity != nil && entity.AttachmentAccessHook != "") {
+			w.Header().Set("Cache-Control", "private, no-store")
+		}
 		w.Header().Set("Content-Type", att.MimeType)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Disposition", attachmentContentDisposition(att.Filename))
@@ -222,12 +234,31 @@ func (h *handler) deleteAttachmentV2() http.HandlerFunc {
 			writeError(w, http.StatusForbidden, "forbidden", "", 0)
 			return
 		}
+		if err := h.checkAttachmentPolicy(r.Context(), att, "delete"); err != nil {
+			writeError(w, http.StatusForbidden, err.Error(), "", 0)
+			return
+		}
 		if err := h.store.DeleteAttachment(r.Context(), aid); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error(), "", 0)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+func (h *handler) checkAttachmentPolicy(ctx context.Context, att *storage.Attachment, operation string) error {
+	if guard, ok := h.printForms.(interface {
+		CheckAttachmentPolicy(context.Context, *storage.Attachment, string) error
+	}); ok {
+		return guard.CheckAttachmentPolicy(ctx, att, operation)
+	}
+	if att.Purpose != "" {
+		return errors.New("Нет доступа к вложению")
+	}
+	if entity := h.reg.GetEntity(att.OwnerName); entity != nil && entity.AttachmentAccessHook != "" {
+		return errors.New("Нет доступа к вложению")
+	}
+	return nil
 }
 
 // attachmentOpenAPISchema описывает объект вложения для openapi.json.

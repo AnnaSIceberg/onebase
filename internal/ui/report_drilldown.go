@@ -172,7 +172,12 @@ func (s *Server) reportDrilldown(w http.ResponseWriter, r *http.Request) {
 		href = "/ui/_image/" + id.String()
 	case "attachment":
 		att, err := s.store.GetAttachment(r.Context(), id)
-		if err != nil || (!s.rowAllowsOwnerID(r, att.OwnerKind, att.OwnerName, "read", att.OwnerID) && !s.uploaderPreviewAllowed(r, att)) {
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		ownerRead := s.rowAllowsOwnerID(r, att.OwnerKind, att.OwnerName, "read", att.OwnerID)
+		if (!ownerRead && !s.uploaderPreviewAllowed(r, att)) || s.attachmentDownloadAllowed(r.Context(), att, !ownerRead) != nil {
 			http.NotFound(w, r)
 			return
 		}

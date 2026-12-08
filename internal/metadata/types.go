@@ -353,6 +353,8 @@ type LegacyRecordImage struct {
 
 type Entity struct {
 	RecordImages *RecordImagePolicy
+	// AttachmentAccessHook is an optional read-only Mod.Function policy for stored attachments.
+	AttachmentAccessHook string
 	// AudioPlayer opts the object form into the audio-only attachment renderer.
 	AudioPlayer bool
 	Name        string
