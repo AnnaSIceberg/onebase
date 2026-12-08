@@ -4243,7 +4243,7 @@ function obPickPopupMessages(messages, seenAt) {
   });
   return { show: show, seenAt: last };
 }
-function obClaimMessage(id) {
+function obClaimMessage(id, recentHistory) {
   if (!id) return true; // A local warning has no store identity.
   var ids = window.__obMessageIDs;
   if (!ids) {
@@ -4252,11 +4252,20 @@ function obClaimMessage(id) {
     window.__obMessageIDs = ids;
   }
   if (ids.indexOf(id) !== -1) return false;
+  // Keep the recent-history window from replaying notifications already
+  // shown elsewhere in the browser. Live messages still reach open windows.
+  var sharedIDs;
+  try { sharedIDs = JSON.parse(localStorage.getItem('obPopupMessageIDs') || '[]'); } catch (e) {}
+  var alreadyShown = Array.isArray(sharedIDs) && sharedIDs.indexOf(id) !== -1;
   ids.push(id);
   // The store keeps 200 entries. Retain twice that many recent receipts.
   if (ids.length > 400) ids.splice(0, ids.length - 400);
   try { sessionStorage.setItem('obMessageIDs', JSON.stringify(ids)); } catch (e) {}
-  return true;
+  if (Array.isArray(sharedIDs) && !alreadyShown) {
+    sharedIDs.push(id);
+    try { localStorage.setItem('obPopupMessageIDs', JSON.stringify(sharedIDs.slice(-400))); } catch (e) {}
+  }
+  return !(recentHistory && alreadyShown);
 }
 window.obClaimMessage = obClaimMessage;
 // obToast — всплывающая плашка вверху справа, общий контейнер с плашками
@@ -4392,16 +4401,17 @@ function obFetchMessages() {
   window.__obMsgInit = true;
   // messages: popup — нижней панели нет. Сообщения хранилища (фоновые задания,
   // другие окна, запись формы) показываются плашкой; идентичные записи из ответа
-  // события формы не дублируются. Курсор и ID сохраняются в sessionStorage
-  // — переход на другую страницу не повторяет уже показанное.
+  // события формы не дублируются. Курсор хранится в sessionStorage, а при
+  // первом чтении журнала учитываются ID, уже показанные в других окнах.
   function initPopup() {
-    var seenAt = 0;
+    var seenAt = 0, openedAt;
     try { seenAt = parseInt(sessionStorage.getItem('obMsgSeenAtV2'), 10) || 0; } catch (e) {}
     function load() {
       return obFetchMessages().then(function (d) {
         if (!d) return;
         var serverNow = Date.parse(d.serverTime);
         if (!isFinite(serverNow)) return;
+        if (openedAt === undefined) openedAt = serverNow;
         // A fresh session shows the recent server history. Never compare the
         // browser clock with server timestamps, even after a redirect/reload.
         if (!seenAt || seenAt > serverNow) seenAt = serverNow - 30000;
@@ -4409,7 +4419,7 @@ function obFetchMessages() {
         seenAt = picked.seenAt;
         try { sessionStorage.setItem('obMsgSeenAtV2', String(seenAt)); } catch (e) {}
         picked.show.forEach(function (m) {
-          if (obClaimMessage(m.id)) obToast(m.text, m.kind);
+          if (obClaimMessage(m.id, Date.parse(m.time) <= openedAt)) obToast(m.text, m.kind);
         });
       }).catch(function () {});
     }

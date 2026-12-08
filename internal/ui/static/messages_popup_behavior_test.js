@@ -18,11 +18,12 @@ function node(tag) {
     get firstChild() { return this.children[0]; } };
   return n;
 }
-function sandbox(seconds) {
+function sandbox(seconds, localStorage) {
   const timers = [];
   const body = node('body');
   const ctx = {
     window: {},
+    localStorage,
     setTimeout: (fn, ms) => timers.push({ fn, ms }),
     document: {
       body,
@@ -56,6 +57,27 @@ test('точная ID-дедупликация, независимые один�
   for (let i = 0; i < 500; i++) ctx.obClaimMessage('msg-' + i);
   assert.equal(ctx.window.__obMessageIDs.length, 400);
   assert.equal(ctx.obClaimMessage('msg-499'), false);
+});
+
+test('сообщение из ответа формы не повторяется в другом окне с общим хранилищем', () => {
+  const values = new Map();
+  const storage = {
+    getItem: key => values.get(key),
+    setItem: (key, value) => values.set(key, value),
+  };
+  const editor = sandbox(10, storage).ctx;
+  const reports = sandbox(10, storage).ctx;
+  assert.equal(editor.obClaimMessage('detail-edit'), true);
+  assert.equal(reports.obClaimMessage('detail-edit', true), false);
+  assert.equal(reports.obClaimMessage('detail-edit'), false);
+  assert.equal(reports.obClaimMessage('unread-background-result', true), true);
+  assert.equal(editor.obClaimMessage('unread-background-result'), true);
+  assert.equal(editor.obClaimMessage('new-detail-edit'), true);
+  const reopened = sandbox(10, storage).ctx;
+  assert.equal(reopened.obClaimMessage('new-detail-edit', true), false);
+  assert.equal(reopened.obClaimMessage(undefined), true);
+  for (let i = 0; i < 500; i++) editor.obClaimMessage('editor-' + i);
+  assert.equal(JSON.parse(values.get('obPopupMessageIDs')).length, 400);
 });
 
 test('плашки: не больше пяти, обычная живёт message_seconds, ошибка — до крестика', () => {
