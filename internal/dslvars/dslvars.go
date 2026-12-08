@@ -272,6 +272,9 @@ func (c Common) Build() map[string]any {
 	accessRight := c.accessRightBuiltin(ctxSource)
 	vars["ЕстьПравоДоступа"] = accessRight
 	vars["HasAccessRight"] = accessRight
+	writableRows := c.writableCatalogRowsBuiltin(ctxSource)
+	vars["ДоступныеДляЗаписиСтрокиСправочника"] = writableRows
+	vars["WritableCatalogRows"] = writableRows
 	mandatoryScopeEnabled := interpreter.BuiltinFunc(func(args []any, _ string, _ int) (any, error) {
 		if len(args) != 0 {
 			return nil, fmt.Errorf("ОбязательныйДоступКСтрокамВключен не принимает аргументы")
