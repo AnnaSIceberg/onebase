@@ -4113,7 +4113,7 @@ const tplReport = `
       <label id="ob-report-period-label">{{$period.Label}}</label>
       <input type="hidden" name="{{$period.Start}}" value="{{$start}}" data-ob-report-period-start>
       <input type="hidden" name="{{$period.End}}" value="{{$end}}" data-ob-report-period-end>
-      <button type="button" class="btn btn-sm" aria-labelledby="ob-report-period-label ob-report-period-value" data-ob-report-period-button>
+      <button type="button" class="btn btn-sm" aria-labelledby="ob-report-period-label ob-report-period-value" data-ob-report-period-button data-empty-label="{{t $page.Lang "Выбор периода"}}">
         <span id="ob-report-period-value">{{if and $start $end}}{{$start}} — {{$end}}{{else}}{{t $page.Lang "Выбор периода"}}{{end}}</span>
       </button>
     </div>
@@ -4230,7 +4230,7 @@ const tplReport = `
 </div>{{end}}
 {{end}}
 {{if or $showReportParams $hasReportSettings}}
-<form method="POST" id="ob-report-params" data-ob-report-params{{if .CompactReport}} data-ob-busy="{{t $.Lang "Выполняется…"}}"{{end}}{{if $hasReportSettings}} data-ob-rs-before-submit{{end}}>
+<form method="POST" id="ob-report-params" data-ob-report-params{{with .ReportParamMemory}} data-ob-report-param-memory="{{jsJSON .}}"{{end}}{{if .CompactReport}} data-ob-busy="{{t $.Lang "Выполняется…"}}"{{end}}{{if $hasReportSettings}} data-ob-rs-before-submit{{end}}>
   {{if $inlineResult}}<input type="hidden" name="__ob_inline_tabular" value="1">{{end}}
   {{if $hasReportSettings}}<input type="hidden" name="__settings" id="rs-json" value="{{.ReportSettingsJSON}}" data-base="{{.ReportSettingsJSON}}">
   {{else if .UserSettings}}<input type="hidden" name="__settings" value="{{if .ReportSettingsJSON}}{{.ReportSettingsJSON}}{{else}}{{.UserSettings.JSON}}{{end}}">{{end}}

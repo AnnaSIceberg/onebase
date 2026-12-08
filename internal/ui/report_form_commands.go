@@ -39,6 +39,12 @@ func (s *Server) prepareReportActions(ctx context.Context, data map[string]any) 
 	}
 	links := make([]reportActionLink, 0, len(rep.FormActions.Links))
 	user := auth.UserFromContext(ctx)
+	if user != nil && user.ID != "" && len(rep.FormActions.RememberParams) > 0 {
+		data["ReportParamMemory"] = map[string]any{
+			"key":    "onebase.report.params/" + rep.Name + "/" + user.ID,
+			"fields": rep.FormActions.RememberParams,
+		}
+	}
 	for _, link := range rep.FormActions.Links {
 		kind, name, found := strings.Cut(link.Target, ":")
 		if !found || name == "" || link.Label == "" {

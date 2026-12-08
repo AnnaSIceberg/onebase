@@ -45,6 +45,15 @@ func ValidateParamVisibility(rep *Report) error {
 	for _, p := range rep.Params {
 		byName[p.Name] = append(byName[p.Name], p)
 	}
+	if rep.FormActions != nil {
+		for _, name := range rep.FormActions.RememberParams {
+			params := byName[name]
+			if len(params) != 1 || params[0].Context != nil || params[0].FormHidden ||
+				(params[0].Type != "bool" && params[0].Type != "date" && !strings.HasPrefix(params[0].Type, "reference:")) {
+				return fmt.Errorf("form_actions.remember_params: %s must be a visible bool, date or reference parameter", name)
+			}
+		}
+	}
 	if rep.FormActions != nil && rep.FormActions.Write != nil {
 		action := rep.FormActions.Write
 		flags := byName[action.EnabledBy]

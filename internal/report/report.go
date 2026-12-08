@@ -156,6 +156,7 @@ type FormActions struct {
 	Links             []FormActionLink    `yaml:"links,omitempty"`
 	Settings          *FormActionSettings `yaml:"settings,omitempty"`
 	Write             *FormActionWrite    `yaml:"write,omitempty"`
+	RememberParams    []string            `yaml:"remember_params,omitempty"`
 }
 
 // FormActionSettings adds a managed processor as a settings tab on the report.

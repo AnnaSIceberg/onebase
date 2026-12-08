@@ -526,8 +526,13 @@ func reportYAMLSchema() *yamlLintSchema {
 		"source_read":                 {values: seq(nil)},
 		"fixed_query_source_read":     {values: seq(nil)},
 		"fixed_query_internal_fields": seq(nil),
-		"form_actions":                obj("primary_background", "cancel"),
-		"titles":                      freeMap(),
+		"form_actions": with(obj("primary_background", "cancel"), map[string]*yamlLintSchema{
+			"settings":        obj("processor", "report_parameter", "processor_parameter"),
+			"links":           seq(obj("label", "target", "admin_only")),
+			"write":           obj("label", "procedure", "register", "enabled_by", "stay_on_report"),
+			"remember_params": seq(nil),
+		}),
+		"titles": freeMap(),
 		"drilldowns": seq(with(obj("field", "title", "id_field", "type_field"), map[string]*yamlLintSchema{
 			"target": obj("kind", "entity"), "targets": {values: obj("kind", "entity")},
 		})),
