@@ -41,6 +41,7 @@ type Registry struct {
 	layoutForms     map[string][]*printform.LayoutForm   // lowercase entity name → декларативные формы (.layout.yaml)
 	extLayoutForms  map[string][]*printform.LayoutForm   // lowercase entity name → внешние v2-формы (из БД)
 	procs           map[string]map[string]*ast.ProcedureDecl
+	procsByFile     map[string]map[string]*ast.ProcedureDecl // exact source file → lowercase procedure name
 	extProcs        map[string]map[string]*ast.ProcedureDecl // код внешних обработок (из БД), ключ — имя обработки
 	serviceProcs    map[string]map[string]*ast.ProcedureDecl // план 61: имя сервиса → обработчики .service.os
 	pageProcs       map[string]map[string]*ast.ProcedureDecl // план 66: имя страницы → обработчики .page.os
@@ -143,6 +144,7 @@ func (r *Registry) ReplaceProjectFrom(src *Registry) {
 	r.dslPrintForms = src.dslPrintForms
 	r.layoutForms = src.layoutForms
 	r.procs = src.procs
+	r.procsByFile = src.procsByFile
 	r.serviceProcs = src.serviceProcs
 	r.pageProcs = src.pageProcs
 	r.managerProcs = src.managerProcs
@@ -283,12 +285,23 @@ func (r *Registry) Load(opts LoadOptions) {
 		newReps[rep.Name] = rep
 	}
 	newProcs := make(map[string]map[string]*ast.ProcedureDecl)
+	newProcsByFile := make(map[string]map[string]*ast.ProcedureDecl)
 	for entityName, prog := range opts.Programs {
 		pm := make(map[string]*ast.ProcedureDecl, len(prog.Procedures))
 		for _, p := range prog.Procedures {
 			pm[strings.ToLower(p.Name.Literal)] = p
 		}
 		newProcs[entityName] = pm
+		for key, proc := range pm {
+			file := proc.Name.File
+			if file == "" {
+				continue
+			}
+			if newProcsByFile[file] == nil {
+				newProcsByFile[file] = make(map[string]*ast.ProcedureDecl)
+			}
+			newProcsByFile[file][key] = proc
+		}
 	}
 	newManagerProcs := make(map[string]map[string]*ast.ProcedureDecl)
 	for entityName, prog := range opts.ManagerPrograms {
@@ -331,6 +344,7 @@ func (r *Registry) Load(opts LoadOptions) {
 	r.reports = newReps
 	r.printForms = newPrintForms
 	r.procs = newProcs
+	r.procsByFile = newProcsByFile
 	r.managerProcs = newManagerProcs
 	r.serviceProcs = newServiceProcs
 	r.pageProcs = newPageProcs
@@ -1004,17 +1018,10 @@ func (r *Registry) GetSiblingProc(currentFile, name string) *ast.ProcedureDecl {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	low := strings.ToLower(name)
-	for _, pm := range r.procs {
-		for procLow, decl := range pm {
-			if procLow == low && decl.Name.File == currentFile {
-				return decl
-			}
-		}
-	}
-	if decl, ok := r.moduleByFile[currentFile][low]; ok {
+	if decl := r.procsByFile[currentFile][low]; decl != nil {
 		return decl
 	}
-	return nil
+	return r.moduleByFile[currentFile][low]
 }
 
 // Processors возвращает список обработок для показа пользователю (меню,

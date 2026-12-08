@@ -209,3 +209,25 @@ func TestРазрешениеИмён_ЧужойЭкспортДоступенК
 		t.Errorf("аргументы не доехали: %q", got)
 	}
 }
+
+// A project reload must publish the file index together with the procedure map.
+func TestSiblingProcIndexReplacedWithProject(t *testing.T) {
+	const before = "before.proc.os"
+	const after = "after.proc.os"
+
+	reg := loadShadowRegistry(t, before, shadowCaller)
+	if proc := reg.GetSiblingProc(before, "кТо"); proc == nil || proc.Name.File != before {
+		t.Fatalf("case-insensitive lookup before reload = %v", proc)
+	}
+
+	reg.ReplaceProjectFrom(loadShadowRegistry(t, after, shadowCaller))
+	if proc := reg.GetSiblingProc(before, "Кто"); proc != nil {
+		t.Fatalf("removed file still resolves after reload: %v", proc)
+	}
+	if proc := reg.GetSiblingProc(after, "кТо"); proc == nil || proc.Name.File != after {
+		t.Fatalf("case-insensitive lookup after reload = %v", proc)
+	}
+	if proc := reg.GetSiblingProc("ЗатенениеБ.module.os", "Кто"); proc == nil || !proc.Export {
+		t.Fatalf("common module lookup after reload = %v", proc)
+	}
+}
