@@ -122,6 +122,13 @@ func tileValue(field metadata.Field, value any, labels map[string]map[string]str
 		}
 	}
 	text := fieldDisplayText(field, value, labels)
+	if field.Type == metadata.FieldTypeDate {
+		// A stored time can represent 01.01.0001 in the display zone
+		// without being Go's zero time (midnight UTC).
+		if text == "01.01.0001" || strings.HasPrefix(text, "01.01.0001 ") {
+			return ""
+		}
+	}
 	switch strings.TrimSpace(text) {
 	case "", "—", "-", "_":
 		return ""

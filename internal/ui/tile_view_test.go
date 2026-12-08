@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -338,6 +339,10 @@ func TestPageList_TreeViewKeepsToggleWhenNameHiddenByTileFields(t *testing.T) {
 }
 
 func TestListCardsShowOnlyFilledAndDisclosedFieldsHTTP(t *testing.T) {
+	previous := time.Local
+	time.Local = time.FixedZone("MSK", 3*60*60)
+	t.Cleanup(func() { time.Local = previous })
+
 	entity := &metadata.Entity{
 		Name: "Карточка", Kind: metadata.KindCatalog,
 		Fields: []metadata.Field{
@@ -351,6 +356,8 @@ func TestListCardsShowOnlyFilledAndDisclosedFieldsHTTP(t *testing.T) {
 			{Name: "ЛожныйФлажок", Type: metadata.FieldTypeBool},
 			{Name: "ЗаполненныйФлажок", Type: metadata.FieldTypeBool, Title: "Подтверждено"},
 			{Name: "ПустаяДата", Type: metadata.FieldTypeDate},
+			{Name: "ПустаяДатаВЧасовомПоясе", Type: metadata.FieldTypeDate, Title: "Пустая дата в часовом поясе"},
+			{Name: "ЗаполненнаяДата", Type: metadata.FieldTypeDate, Title: "Заполненная дата"},
 		},
 		Forms: []*metadata.FormModule{{Name: "ФормаКарточки", Kind: "object", LayoutKind: metadata.FormLayoutManaged,
 			Elements: []*metadata.FormElement{{Kind: metadata.FormElementField, Name: "ПолеКвартиры",
@@ -368,6 +375,8 @@ func TestListCardsShowOnlyFilledAndDisclosedFieldsHTTP(t *testing.T) {
 		"ЛожныйФлажок":               false,
 		"ЗаполненныйФлажок":          true,
 		"ПустаяДата":                 "0001-01-01",
+		"ПустаяДатаВЧасовомПоясе":    time.Date(1, time.January, 1, 0, 0, 0, 0, time.Local).UTC(),
+		"ЗаполненнаяДата":            time.Date(2026, time.December, 10, 0, 0, 0, 0, time.Local),
 	}, entity); err != nil {
 		t.Fatal(err)
 	}
@@ -392,12 +401,16 @@ func TestListCardsShowOnlyFilledAndDisclosedFieldsHTTP(t *testing.T) {
 		return card
 	}
 	card := body(user)
-	for _, want := range []string{"Квартира:", "Город:", "Подтверждено:", "Квартира22"} {
+	for _, want := range []string{
+		"Квартира:", "Город:", "Подтверждено:", "Квартира22",
+		`Ложный флажок:</span> <span class="tile-val">Нет</span>`,
+		`Заполненная дата:</span> <span class="tile-val">10.12.2026</span>`,
+	} {
 		if !strings.Contains(card, want) {
 			t.Errorf("missing %q", want)
 		}
 	}
-	for _, unwanted := range []string{"АдресКвартира", "ГородАдресныйКлассификатор", "Контакт", "•••", "Пустая строка:", "Заглушка тире:", "Заглушка символ:", "Ложный флажок:", "Пустая дата:"} {
+	for _, unwanted := range []string{"АдресКвартира", "ГородАдресныйКлассификатор", "Контакт", "•••", "Пустая строка:", "Заглушка тире:", "Заглушка символ:", "Пустая дата:", "Пустая дата в часовом поясе:", "01.01.0001"} {
 		if strings.Contains(card, unwanted) {
 			t.Errorf("unexpected %q", unwanted)
 		}
