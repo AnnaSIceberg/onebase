@@ -927,21 +927,34 @@ func (s *Server) handleProcessorFormCloseIntent(w http.ResponseWriter, r *http.R
 func (s *Server) captureFormCloseResponse(w http.ResponseWriter, r *http.Request, inv *formCloseInvocation, run func(http.ResponseWriter)) {
 	ledger := s.formCloseLedger()
 	captured := newCapturedCloseResponse(ledger.maxEntryBytes)
+	writeResult := func(result formCloseReplayResult) {
+		if clientGone(r) {
+			oblog.SetFormRequestOutcome(r.Context(), "cancelled")
+			oblog.Component("ui").Info("клиент отменил запрос проверки закрытия формы",
+				"where", incident.WhereOf(r), "intent", inv.intentID)
+			w.WriteHeader(statusClientClosedRequest)
+			return
+		}
+		writeFormCloseReplay(w, result)
+	}
 	// Never leave an exact retry waiting forever if an unexpected panic escapes
 	// the normal DSL/HTTP error conversion. Convert it into the same fail-closed
 	// correlated response that is stored for an exact replay.
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			oblog.SetFormRequestOutcome(r.Context(), "error")
-			text := fmt.Sprint(recovered)
-			stack := string(debug.Stack())
-			where := incident.WhereOf(r)
-			code := s.recordBackgroundPanic(where, text, stack, currentUserLogin(r))
-			oblog.Component("ui").Error("паника в обработчике закрытия формы",
-				"where", where, "intent", inv.intentID, "incident", code, "error", text, "stack", stack)
+			message := "клиент отменил запрос проверки закрытия формы"
+			if !clientGone(r) {
+				oblog.SetFormRequestOutcome(r.Context(), "error")
+				text := fmt.Sprint(recovered)
+				stack := string(debug.Stack())
+				where := incident.WhereOf(r)
+				code := s.recordBackgroundPanic(where, text, stack, currentUserLogin(r))
+				oblog.Component("ui").Error("паника в обработчике закрытия формы",
+					"where", where, "intent", inv.intentID, "incident", code, "error", text, "stack", stack)
+				message = incident.WithCode("внутренняя ошибка проверки закрытия формы", code)
+			}
 			recheckFormCloseAccess(inv)
-			body := marshalFormCloseFailure(inv, inv.version,
-				incident.WithCode("внутренняя ошибка проверки закрытия формы", code))
+			body := marshalFormCloseFailure(inv, inv.version, message)
 			status := http.StatusInternalServerError
 			if inv.terminal {
 				status = http.StatusOK
@@ -955,17 +968,16 @@ func (s *Server) captureFormCloseResponse(w http.ResponseWriter, r *http.Request
 			if inv.reservation != nil {
 				inv.reservation.complete(compactStoredFormCloseReplay(result))
 			}
-			// The captured writer has not reached the real client yet. Return the
-			// same correlated failure that was stored for an exact retry instead
-			// of re-panicking into an outer plain-text recovery response.
-			writeFormCloseReplay(w, result)
+			// Complete the ledger even if the client disconnected. An exact
+			// retry can then recover a committed save without repeating it.
+			writeResult(result)
 		}
 	}()
 	run(captured)
 	recheckFormCloseAccess(inv)
 	if inv.replay != nil {
 		oblog.SetFormRequestOutcome(r.Context(), "replayed")
-		writeFormCloseReplay(w, sanitizeFormCloseReplay(inv, *inv.replay))
+		writeResult(sanitizeFormCloseReplay(inv, *inv.replay))
 		return
 	}
 
@@ -1072,7 +1084,7 @@ func (s *Server) captureFormCloseResponse(w http.ResponseWriter, r *http.Request
 	} else {
 		body = append(body, '\n')
 	}
-	if status >= http.StatusInternalServerError {
+	if status >= http.StatusInternalServerError && !clientGone(r) {
 		if failure == nil {
 			failure = errors.New(response.Error)
 		}
@@ -1111,7 +1123,7 @@ func (s *Server) captureFormCloseResponse(w http.ResponseWriter, r *http.Request
 		inv.reservation.complete(compactStoredFormCloseReplay(replayResult))
 	}
 	recordFormResponseOutcome(r.Context(), response)
-	writeFormCloseReplay(w, result)
+	writeResult(result)
 }
 
 func stampFormCloseReplayAuthorization(result *formCloseReplayResult, inv *formCloseInvocation) {
