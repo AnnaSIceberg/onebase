@@ -20,6 +20,18 @@
       container.hidden = control.checked !== when.equals;
     });
   }
+  function uncheckExclusiveFlag(control) {
+    var form = control && control.form;
+    if (!form || control.type !== 'checkbox' || !control.checked || !form.dataset.obReportExclusive) return;
+    var pairs = JSON.parse(form.dataset.obReportExclusive);
+    pairs.forEach(function (pair) {
+      var index = pair.indexOf(control.name);
+      if (index < 0) return;
+      var other = form.elements.namedItem(pair[1 - index]);
+      if (other && other.type === 'checkbox') other.checked = false;
+    });
+  }
+
   function changeReferenceType(control) {
     var group = control.closest('[data-report-reference-group]');
     group.querySelectorAll('[data-report-reference-option]').forEach(function (option) {
@@ -232,6 +244,7 @@
     document.addEventListener('change', function (event) {
       keepExplicitDate(event);
       changeVariantDates(event);
+      uncheckExclusiveFlag(event.target);
     }, true);
     // Let the server resolve defaults for the selected variant. An edited or
     // explicitly cleared date remains a successful control.

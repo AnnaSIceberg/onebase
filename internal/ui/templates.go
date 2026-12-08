@@ -4230,7 +4230,7 @@ const tplReport = `
 </div>{{end}}
 {{end}}
 {{if or $showReportParams $hasReportSettings}}
-<form method="POST" id="ob-report-params" data-ob-report-params{{with .ReportParamMemory}} data-ob-report-param-memory="{{jsJSON .}}"{{end}}{{if .CompactReport}} data-ob-busy="{{t $.Lang "Выполняется…"}}"{{end}}{{if $hasReportSettings}} data-ob-rs-before-submit{{end}}>
+<form method="POST" id="ob-report-params" data-ob-report-params{{with .ReportExclusiveFlags}} data-ob-report-exclusive="{{jsJSON .}}"{{end}}{{with .ReportParamMemory}} data-ob-report-param-memory="{{jsJSON .}}"{{end}}{{if .CompactReport}} data-ob-busy="{{t $.Lang "Выполняется…"}}"{{end}}{{if $hasReportSettings}} data-ob-rs-before-submit{{end}}>
   {{if $inlineResult}}<input type="hidden" name="__ob_inline_tabular" value="1">{{end}}
   {{if $hasReportSettings}}<input type="hidden" name="__settings" id="rs-json" value="{{.ReportSettingsJSON}}" data-base="{{.ReportSettingsJSON}}">
   {{else if .UserSettings}}<input type="hidden" name="__settings" value="{{if .ReportSettingsJSON}}{{.ReportSettingsJSON}}{{else}}{{.UserSettings.JSON}}{{end}}">{{end}}
