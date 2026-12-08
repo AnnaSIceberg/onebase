@@ -4262,7 +4262,7 @@ const tplReport = `
   {{with .Report.FormActions}}{{if or .Cancel (not $.LegacyEntityUI)}}<a href="/ui/" data-ob-close-tab data-ob-close-reason="close" class="btn btn-cancel">{{if $.LegacyEntityUI}}{{t $.Lang "Отмена"}}{{else}}{{t $.Lang "Закрыть"}}{{end}}</a>{{end}}</div>{{end}}{{end}}
   {{if or .ReportActionLinks .ReportWriteAction}}
   <div class="ob-report-commandbar">
-    {{range .ReportActionLinks}}<a class="btn btn-sm" href="{{.URL}}">{{.Label}}</a>{{end}}
+    {{range .ReportActionLinks}}{{if .URL}}<a class="btn btn-sm" href="{{.URL}}">{{.Label}}</a>{{else}}<button type="button" class="btn btn-sm" disabled>{{.Label}}</button>{{end}}{{end}}
     {{with .ReportWriteAction}}<button class="btn btn-sm" type="submit" name="__ob_report_write" value="1"
       data-ob-report-write-enabled-by="{{.EnabledBy}}" disabled>{{.Label}}</button>{{end}}
   </div>
@@ -4391,6 +4391,7 @@ const tplReport = `
 {{end}}
 </form>
 {{end}}
+{{if .ReportWriteDone}}<div role="status">{{t $.Lang "Данные записаны"}}</div>{{end}}
 {{if .QueryError}}<div class="error">{{t $.Lang "Ошибка запроса:"}} {{.QueryError}}</div>{{end}}
 {{if .QueryWarning}}<div class="card" style="background:#fffbeb;border-color:#fde68a;margin-bottom:8px;padding:8px 12px">{{.QueryWarning}}</div>{{end}}
 {{if .TabularReportURL}}

@@ -553,6 +553,21 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 				s.writeTabularReportError(w, r, err)
 				return
 			}
+			if writeAction.StayOnReport {
+				s.render(w, r, "page-report", map[string]any{
+					"Report":             rep,
+					"ParamValues":        paramValues,
+					"ReportParams":       reportParams,
+					"ActiveVariant":      variant,
+					"UserSettings":       settings,
+					"ReportSettingsJSON": settingsJSON,
+					"ReportPresets":      presets,
+					"ActivePresetID":     rs.ActivePresetID,
+					"ActivePreset":       activePreset,
+					"ReportWriteDone":    true,
+				})
+				return
+			}
 			target := "/ui/inforeg/" + url.PathEscape(strings.ToLower(writeAction.Register))
 			http.Redirect(w, r, target, http.StatusSeeOther)
 			return

@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/ivantit66/onebase/internal/auth"
 	reportpkg "github.com/ivantit66/onebase/internal/report"
 )
 
@@ -26,12 +27,18 @@ func (s *Server) reportWriteAction(ctx context.Context, rep *reportpkg.Report) *
 	return nil
 }
 
+type reportActionLink struct {
+	Label string
+	URL   string
+}
+
 func (s *Server) prepareReportActions(ctx context.Context, data map[string]any) {
 	rep, _ := data["Report"].(*reportpkg.Report)
 	if rep == nil || rep.External || rep.FormActions == nil {
 		return
 	}
-	links := make([]basedOnAction, 0, len(rep.FormActions.Links))
+	links := make([]reportActionLink, 0, len(rep.FormActions.Links))
+	user := auth.UserFromContext(ctx)
 	for _, link := range rep.FormActions.Links {
 		kind, name, found := strings.Cut(link.Target, ":")
 		if !found || name == "" || link.Label == "" {
@@ -46,8 +53,11 @@ func (s *Server) prepareReportActions(ctx context.Context, data map[string]any) 
 		default:
 			continue
 		}
-		if s.canCtx(ctx, kind, name, permission) {
-			links = append(links, basedOnAction{Label: link.Label, URL: "/ui/" + kind + "/" + url.PathEscape(strings.ToLower(name))})
+		allowed := s.canCtx(ctx, kind, name, permission)
+		if link.AdminOnly && (!allowed || user == nil || !user.IsAdmin) {
+			links = append(links, reportActionLink{Label: link.Label})
+		} else if allowed {
+			links = append(links, reportActionLink{Label: link.Label, URL: "/ui/" + kind + "/" + url.PathEscape(strings.ToLower(name))})
 		}
 	}
 	data["ReportActionLinks"] = links

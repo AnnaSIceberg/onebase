@@ -29,9 +29,13 @@ func TestReportExplicitWriteKeepsOutputReadOnly(t *testing.T) {
 		s := newSubmitTestServerOn(t, db, nil)
 		rep := &report.Report{Name: "Summary", Query: "ВЫБРАТЬ 7 КАК Total", ResultProc: "Render",
 			Params: []report.Param{{Name: "NewMode", Type: "bool"}},
-			FormActions: &report.FormActions{Write: &report.FormActionWrite{
-				Label: "Save", Procedure: "Save", Register: ir.Name, EnabledBy: "NewMode",
-			}},
+			FormActions: &report.FormActions{
+				Links: []report.FormActionLink{
+					{Label: "Restricted", Target: "inforeg:" + ir.Name, AdminOnly: true},
+					{Label: "Ordinary", Target: "inforeg:" + ir.Name},
+				},
+				Write: &report.FormActionWrite{Label: "Save", Procedure: "Save", Register: ir.Name, EnabledBy: "NewMode"},
+			},
 		}
 		source := `
 Функция Render()
@@ -57,6 +61,16 @@ func TestReportExplicitWriteKeepsOutputReadOnly(t *testing.T) {
 		writer := roles([]string{"read", "write"})
 		reader := roles([]string{"read"})
 		path := "/ui/report/" + rep.Name
+		for _, u := range []*auth.User{writer, {ID: uuid.NewString(), Login: "admin", IsAdmin: true}} {
+			w := tabularHTTP(s, u, "session", http.MethodGet, path+"?__ob_report_form=1", nil)
+			body := w.Body.String()
+			disabled := strings.Contains(body, `disabled>Restricted</button>`)
+			ordinary := strings.Contains(body, `href="/ui/inforeg/summarydata">Ordinary</a>`)
+			if w.Code != http.StatusOK || disabled == u.IsAdmin || !ordinary ||
+				(u.IsAdmin && !strings.Contains(body, `href="/ui/inforeg/summarydata">Restricted</a>`)) {
+				t.Fatalf("report form links: status %d, admin %v, restricted disabled %v, ordinary active %v", w.Code, u.IsAdmin, disabled, ordinary)
+			}
+		}
 		const flag = "__ob_report_write"
 		for _, tc := range []struct {
 			user *auth.User
@@ -84,6 +98,17 @@ func TestReportExplicitWriteKeepsOutputReadOnly(t *testing.T) {
 		rows, err := db.InfoRegList(ctx, ir, storage.RegFilter{})
 		if err != nil || len(rows) != 1 {
 			t.Fatalf("expected one stored result: %v, %v", rows, err)
+		}
+
+		rep.FormActions.Write.StayOnReport = true
+		w = tabularHTTP(s, writer, "session", http.MethodPost, path, url.Values{flag: {"1"}, "NewMode": {"true"}})
+		if w.Code != http.StatusOK || w.Header().Get("Location") != "" ||
+			!strings.Contains(w.Body.String(), "Данные записаны") {
+			t.Fatalf("report form after write: HTTP %d to %q", w.Code, w.Header().Get("Location"))
+		}
+		rows, err = db.InfoRegList(ctx, ir, storage.RegFilter{})
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("expected in-place replacement: %v, %v", rows, err)
 		}
 	})
 }
