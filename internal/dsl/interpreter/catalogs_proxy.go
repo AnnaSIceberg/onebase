@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/i18n/i18nerr"
 	"github.com/ivantit66/onebase/internal/metadata"
+	"github.com/ivantit66/onebase/internal/storage"
 	"github.com/ivantit66/onebase/internal/typedempty"
 )
 
@@ -445,7 +446,9 @@ func (p *CatalogProxy) CallMethod(method string, args []any) any {
 			fields:    map[string]any{},
 		}
 	case "попытатьсязаблокироватьдлязаписи", "trylockforwrite":
-		return p.tryLockForWrite(args)
+		return p.tryLockForWrite(args, false)
+	case "конфликтблокировкизаписи", "writelockconflict":
+		return p.tryLockForWrite(args, true)
 	case "удалить", "delete":
 		if len(args) == 0 {
 			RaiseUserError("Удалить(" + p.entity.Name + "): не передана ссылка")
@@ -735,7 +738,7 @@ func (p *CatalogProxy) visibleMatches(field, value string) ([]string, []string, 
 	return visibleIDs, visibleDisplays, nil
 }
 
-func (p *CatalogProxy) tryLockForWrite(args []any) any {
+func (p *CatalogProxy) tryLockForWrite(args []any, describeConflict bool) any {
 	const method = "ПопытатьсяЗаблокироватьДляЗаписи: "
 	if len(args) != 1 {
 		RaiseUserError(method + "нужна ссылка на запись справочника")
@@ -761,7 +764,25 @@ func (p *CatalogProxy) tryLockForWrite(args []any) any {
 	if err != nil {
 		RaiseUserErrorWrap(method+err.Error(), err)
 	}
-	return locked
+	if !describeConflict {
+		return locked
+	}
+	if locked {
+		return nil
+	}
+	var owner storage.RowWriteOwner
+	if registry, ok := p.db.(interface {
+		RowWriteOwner(string, uuid.UUID) storage.RowWriteOwner
+	}); ok {
+		owner = registry.RowWriteOwner(p.entity.Name, id)
+	}
+	var since any
+	if !owner.Since.IsZero() {
+		since = owner.Since
+	}
+	return NewStructFromMap(map[string]any{
+		"Пользователь": owner.User, "Компьютер": owner.Address, "Время": since,
+	})
 }
 
 func (p *CatalogProxy) checkRowAccess(op string, id uuid.UUID, fields map[string]any) error {

@@ -249,6 +249,9 @@ func (db *DB) upsertVersionedInTx(ctx context.Context, entityName string, id uui
 	if tag.RowsAffected != 1 {
 		return ErrVersionConflict
 	}
+	if entity.Kind == metadata.KindCatalog {
+		db.rememberRowWriteOwner(ctx, entityName, id)
+	}
 	if !options.durableEffects {
 		// The prelude exists only so OnPost and nested reads observe the OnWrite
 		// snapshot after a successful CAS. Required, stage gates/history, FTS and

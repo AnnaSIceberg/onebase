@@ -66,7 +66,9 @@ func (r *Repo) serveWithSession(next http.Handler, w http.ResponseWriter, req *h
 		authLog().Debug("не удалось обновить last_seen_at сессии", "err", err)
 	}
 
-	next.ServeHTTP(w, req.WithContext(r.contextWithUser(ctx, user)))
+	next.ServeHTTP(w, req.WithContext(storage.WithRowWriteActor(
+		r.contextWithUser(ctx, user), user.FullName, user.Login, req.RemoteAddr,
+	)))
 }
 
 // APITokenOrSessionMiddleware accepts REST API Bearer tokens first and falls
@@ -99,7 +101,9 @@ func (r *Repo) APITokenOrSessionMiddleware(next http.Handler) http.Handler {
 			writeUnauthorizedJSON(w)
 			return
 		}
-		next.ServeHTTP(w, req.WithContext(r.contextWithUser(ctx, user)))
+		next.ServeHTTP(w, req.WithContext(storage.WithRowWriteActor(
+			r.contextWithUser(ctx, user), user.FullName, user.Login, req.RemoteAddr,
+		)))
 	})
 }
 

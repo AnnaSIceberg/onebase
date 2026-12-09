@@ -40,8 +40,9 @@ type DB struct {
 	// schemaOpts — режим реструктуризации схемы (план 81): пробный прогон,
 	// разрешение на удаление колонок, приёмник отчёта. Нулевое значение —
 	// прежнее поведение: применять всё безопасное, лишние колонки не трогать.
-	schemaOpts  SchemaOptions
-	migrationMu sync.Mutex
+	schemaOpts     SchemaOptions
+	migrationMu    sync.Mutex
+	rowWriteOwners sync.Map
 	// ftsState — есть ли в базе схема полнотекстового поиска (план 82).
 	// Кэш на процесс: без него запись объекта в базу, ещё не прошедшую
 	// migrate, падала бы на INSERT в несуществующий _fts. См. ftsAvailable.

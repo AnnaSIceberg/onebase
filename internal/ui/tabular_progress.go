@@ -15,6 +15,7 @@ const tabularProgressType = "application/x-ndjson"
 func tabularProgressBuiltin(w http.ResponseWriter, r *http.Request, enc *json.Encoder) interpreter.BuiltinFunc {
 	last := 0
 	started := false
+	var lastText string
 	return func(args []any, _ string, _ int) (any, error) {
 		if len(args) < 2 || len(args) > 3 {
 			return nil, fmt.Errorf("СообщитьПрогрессФормирования: нужны число завершённых этапов и общее число этапов")
@@ -33,7 +34,8 @@ func tabularProgressBuiltin(w http.ResponseWriter, r *http.Request, enc *json.En
 				text = string(runes[:250])
 			}
 		}
-		if r.Header.Get("Accept") != tabularProgressType || (started && percent <= last) || (!started && percent == 0 && text == "") || percent >= 100 {
+		repeated := started && percent == last && (text == "" || text == lastText)
+		if r.Header.Get("Accept") != tabularProgressType || percent < last || repeated || (!started && percent == 0 && text == "") || percent >= 100 {
 			return nil, nil
 		}
 		if err := r.Context().Err(); err != nil {
@@ -48,7 +50,7 @@ func tabularProgressBuiltin(w http.ResponseWriter, r *http.Request, enc *json.En
 			w.Header().Set("Cache-Control", "private, no-store")
 			w.Header().Set("X-Accel-Buffering", "no")
 		}
-		last, started = percent, true
+		last, lastText, started = percent, text, true
 		if err := enc.Encode(struct {
 			Progress int    `json:"progress"`
 			Text     string `json:"text,omitempty"`

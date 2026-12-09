@@ -436,6 +436,9 @@ func (db *DB) upsertInTx(ctx context.Context, entityName string, id uuid.UUID, f
 		}
 		return fmt.Errorf("upsert %s: %w", entityName, classified)
 	}
+	if entity.Kind == metadata.KindCatalog && tag.RowsAffected > 0 {
+		db.rememberRowWriteOwner(ctx, entityName, id)
+	}
 	if staged && tag.RowsAffected != 1 {
 		// Ноль изменённых строк на пути с этапами означает ровно одно: между
 		// чтением и записью объект тронул кто-то ещё, и проверенный переход
