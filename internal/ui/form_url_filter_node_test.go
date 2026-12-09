@@ -27,6 +27,12 @@ const basis = {'вид': 'document', 'сущность': 'А_ОтчетМаст�
   'видоснования': 'А_Заявка', 'idоснования': 'abc-123'};
 assert.strictEqual(formURL(basis), '/ui/document/' + encodeURIComponent('а_отчетмастера') +
   '/new?based_on=' + encodeURIComponent('А_Заявка') + '&based_on_id=abc-123');
+for (const mode of ['БезналПартнера', 'НаличныеПартнера']) {
+  assert.strictEqual(new URL(formURL({...basis, 'режимоснования': mode}), 'http://onebase.local').searchParams.get('based_on_mode'), mode);
+}
+assert.strictEqual(formURL({...basis, 'режимоснования': 'invalid'}), formURL(basis));
+const otherReceiver = {...basis, 'сущность': 'А_ЛюбойДокумент'};
+assert.strictEqual(formURL({...otherReceiver, 'режимоснования': 'БезналПартнера'}), formURL(otherReceiver));
 assert.strictEqual(formURL({...basis, id: 'existing'}), '/ui/document/' + encodeURIComponent('а_отчетмастера') + '/existing');
 assert.strictEqual(formURL({...basis, 'idоснования': ''}), '/ui/document/' + encodeURIComponent('а_отчетмастера') + '/new');
 assert.strictEqual(formURL({'вид': 'processor', 'сущность': 'Обр', 'параметры': {'А': 1, 'Б': false}, 'сформировать': true}),

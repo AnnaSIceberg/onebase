@@ -7995,7 +7995,11 @@ window.onebaseDevice = {
       var basisID = link['idоснования'] || link.basedOnID;
       if (kind === 'document' && id === 'new' && typeof basisEntity === 'string' &&
           typeof basisID === 'string' && basisEntity && basisID) {
-        url += '?' + pairs({based_on: basisEntity, based_on_id: basisID}, '').join('&');
+        var basis = {based_on: basisEntity, based_on_id: basisID};
+        var mode = link['режимоснования'];
+        if (String(ent).toLowerCase() === 'а_отчетмастера' && basisEntity.toLowerCase() === 'а_заявка' &&
+            (mode === 'БезналПартнера' || mode === 'НаличныеПартнера')) basis.based_on_mode = mode;
+        url += '?' + pairs(basis, '').join('&');
       }
       return url;
     }

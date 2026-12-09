@@ -1436,6 +1436,7 @@ type FillRequest struct {
 	SourceID uuid.UUID
 	// FromLinkedList distinguishes an explicit add from a linked document list.
 	FromLinkedList bool
+	SourceMode     string
 }
 
 // FillResult — результат Service.Fill: заполненные значения шапки и
@@ -1565,6 +1566,7 @@ func (s *Service) Fill(ctx context.Context, req FillRequest) (FillResult, error)
 	// Основание, Src и т.п.). Если параметров нет — хук вызывается без
 	// источника (странный случай, но не ошибка).
 	vars["ИзСвязанногоСписка"] = req.FromLinkedList
+	vars["РежимЗаполненияОснования"] = req.SourceMode
 	if len(proc.Params) > 0 {
 		vars[proc.Params[0].Literal] = srcObj
 	}

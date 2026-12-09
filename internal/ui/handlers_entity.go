@@ -643,11 +643,19 @@ func (s *Server) applyFillFromQuery(r *http.Request, entity *metadata.Entity, sr
 	if !s.rowAllowsID(r.Context(), src, "read", srcID) {
 		return "Нет прав на чтение строки источника: " + srcType
 	}
+	mode := ""
+	if strings.EqualFold(entity.Name, "А_ОтчетМастера") && strings.EqualFold(src.Name, "А_Заявка") {
+		switch requested := r.URL.Query().Get("based_on_mode"); requested {
+		case "БезналПартнера", "НаличныеПартнера":
+			mode = requested
+		}
+	}
 	result, err := s.entitySvc.Fill(r.Context(), entityservice.FillRequest{
 		Receiver:       entity,
 		SourceType:     srcType,
 		SourceID:       srcID,
 		FromLinkedList: r.URL.Query().Get("from_linked_list") == "1",
+		SourceMode:     mode,
 	})
 	if err != nil {
 		return err.Error()
