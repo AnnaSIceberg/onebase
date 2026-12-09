@@ -25,7 +25,7 @@ function fixture() {
   };
   const begin = source.indexOf('// BEGIN onebase-row-url');
   const end = source.indexOf('// END onebase-row-url');
-  vm.runInNewContext(source.slice(begin, end) + '\n' + ['listOpen', 'listActivateRow', 'listRowDblClick', 'obInitKeyboardShortcuts'].map(fn).join('\n'), sandbox);
+  vm.runInNewContext(source.slice(begin, end) + '\n' + ['listFormURL', 'listOpen', 'listActivateRow', 'listRowDblClick', 'obInitKeyboardShortcuts'].map(fn).join('\n'), sandbox);
   return {sandbox, row, url, listeners};
 }
 test('journal row without an action link still opens on double click', () => {
