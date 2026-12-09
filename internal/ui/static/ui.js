@@ -4414,6 +4414,9 @@ function obFetchMessages() {
   // события формы не дублируются. Курсор хранится в sessionStorage, а при
   // первом чтении журнала учитываются ID, уже показанные в других окнах.
   function initPopup() {
+    document.querySelectorAll("[data-ob-saved-form-message]").forEach(function (notice) {
+      obClaimMessage(notice.getAttribute("data-ob-saved-form-message"), false);
+    });
     var seenAt = 0, openedAt;
     try { seenAt = parseInt(sessionStorage.getItem('obMsgSeenAtV2'), 10) || 0; } catch (e) {}
     function load() {

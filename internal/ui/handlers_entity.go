@@ -1224,6 +1224,9 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 		}
 		// Managed HTML submit and close-intent share one result-returning save
 		// layer. Transport differs (redirect/render vs JSON), write semantics do not.
+		if entity.ScopedCreateRootOwner != "" {
+			r = withMessageReceipts(r)
+		}
 		hookMsgs, _, saveErr := s.saveManagedObject(r, entity, managedForm, obj, true, action, false, nil)
 		if saveErr != nil {
 			s.renderManagedObjectSaveFailure(w, r, entity, true, obj, hookMsgs, saveErr)
@@ -1237,7 +1240,11 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, listActionReturnURL(r, entity), http.StatusSeeOther)
 			return
 		}
-		http.Redirect(w, r, withListReturnURL(r, entity, "/ui/"+strings.ToLower(string(entity.Kind))+"/"+entity.Name+"/"+obj.ID.String()), http.StatusSeeOther)
+		next := withListReturnURL(r, entity, "/ui/"+strings.ToLower(string(entity.Kind))+"/"+entity.Name+"/"+obj.ID.String())
+		if entity.ScopedCreateRootOwner != "" {
+			setSavedFormNotices(w, r, next, hookMsgs)
+		}
+		http.Redirect(w, r, next, http.StatusSeeOther)
 		return
 	}
 	if err := s.validateManagedFormRequired(r, entity, managedForm, obj.Fields); err != nil {
@@ -2235,6 +2242,9 @@ func (s *Server) submitEdit(w http.ResponseWriter, r *http.Request) {
 		}
 		s.mergeFormAttrValues(r.Context(), r, managedForm, entity, obj)
 		s.restoreConcealControllers(r, entity, managedForm, obj)
+		if entity.ScopedCreateRootOwner != "" {
+			r = withMessageReceipts(r)
+		}
 		hookMsgs, version, saveErr := s.saveManagedObject(r, entity, managedForm, obj, false, action, false, nil)
 		if saveErr != nil {
 			s.renderManagedObjectSaveFailure(w, r, entity, false, obj, hookMsgs, saveErr)
@@ -2253,7 +2263,11 @@ func (s *Server) submitEdit(w http.ResponseWriter, r *http.Request) {
 			_, _ = fmt.Fprintln(w, "Заявка сохранена. Для просмотра откройте задачу заново")
 			return
 		}
-		http.Redirect(w, r, withListReturnURL(r, entity, "/ui/"+strings.ToLower(string(entity.Kind))+"/"+entity.Name+"/"+id.String()), http.StatusSeeOther)
+		next := withListReturnURL(r, entity, "/ui/"+strings.ToLower(string(entity.Kind))+"/"+entity.Name+"/"+id.String())
+		if entity.ScopedCreateRootOwner != "" {
+			setSavedFormNotices(w, r, next, hookMsgs)
+		}
+		http.Redirect(w, r, next, http.StatusSeeOther)
 		return
 	}
 	// План 88: не дать пользователю, видящему поле лишь замаскированным,
