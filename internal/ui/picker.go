@@ -57,6 +57,7 @@ type pickerRow struct {
 	// выбрать, но она отличается от остальных.
 	Highlight bool `json:"highlight,omitempty"`
 	Checked   bool `json:"checked,omitempty"`
+	Folder    bool `json:"folder,omitempty"`
 }
 
 // pickerConfig — параметры диалога.
@@ -104,6 +105,9 @@ type pickerConfig struct {
 	HideRefresh    bool `json:"hideRefresh,omitempty"`
 	SelectOnCancel bool `json:"selectOnCancel,omitempty"`
 	BulkChecks     bool `json:"bulkChecks,omitempty"`
+	// GroupField opts into folder navigation in a server-side single picker.
+	GroupField string               `json:"groupField,omitempty"`
+	GroupPath  []pickerHeaderOption `json:"groupPath,omitempty"`
 }
 
 // pickerHeaderField — поле шапки окна подбора (Конфиг.ПоляШапки).
@@ -164,16 +168,21 @@ func newPickerBuiltin(sink **pickerPayload) interpreter.BuiltinFunc {
 		// Поле выделения строк — из Конфига, читается до строк Данных.
 		highlightField := ""
 		checkedField := ""
+		groupField := ""
 		if len(args) > 2 && args[2] != nil {
 			highlightField = strings.TrimSpace(pickStr(dslField(args[2], "ПолеВыделения", "HighlightField")))
 			checkedField = strings.TrimSpace(pickStr(dslField(args[2], "ПолеОтметки", "CheckedField")))
+			if pickBool(dslField(args[2], "ОдинВыбор", "Single")) && pickBool(dslField(args[2], "ПоискНаСервере", "ServerSearch")) {
+				groupField = strings.TrimSpace(pickStr(dslField(args[2], "ПолеГруппы", "GroupField")))
+			}
 		}
 		// Данные (args[0]).
 		if len(args) > 0 {
 			for _, r := range iterateAny(args[0]) {
 				row := pickerRow{
-					ID:   pickStr(dslField(r, "Идентификатор", "ID")),
-					Data: map[string]any{},
+					ID:     pickStr(dslField(r, "Идентификатор", "ID")),
+					Data:   map[string]any{},
+					Folder: groupField != "" && pickBool(dslField(r, "Папка", "Folder")),
 				}
 				for _, col := range p.Columns {
 					row.Data[col.Name] = serializeValue(dslField(r, col.Name))
@@ -218,6 +227,16 @@ func newPickerBuiltin(sink **pickerPayload) interpreter.BuiltinFunc {
 			p.Config.HideRefresh = pickBool(dslField(args[2], "БезКнопкиОбновить", "HideRefresh"))
 			p.Config.SelectOnCancel = pickBool(dslField(args[2], "ВыборПриОтмене", "SelectOnCancel"))
 			p.Config.BulkChecks = pickBool(dslField(args[2], "КомандыОтметок", "BulkChecks"))
+			p.Config.GroupField = groupField
+			if groupField != "" {
+				for _, entry := range iterateAny(dslField(args[2], "ПутьГруппы", "GroupPath")) {
+					value := pickStr(dslField(entry, "Значение", "Value"))
+					title := pickStr(dslField(entry, "Представление", "Title"))
+					if value != "" && title != "" {
+						p.Config.GroupPath = append(p.Config.GroupPath, pickerHeaderOption{Value: value, Title: title})
+					}
+				}
+			}
 		}
 		*sink = p
 		return nil, nil
