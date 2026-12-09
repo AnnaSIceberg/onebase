@@ -2342,6 +2342,12 @@ function listSel() {
   return _listSel;
 }
 
+document.addEventListener('click', function (event) {
+  if (!event.target.closest('[data-ob-standalone-create-notice]')) return;
+  var dialog = document.getElementById('ob-standalone-create-notice');
+  if (dialog && !dialog.open) dialog.showModal();
+});
+
 function obListConfig() {
   return obReadJSONScript('ob-list-config', { labels: {} }) || { labels: {} };
 }

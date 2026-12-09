@@ -320,6 +320,8 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		data["CanCreate"] = s.canCreateFromLinkedList(r, entity)
 		data["LinkedDocumentListTitle"] = entity.DisplayName(lang) + " — " + linked.Label
 		data["LinkedDocumentListCreateURL"] = linked.NewURL(entity)
+	} else {
+		data["StandaloneCreateNotice"] = entity.StandaloneCreateNotice
 	}
 	if stream {
 		direction := "down"
@@ -507,6 +509,11 @@ func (s *Server) form(w http.ResponseWriter, r *http.Request) {
 	if s.refuseInteractiveCreate(w, r, entity) {
 		return
 	}
+	if entity.StandaloneCreateNotice != "" && query.Get("based_on") == "" && query.Get("copy") == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		s.render(w, r, "page-forbidden", map[string]any{"Reason": entity.StandaloneCreateNotice})
+		return
+	}
 	lang := s.resolveLang(r)
 	enumOpts := s.loadEnumOptions(entity, lang)
 	tpEnumLabels := s.buildTPEnumLabels(entity, lang)
@@ -550,7 +557,7 @@ func (s *Server) form(w http.ResponseWriter, r *http.Request) {
 	}
 	if srcType := query.Get("based_on"); srcType != "" {
 		fillError = s.applyFillFromQuery(r, entity, srcType, query.Get("based_on_id"), values, tablePartRows, &fillMessages)
-		if fromLinkedList && fillError != "" {
+		if (fromLinkedList || entity.StandaloneCreateNotice != "") && fillError != "" {
 			w.WriteHeader(http.StatusBadRequest)
 			s.render(w, r, "page-forbidden", map[string]any{"Reason": fillError})
 			return

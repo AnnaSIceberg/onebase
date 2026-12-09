@@ -467,6 +467,8 @@ type Entity struct {
 	LinkedListCreateRoles []string
 	// HideBasedOnAction keeps a configured fill route out of generic source menus.
 	HideBasedOnAction bool
+	// StandaloneCreateNotice is shown instead of opening a blank form in the list.
+	StandaloneCreateNotice string
 	// NoCopy is set by allow_copy: false. The default permits UI copies.
 	NoCopy bool
 	// TileView задаёт пользовательскую компоновку плитки списка. Nil означает

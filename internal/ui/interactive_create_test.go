@@ -471,3 +471,67 @@ func TestInteractiveCreateFalse_LazyTreeCopyByRole(t *testing.T) {
 		})
 	}
 }
+
+// The normal list and New route must agree for a document that only opens with a basis.
+func TestStandaloneCreateNotice_ListAndNewWithBasis(t *testing.T) {
+	doc := loadNoCreateDoc(t)
+	doc.StandaloneCreateNotice = "Заявка не определена"
+	doc.BasedOn = []string{"Звонок"}
+	doc.Fields = append(doc.Fields, metadata.Field{Name: "Источник", Type: "reference:Звонок", RefEntity: "Звонок"})
+	basis := &metadata.Entity{Name: "Звонок", Kind: metadata.KindDocument}
+	s, ctx := newSubmitTestServer(t, []*metadata.Entity{doc, basis})
+	params := map[string]string{"kind": "document", "entity": doc.Name}
+	id := uuid.New()
+	if err := s.store.Upsert(ctx, basis.Name, id, map[string]any{}, basis); err != nil {
+		t.Fatal(err)
+	}
+	copyID := uuid.New()
+	if err := s.store.Upsert(ctx, doc.Name, copyID, map[string]any{"Описание": "existing document"}, doc); err != nil {
+		t.Fatal(err)
+	}
+	get := func(user *auth.User, path string, handler http.HandlerFunc) *httptest.ResponseRecorder {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		handler(rec, noCreateRequest(ctx, user, http.MethodGet, path, params, nil))
+		return rec
+	}
+	list := "/ui/document/заявка"
+	for _, tc := range []struct {
+		name      string
+		user      *auth.User
+		listQuery string
+		newQuery  string
+		notice    bool
+		wantNew   int
+	}{
+		{name: "standalone", user: managerCreate, notice: true, wantNew: http.StatusBadRequest},
+		{name: "linked", user: managerCreate, listQuery: "?based_on=Звонок&based_on_id=" + id.String(),
+			newQuery: "?from_linked_list=1&based_on=Звонок&based_on_id=" + id.String(), wantNew: http.StatusOK},
+		{name: "ordinary basis action", user: managerCreate,
+			newQuery: "?based_on=Звонок&based_on_id=" + id.String(), notice: true, wantNew: http.StatusOK},
+		{name: "copy preserved", user: managerCreate, newQuery: "?copy=" + copyID.String(),
+			notice: true, wantNew: http.StatusOK},
+		{name: "invalid basis", user: managerCreate, newQuery: "?based_on=Звонок",
+			notice: true, wantNew: http.StatusBadRequest},
+		{name: "read only", user: noCreateUser("viewer", false, "read"), wantNew: http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			page := get(tc.user, list+tc.listQuery, s.list)
+			if page.Code != http.StatusOK {
+				t.Fatalf("list status %d", page.Code)
+			}
+			notice := strings.Contains(page.Body.String(), "Заявка не определена")
+			if notice != tc.notice {
+				t.Fatalf("list shows creation notice %t, want %t", notice, tc.notice)
+			}
+			create := get(tc.user, list+"/new"+tc.newQuery, s.form)
+			if create.Code != tc.wantNew {
+				t.Fatalf("new form status %d, want %d", create.Code, tc.wantNew)
+			}
+			if tc.newQuery == "" && tc.notice &&
+				!strings.Contains(create.Body.String(), "Заявка не определена") {
+				t.Fatal("direct New route omits the notice")
+			}
+		})
+	}
+}
