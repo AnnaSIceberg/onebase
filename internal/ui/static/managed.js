@@ -2480,6 +2480,7 @@ window.obManagedApplyHints = obManagedApplyHints;
   // this whole concurrency domain. obFire is defined above but only invoked
   // after this IIFE has initialized every shared state variable.
   var formEventQueue = Promise.resolve();
+  window.obWhenFormEventsSettled = function(){ return formEventQueue; };
   var programmaticCloseSources = new Map();
   // SSE can arrive before its form-event response. The controller rechecks
   // and consumes the matching snapshot even if later events have run.
@@ -3925,11 +3926,12 @@ function obManagedInitDelegates() {
       text: '',
       variants: ['Найти', 'Отмена'],
       fields: [{name: 'search', label: 'Номер заявки', value: button.dataset.lastSearch || '', editable: true}]
-    }, '', {onDismiss: function() {}, onAnswer: function(variant, values) {
+    }, '', {onDismiss: function() {}, onAnswer: async function(variant, values) {
       if (variant !== 'Найти') return;
       var query = String(JSON.parse(values._question_fields || '{}').search || '').trim();
       if (!query) return;
       button.dataset.lastSearch = query;
+      if (window.obWhenFormEventsSettled) await window.obWhenFormEventsSettled();
       var state = host._obGridState;
       if (!state || !host.getClientRects().length) return;
       var grid = state.grid;
@@ -3946,7 +3948,7 @@ function obManagedInitDelegates() {
         grid.focus();
         return;
       }
-      flash('У мастера нет заявки на руках с номером ' + query + '.', 'info');
+      if (window.obFlash) window.obFlash('У мастера нет заявки на руках с номером ' + query + '.', 'info');
     }});
     var input = document.querySelector('#_question-modal input');
     if (input) {
