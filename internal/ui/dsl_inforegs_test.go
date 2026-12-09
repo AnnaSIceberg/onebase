@@ -1798,3 +1798,52 @@ func TestInfoRegSet_ПолучитьПоИндексу(t *testing.T) {
 		t.Fatalf("диагностика неизвестного метода не называет Получить: %v", err)
 	}
 }
+
+func TestInfoRegRecordSetReplaceUsesWriteAccessKeepsRowScope(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		ctx := context.Background()
+		ir := &metadata.InfoRegister{
+			Name:                   "DeviceReplacement",
+			ReplaceUsesWriteAccess: true,
+			Dimensions:             []metadata.Field{{Name: "Device", Type: metadata.FieldTypeString}},
+			Resources:              []metadata.Field{{Name: "Owner", Type: metadata.FieldTypeString}},
+		}
+		if err := db.MigrateInfoRegisters(ctx, []*metadata.InfoRegister{ir}); err != nil {
+			t.Fatal(err)
+		}
+		for _, owner := range []string{"own", "foreign"} {
+			if err := db.InfoRegSet(ctx, ir, map[string]any{"Device": owner}, map[string]any{"Owner": owner}, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		registry := runtime.NewRegistry()
+		registry.Load(runtime.LoadOptions{InfoRegs: []*metadata.InfoRegister{ir}})
+		server := &Server{store: db, reg: registry}
+		server.entitySvc = server.newEntityService(nil)
+		user := &auth.User{Roles: []*auth.Role{{Permissions: auth.Permission{
+			InfoRegs: map[string][]string{ir.Name: {"read", "write"}},
+			RowAccess: auth.RowAccess{InfoRegs: map[string]auth.RowPolicies{
+				ir.Name: {"write": {Field: "Owner", Op: "eq", Value: auth.RowValue{Literal: "own"}}},
+			}},
+		}}}}
+		userCtx := auth.ContextWithUser(ctx, user)
+		for _, owner := range []string{"own", "foreign"} {
+			set := newInfoRegRecordSet(server, interpreter.NewTxState(userCtx), ir)
+			set.filter.Set("Device", owner)
+			if caught := captureInfoRegRecordSetPanic(set.write); caught != nil {
+				t.Fatalf("replace %s: %v", owner, caught)
+			}
+			rows, err := db.InfoRegList(ctx, ir, storage.RegFilter{DimValues: map[string]any{"Device": owner}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (len(rows) == 1) != (owner == "foreign") {
+				t.Fatalf("unexpected store state for %s: %v", owner, rows)
+			}
+		}
+		deletion, err := server.rowDecisionFor(userCtx, "inforeg", ir.Name, "delete", storage.InfoRegisterPredicateEntity(ir))
+		if err != nil || deletion.Allowed {
+			t.Fatalf("replacement must not grant direct deletion: %+v, %v", deletion, err)
+		}
+	})
+}
