@@ -671,7 +671,10 @@ func (s *Server) compileDSLQueryWithRowAccess(ctx context.Context, text string, 
 		})
 	}
 	reads, _ := ctx.Value(reportDSLQueryReadsKey{}).(reportDSLQueryReads)
-	queryCtx := access.WithQuerySourceMandatoryScopeExceptions(ctx, reads.withoutMandatoryScope)
+	queryCtx := ctx
+	if len(reads.withoutMandatoryScope) > 0 {
+		queryCtx = access.WithQuerySourceMandatoryScopeExceptions(ctx, reads.withoutMandatoryScope)
+	}
 	opts, err := s.queryCompileOptionsWithAccess(queryCtx, text, params)
 	if err != nil {
 		return query.Result{}, err

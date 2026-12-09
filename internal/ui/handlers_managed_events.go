@@ -1312,6 +1312,25 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 		dslCtx = storage.ReadOnlyContext(dslCtx)
 	}
 	isNewForHandler := strings.TrimSpace(r.FormValue("_id")) == "" && (closeInv == nil || !closeInv.saved)
+	// The catalog row has already passed the persisted read check above. Use
+	// the service configuration of this button, never form input, for scope.
+	if closeInv == nil && rawID != "" && formKind == "object" && strings.EqualFold(string(entity.Kind), "catalog") &&
+		eventName == string(metadata.FormEventOnClick) && eventTarget.element != nil &&
+		eventTarget.element.Kind == metadata.FormElementButton && len(eventTarget.element.MandatoryReadSources) != 0 {
+		dslCtx = storage.ReadOnlyContext(dslCtx)
+		user := auth.UserFromContext(dslCtx)
+		if user != nil && user.HasAnyRole(eventTarget.element.MandatoryReadExceptRoles) {
+			sources := make(map[string]bool)
+			for _, source := range eventTarget.element.MandatoryReadSources {
+				kind, name, ok := strings.Cut(strings.TrimSpace(source), ":")
+				kind = strings.ToLower(kind)
+				if ok && kind != "" && name != "" && user.Has(kind, name, "read") {
+					sources[strings.ToLower(kind+":"+name)] = true
+				}
+			}
+			dslCtx = access.WithQuerySourceMandatoryScopeExceptions(dslCtx, sources)
+		}
+	}
 	var phoneLink savedPhoneLinkEvent
 	if !isNewForHandler && closeInv == nil && form.SavedPhoneMatch != nil {
 		dslCtx, phoneLink = s.bindSavedPhoneLinkEvent(r, dslCtx, entity, form, obj.ID, eventName, eventTarget.element)

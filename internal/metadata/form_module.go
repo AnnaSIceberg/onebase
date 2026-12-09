@@ -285,16 +285,19 @@ type FormElement struct {
 	TabularProgress        string `yaml:"tabular_progress,omitempty"`          // result attribute for a processor button
 	WorkbookSavePicker     string `yaml:"workbook_save_picker,omitempty"`      // XLSX picker default for a field or an override on a save button
 	WorkbookUpdateOnAnswer bool   `yaml:"workbook_update_on_answer,omitempty"` // trusted processor button may replace workbook on its own answer
-	// MandatoryReadExceptRoles applies only during this built-in processor
-	// button's click, search and choice handlers.
+	// MandatoryReadExceptRoles applies during a built-in processor button's
+	// click, search and choice, or together with MandatoryReadSources below.
 	MandatoryReadExceptRoles []string `yaml:"mandatory_read_except_roles,omitempty"`
-	WorkbookSave             bool     `yaml:"workbook_save,omitempty"` // processor button saves the returned book locally
-	SingleFlight             bool     `yaml:"single_flight,omitempty"` // ignore a second click before the first settles
-	TabularPlainRows         bool     `yaml:"tabular_plain_rows,omitempty"`
-	TabularCompact           bool     `yaml:"tabular_compact,omitempty"`
-	TabularResultTab         bool     `yaml:"tabular_result_tab,omitempty"`
-	TabularPeriodFrom        string   `yaml:"tabular_period_from,omitempty"`
-	TabularPeriodTo          string   `yaml:"tabular_period_to,omitempty"`
+	// MandatoryReadSources limits a catalog object button's read-only exception
+	// to explicit kind:name sources after authorization of the persisted object.
+	MandatoryReadSources []string `yaml:"mandatory_read_sources,omitempty"`
+	WorkbookSave         bool     `yaml:"workbook_save,omitempty"` // processor button saves the returned book locally
+	SingleFlight         bool     `yaml:"single_flight,omitempty"` // ignore a second click before the first settles
+	TabularPlainRows     bool     `yaml:"tabular_plain_rows,omitempty"`
+	TabularCompact       bool     `yaml:"tabular_compact,omitempty"`
+	TabularResultTab     bool     `yaml:"tabular_result_tab,omitempty"`
+	TabularPeriodFrom    string   `yaml:"tabular_period_from,omitempty"`
+	TabularPeriodTo      string   `yaml:"tabular_period_to,omitempty"`
 
 	Children []*FormElement `yaml:"children,omitempty"`
 	Columns  []*FormElement `yaml:"columns,omitempty"` // план 183: колонки ТЧ с отбором
