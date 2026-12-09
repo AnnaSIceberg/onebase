@@ -465,6 +465,8 @@ type Entity struct {
 	ScopedCreateParentLabels map[string]string
 	// LinkedListCreateRoles limits the Add command in a source document's list.
 	LinkedListCreateRoles []string
+	// HideBasedOnAction keeps a configured fill route out of generic source menus.
+	HideBasedOnAction bool
 	// NoCopy is set by allow_copy: false. The default permits UI copies.
 	NoCopy bool
 	// TileView задаёт пользовательскую компоновку плитки списка. Nil означает
