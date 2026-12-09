@@ -2091,12 +2091,12 @@ function obInitJournalDelegates() {
 // окно с галочками, ширинами и порядком (↑/↓ или перетаскивание строки), а
 // прямо в шапке списка — перетаскивание колонки и края заголовка. Изменение
 // в шапке сохраняется сразу (fetch → 204).
-function lsRows() {
-  return Array.prototype.slice.call(document.querySelectorAll('[data-ob-ls-columns] .ls-col-row'));
+function lsRows(scope) {
+  return Array.prototype.slice.call((scope || document).querySelectorAll('[data-ob-ls-columns] .ls-col-row'));
 }
 
-function lsCollect() {
-  var cols = lsRows().map(function (row) {
+function lsCollect(form) {
+  var cols = lsRows(form).map(function (row) {
     var cb = row.querySelector('.ls-visible');
     var wi = row.querySelector('.ls-width');
     var w = wi ? parseInt(wi.value || '0', 10) : 0;
@@ -2104,7 +2104,7 @@ function lsCollect() {
     if (w > 0) c.width = w;
     return c;
   });
-  var hidden = document.querySelector('[data-ob-ls-json]');
+  var hidden = form.querySelector('[data-ob-ls-json]');
   if (hidden) hidden.value = JSON.stringify({ columns: cols });
 }
 
@@ -2142,9 +2142,49 @@ function obInitListSettings() {
     if (dir < 0 && tr.previousElementSibling) tr.parentNode.insertBefore(tr, tr.previousElementSibling);
     if (dir > 0 && tr.nextElementSibling) tr.parentNode.insertBefore(tr.nextElementSibling, tr);
   }, true);
+  document.addEventListener('toggle', function (e) {
+    var panel = e.target;
+    if (!panel.open || !panel.matches('[data-block="list-settings"]')) return;
+    var select = panel.querySelector('[data-ob-ls-add]');
+    if (!select || select.dataset.state) return;
+    select.dataset.state = 'loading';
+    select.options[0].textContent = select.getAttribute('aria-label');
+    fetch(select.getAttribute('data-ob-ls-add'), {credentials: 'same-origin'}).then(function (response) {
+      if (!response.ok) throw new Error('list settings fields');
+      return response.json();
+    }).then(function (fields) {
+      var configured = new Set(Array.from(select.form.querySelectorAll('[data-ob-ls-columns] [data-field]'), function (row) {
+        return row.getAttribute('data-field');
+      }));
+      fields.forEach(function (field) {
+        if (!configured.has(field.Value)) select.add(new Option(field.Label, field.Value));
+      });
+      select.disabled = select.options.length === 1;
+      select.dataset.state = 'loaded';
+    }).catch(function () {
+      select.options[0].textContent = select.getAttribute('data-load-error');
+      delete select.dataset.state;
+    });
+  }, true);
+  document.addEventListener('change', function (e) {
+    var select = e.target;
+    if (!select.matches || !select.matches('[data-ob-ls-add]') || !select.value) return;
+    var form = select.form;
+    var rows = form.querySelector('[data-ob-ls-columns]');
+    var template = form.querySelector('[data-ob-ls-new-row]');
+    var selected = select.options[select.selectedIndex];
+    if (!rows || !template || !selected) return;
+    var row = template.content.firstElementChild.cloneNode(true);
+    row.setAttribute('data-field', selected.value);
+    row.querySelector('[data-ob-ls-label]').textContent = selected.textContent;
+    rows.appendChild(row);
+    selected.remove();
+    select.selectedIndex = 0;
+    select.disabled = select.options.length === 1;
+  });
   document.addEventListener('submit', function (e) {
     var form = e.target;
-    if (form && form.matches && form.matches('[data-ob-ls-before-submit]')) lsCollect();
+    if (form && form.matches && form.matches('[data-ob-ls-before-submit]')) lsCollect(form);
   }, true);
 
   // Перетаскивание: строки окна настройки и колонки шапки.

@@ -1,19 +1,22 @@
 package ui
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
 	"strings"
 
+	"github.com/ivantit66/onebase/internal/access"
+	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/metadata"
 )
 
 // «Настройка списка» документов и справочников за пользователем: какие
-// колонки показывать, в каком порядке и какой ширины. Набор колонок — тот же,
-// что и без настройки (resolveListColumns); настройка только выбирает и
-// упорядочивает их. Хранение — _settings, как у журналов.
+// колонки показывать, в каком порядке и какой ширины. Дополнительные поля
+// выбираются из метаданных объекта и не показываются по умолчанию.
+// Хранение — _settings, как у журналов.
 
 const maxListSettingsBytes = 32 * 1024
 
@@ -32,9 +35,97 @@ type ListColumnSetting struct {
 
 // listColumnUI — колонка для окна настройки и для отрисовки списка.
 type listColumnUI struct {
-	Field   metadata.Field
-	Visible bool
-	Width   int
+	Field      metadata.Field
+	Visible    bool
+	Width      int
+	Additional bool
+}
+
+type listColumnOptions struct {
+	defaults   []metadata.Field
+	editable   map[string]listColumnUI
+	locked     map[string]listColumnUI
+	additional []metadata.Field
+}
+
+// listSettingsFieldExcluded applies regardless of the role or its PII privileges.
+func (s *Server) listSettingsFieldExcluded(entity string, f metadata.Field) bool {
+	if f.ListHidden || f.PII || f.ReportPII || strings.HasPrefix(f.Name, "_") {
+		return true
+	}
+	switch strings.ToLower(f.Name) {
+	case "id", "uuid", "guid", "version", "parent_id", "is_folder", "posted",
+		"deletion_mark", "created_at", "updated_at", "deleted_at", "recorder", "recorder_type", "line_number":
+		return true
+	}
+	for _, scope := range []string{"*", entity} {
+		for _, name := range s.cfg.ListSettingsExcludedFields[scope] {
+			if strings.EqualFold(name, f.Name) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (s *Server) listSettingsOptions(ctx context.Context, entity *metadata.Entity, st *ListUserSettings, all bool) listColumnOptions {
+	options := listColumnOptions{defaults: resolveListColumns(entity), editable: make(map[string]listColumnUI)}
+	masked := access.FieldDecisions(auth.UserFromContext(ctx), string(entity.Kind), entity.Name, entity)
+	defined := make(map[string]bool, len(options.defaults))
+	options.locked = make(map[string]listColumnUI)
+	for _, f := range options.defaults {
+		name := strings.ToLower(f.Name)
+		defined[name] = true
+		if !s.listSettingsFieldExcluded(entity.Name, f) && !masked[f.Name].Masked() {
+			options.editable[name] = listColumnUI{Field: f}
+		} else {
+			options.locked[name] = listColumnUI{Field: f}
+		}
+	}
+	if !all && (st == nil || len(st.Columns) == 0) {
+		return options
+	}
+	requested := make(map[string]bool)
+	if st != nil {
+		for _, col := range st.Columns {
+			requested[strings.ToLower(strings.TrimSpace(col.Field))] = true
+		}
+	}
+	refAllowed := make(map[string]bool)
+	for _, f := range listVisibleFields(entity.Fields) {
+		name := strings.ToLower(f.Name)
+		if defined[name] || (!all && !requested[name]) || s.listSettingsFieldExcluded(entity.Name, f) || masked[f.Name].Masked() {
+			continue
+		}
+		if f.RefEntity != "" {
+			allowed, known := refAllowed[f.RefEntity]
+			if !known {
+				allowed = s.listSettingsReadableReference(ctx, f.RefEntity)
+				refAllowed[f.RefEntity] = allowed
+			}
+			if !allowed {
+				continue
+			}
+		}
+		options.editable[name] = listColumnUI{Field: f, Additional: true}
+		options.additional = append(options.additional, f)
+	}
+	return options
+}
+
+func (s *Server) listSettingsReadableReference(ctx context.Context, name string) bool {
+	target := s.reg.GetEntity(name)
+	if target == nil || !s.canCtx(ctx, string(target.Kind), target.Name, "read") {
+		return false
+	}
+	masked := access.FieldDecisions(auth.UserFromContext(ctx), string(target.Kind), target.Name, target)
+	labels := displayField(target)
+	for _, f := range labels {
+		if s.listSettingsFieldExcluded(target.Name, f) || masked[f.Name].Masked() {
+			return false
+		}
+	}
+	return len(labels) > 0
 }
 
 const (
@@ -58,16 +149,23 @@ func parseListSettings(raw string) (*ListUserSettings, error) {
 // Поля, которых больше нет, отбрасываются.
 func listSettingsColumns(entity *metadata.Entity, st *ListUserSettings) []listColumnUI {
 	base := resolveListColumns(entity)
-	byName := make(map[string]metadata.Field, len(base))
+	options := listColumnOptions{defaults: base, editable: make(map[string]listColumnUI, len(base))}
 	for _, f := range base {
-		byName[strings.ToLower(f.Name)] = f
+		options.editable[strings.ToLower(f.Name)] = listColumnUI{Field: f}
 	}
-	out := make([]listColumnUI, 0, len(base))
+	return options.columns(st)
+}
+
+func (options listColumnOptions) columns(st *ListUserSettings) []listColumnUI {
+	out := make([]listColumnUI, 0, len(options.defaults))
 	seen := map[string]bool{}
 	if st != nil {
 		for _, c := range st.Columns {
 			key := strings.ToLower(strings.TrimSpace(c.Field))
-			f, ok := byName[key]
+			col, ok := options.editable[key]
+			if !ok {
+				col, ok = options.locked[key]
+			}
 			if !ok || seen[key] {
 				continue
 			}
@@ -79,10 +177,11 @@ func listSettingsColumns(entity *metadata.Entity, st *ListUserSettings) []listCo
 			if w > listColumnMaxWidth {
 				w = listColumnMaxWidth
 			}
-			out = append(out, listColumnUI{Field: f, Visible: c.Visible, Width: w})
+			col.Visible, col.Width = c.Visible, w
+			out = append(out, col)
 		}
 	}
-	for _, f := range base {
+	for _, f := range options.defaults {
 		if !seen[strings.ToLower(f.Name)] {
 			out = append(out, listColumnUI{Field: f, Visible: true})
 		}
@@ -109,11 +208,19 @@ func visibleListColumns(cols []listColumnUI) []listColumnUI {
 }
 
 // canonicalListSettingsJSON — настройка, приведённая к колонкам списка.
-func canonicalListSettingsJSON(entity *metadata.Entity, st *ListUserSettings) string {
-	cols := listSettingsColumns(entity, st)
+func (options listColumnOptions) settingsJSON(cols []listColumnUI, previous *ListUserSettings) string {
 	canon := ListUserSettings{Columns: make([]ListColumnSetting, 0, len(cols))}
 	for _, c := range cols {
-		canon.Columns = append(canon.Columns, ListColumnSetting{Field: c.Field.Name, Visible: c.Visible, Width: c.Width})
+		if _, ok := options.editable[strings.ToLower(c.Field.Name)]; ok {
+			canon.Columns = append(canon.Columns, ListColumnSetting{Field: c.Field.Name, Visible: c.Visible, Width: c.Width})
+		}
+	}
+	if previous != nil {
+		for _, col := range previous.Columns {
+			if _, locked := options.locked[strings.ToLower(strings.TrimSpace(col.Field))]; locked {
+				canon.Columns = append(canon.Columns, col)
+			}
+		}
 	}
 	b, _ := json.Marshal(canon)
 	return string(b)
@@ -135,16 +242,21 @@ func (s *Server) loadListSettings(r *http.Request, entity *metadata.Entity) *Lis
 }
 
 // listSettingsData — данные шаблона списка: колонки к показу и окно настройки.
-func (s *Server) listSettingsData(r *http.Request, entity *metadata.Entity, data map[string]any) {
-	st := s.loadListSettings(r, entity)
-	cols := listSettingsColumns(entity, st)
+func (s *Server) listSettingsData(entity *metadata.Entity, options listColumnOptions, cols []listColumnUI, active bool, data map[string]any) {
 	data["ListColumns"] = visibleListColumns(cols)
 	if form := pickManagedForm(entity, "list"); form != nil {
 		data["ListWrapColumns"] = form.ListWrapColumns
 	}
-	data["ListSettingsColumns"] = cols
-	data["ListSettingsJSON"] = canonicalListSettingsJSON(entity, st)
-	data["ListSettingsActive"] = st != nil
+	configured := make([]listColumnUI, 0, len(cols))
+	for _, col := range cols {
+		key := strings.ToLower(col.Field.Name)
+		if _, ok := options.editable[key]; ok {
+			configured = append(configured, col)
+		}
+	}
+	data["ListSettingsColumns"] = configured
+	data["ListSettingsJSON"] = options.settingsJSON(cols, nil)
+	data["ListSettingsActive"] = active
 	data["ListSettingsURL"] = "/ui/" + strings.ToLower(string(entity.Kind)) + "/" + url.PathEscape(strings.ToLower(entity.Name)) + "/list-settings"
 }
 
@@ -159,6 +271,22 @@ func listReturnURL(r *http.Request, entity *metadata.Entity) string {
 		return fallback
 	}
 	return u.RequestURI()
+}
+
+func (s *Server) listSettingsFields(w http.ResponseWriter, r *http.Request) {
+	entity := s.getEntity(w, r)
+	if entity == nil || !s.requirePerm(w, r, string(entity.Kind), entity.Name, "read") {
+		return
+	}
+	options := s.listSettingsOptions(r.Context(), entity, nil, true)
+	fields := make([]EnumOption, 0, len(options.additional))
+	lang := s.resolveLang(r)
+	for _, f := range options.additional {
+		fields = append(fields, EnumOption{Value: f.Name, Label: f.DisplayName(lang)})
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "private, no-store")
+	_ = json.NewEncoder(w).Encode(fields)
 }
 
 // listSettingsSave сохраняет настройку. Запрос fetch (перетаскивание ширины)
@@ -186,7 +314,9 @@ func (s *Server) listSettingsSave(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, s.errText(r, err), http.StatusBadRequest)
 		return
 	}
-	if err := s.store.SaveListUserSettings(r.Context(), string(entity.Kind), entity.Name, currentUserLogin(r), canonicalListSettingsJSON(entity, st)); err != nil {
+	options := s.listSettingsOptions(r.Context(), entity, st, false)
+	previous := s.loadListSettings(r, entity)
+	if err := s.store.SaveListUserSettings(r.Context(), string(entity.Kind), entity.Name, currentUserLogin(r), options.settingsJSON(options.columns(st), previous)); err != nil {
 		s.serverError(w, r, err)
 		return
 	}
@@ -212,6 +342,19 @@ func (s *Server) listSettingsReset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, listReturnURL(r, entity), http.StatusSeeOther)
+}
+
+func additionalListReferences(cols []listColumnUI) map[string]bool {
+	var refs map[string]bool
+	for _, col := range cols {
+		if col.Visible && col.Additional && col.Field.RefEntity != "" {
+			if refs == nil {
+				refs = make(map[string]bool)
+			}
+			refs[col.Field.Name] = true
+		}
+	}
+	return refs
 }
 
 // listColumnFields — реквизиты колонок (для шаблона: дерево и строки списка).

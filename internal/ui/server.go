@@ -33,6 +33,7 @@ import (
 // Config holds static info shown in «О программе».
 type Config struct {
 	UIListFilterAccountPriority *metadata.ListFilterAccountPriority
+	ListSettingsExcludedFields  map[string][]string
 	UIReportNativeChoices       []string
 	FormTabContrast             bool
 	FormTabContrastExceptRoles  []string
@@ -444,6 +445,7 @@ func (s *Server) Mount(r chi.Router) {
 	r.Get("/ui/{kind}/{entity}", s.list)
 	// «Настройка списка» за пользователем: статический сегмент list-settings
 	// побеждает {id} в chi.
+	r.Get("/ui/{kind}/{entity}/list-settings/fields", s.listSettingsFields)
 	r.Post("/ui/{kind}/{entity}/list-settings/save", s.listSettingsSave)
 	r.Post("/ui/{kind}/{entity}/list-settings/reset", s.listSettingsReset)
 	r.Get("/ui/{kind}/{entity}/new", withServerTiming(s.form))

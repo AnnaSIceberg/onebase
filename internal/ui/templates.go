@@ -3094,6 +3094,17 @@ const tplList = `
 </div>
 {{end}}
 
+{{define "list-settings-column-row"}}
+        <tr class="ls-col-row" data-field="{{.Name}}" draggable="true">
+          <td><span class="ls-grip" title="{{t .Lang "Перетащите, чтобы изменить порядок"}}">⠿</span> <span data-ob-ls-label>{{.Title}}</span></td>
+          <td style="text-align:center"><input type="checkbox" class="ls-visible" aria-label="{{t .Lang "Показывать"}}"{{if .Visible}} checked{{end}}></td>
+          <td style="text-align:center"><input type="number" class="ls-width" min="40" max="1200" step="1" style="width:80px" placeholder="{{t .Lang "авто"}}" aria-label="{{t .Lang "Ширина, px"}}" value="{{if .Width}}{{.Width}}{{end}}"></td>
+          <td style="white-space:nowrap;text-align:right">
+            <button type="button" class="btn btn-sm" data-ob-ls-move="-1" title="{{t .Lang "Вверх"}}">↑</button>
+            <button type="button" class="btn btn-sm" data-ob-ls-move="1" title="{{t .Lang "Вниз"}}">↓</button>
+          </td>
+        </tr>
+{{end}}
 {{define "page-list"}}
 {{template "head" .}}{{template "nav" .}}
 {{/* Колонки списка с «Настройкой списка» пользователя; без неё — как в конфигурации. */}}
@@ -3280,20 +3291,16 @@ const tplList = `
       </tr></thead>
       <tbody data-ob-ls-columns>
       {{range .ListSettingsColumns}}
-        <tr class="ls-col-row" data-field="{{.Field.Name}}" draggable="true">
-          <td><span class="ls-grip" title="{{t $.Lang "Перетащите, чтобы изменить порядок"}}">⠿</span> {{.Field.DisplayName $.Lang}}</td>
-          <td style="text-align:center"><input type="checkbox" class="ls-visible" aria-label="{{t $.Lang "Показывать"}}"{{if .Visible}} checked{{end}}></td>
-          <td style="text-align:center"><input type="number" class="ls-width" min="40" max="1200" step="1" style="width:80px" placeholder="{{t $.Lang "авто"}}" aria-label="{{t $.Lang "Ширина, px"}}" value="{{if .Width}}{{.Width}}{{end}}"></td>
-          <td style="white-space:nowrap;text-align:right">
-            <button type="button" class="btn btn-sm" data-ob-ls-move="-1" title="{{t $.Lang "Вверх"}}">↑</button>
-            <button type="button" class="btn btn-sm" data-ob-ls-move="1" title="{{t $.Lang "Вниз"}}">↓</button>
-          </td>
-        </tr>
+        {{template "list-settings-column-row" (dict "Name" .Field.Name "Title" (.Field.DisplayName $.Lang) "Visible" .Visible "Width" .Width "Lang" $.Lang)}}
       {{end}}
       </tbody>
     </table>
     {{if not .LegacyEntityUI}}</div>{{end}}
     <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <select class="btn" data-ob-ls-add="{{.ListSettingsURL}}/fields" aria-label="{{t $.Lang "Добавить колонку"}}" data-load-error="{{t $.Lang "Не удалось загрузить список полей"}}" disabled>
+        <option value="">{{t $.Lang "Добавить колонку"}}</option>
+      </select>
+      <template data-ob-ls-new-row>{{template "list-settings-column-row" (dict "Name" "" "Title" "" "Visible" true "Width" 0 "Lang" $.Lang)}}</template>
       <button class="btn btn-primary" type="submit">{{t $.Lang "Сохранить"}}</button>
       <button class="btn" type="submit" formaction="{{.ListSettingsURL}}/reset">{{t $.Lang "Стандартные настройки"}}</button>
     </div>

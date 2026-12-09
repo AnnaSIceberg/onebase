@@ -37,6 +37,7 @@ func applyAppUIPresentation(dst *ui.Config, app *project.AppConfig) {
 	dst.UIReportRoles = settings.ReportRoles
 	dst.UIReportExceptRoles = settings.ReportExceptRoles
 	dst.UIListFilterAccountPriority = settings.ListFilterAccountPriority
+	dst.ListSettingsExcludedFields = settings.ListSettingsExcludedFields
 	dst.UIReportNativeChoices = settings.ReportNativeChoices
 	dst.DefaultReportDensity = settings.ReportDensity
 	dst.ShortDateInput = settings.ShortDateInput

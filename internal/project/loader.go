@@ -210,9 +210,10 @@ type QueueConfig struct {
 // AppConfig holds the optional config/app.yaml metadata.
 // UIConfig — оформление интерфейса базы.
 type UIConfig struct {
-	ListFilterAccountPriority *metadata.ListFilterAccountPriority `yaml:"list_filter_account_priority,omitempty"`
-	ReportNativeChoices       []string                            `yaml:"report_native_choices,omitempty"`
-	FormTabContrast           *FormTabContrastConfig              `yaml:"form_tab_contrast,omitempty"`
+	ListFilterAccountPriority  *metadata.ListFilterAccountPriority `yaml:"list_filter_account_priority,omitempty"`
+	ListSettingsExcludedFields map[string][]string                 `yaml:"list_settings_excluded_fields,omitempty"`
+	ReportNativeChoices        []string                            `yaml:"report_native_choices,omitempty"`
+	FormTabContrast            *FormTabContrastConfig              `yaml:"form_tab_contrast,omitempty"`
 
 	HideHomeNavigation      bool               `yaml:"hide_home_navigation,omitempty"`
 	NavigationByType        bool               `yaml:"navigation_by_type,omitempty"`
