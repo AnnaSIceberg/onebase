@@ -98,6 +98,8 @@ type pickerConfig struct {
 	// кнопка «Закрыть». Нужен отдельной обработке «Список номенклатуры», где
 	// найденное некуда переносить.
 	NoSelect bool `json:"noSelect,omitempty"`
+	// Track draws latitude/longitude columns as a local route preview.
+	Track bool `json:"track,omitempty"`
 	// ValueList uses the choices and closing captions of a list field.
 	ValueList bool `json:"valueList,omitempty"`
 	// ResetChecks reapplies the server defaults when picker header fields change.
@@ -222,6 +224,7 @@ func newPickerBuiltin(sink **pickerPayload) interpreter.BuiltinFunc {
 			}
 			p.Config.HeaderFields = fields
 			p.Config.NoSelect = pickBool(dslField(args[2], "БезВыбора", "NoSelect"))
+			p.Config.Track = p.Config.NoSelect && pickBool(dslField(args[2], "Трек", "Track"))
 			p.Config.ValueList = pickBool(dslField(args[2], "СписокЗначений", "ValueList"))
 			p.Config.ResetChecks = pickBool(dslField(args[2], "СбрасыватьОтметки", "ResetChecks"))
 			p.Config.HideRefresh = pickBool(dslField(args[2], "БезКнопкиОбновить", "HideRefresh"))

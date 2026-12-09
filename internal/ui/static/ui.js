@@ -5197,6 +5197,78 @@ window.obPickerSearchEmpty = function (request) {
   obPickerFirePending();
 };
 
+function obPickerTrack(rows) {
+  function degrees(value, max) {
+    var normalized = String(value == null ? '' : value).trim().replace(',', '.');
+    if (!normalized) return NaN;
+    var n = Number(normalized);
+    return Math.abs(n) <= max ? n : NaN;
+  }
+  var points = rows.slice().reverse().map(function (row) {
+    var data = row.data || {};
+    return {
+      lat: degrees(data.Широта, 90), lon: degrees(data.Долгота, 180),
+      label: [data.Дата, data.Событие].filter(Boolean).join(' · '),
+      device: data.Устройство || '', home: data.Событие === 'Дом'
+    };
+  }).filter(function (point) { return Number.isFinite(point.lat) && Number.isFinite(point.lon); });
+  if (!points.length) return null;
+
+  var area = document.createElement('div');
+  area.className = '_ip-track';
+  area.style.cssText = 'background:#f8fafc;border:1px solid #e2e8f0;border-radius:7px;margin-bottom:8px;flex-shrink:0';
+  var canvas = document.createElement('canvas');
+  canvas.width = 920;
+  canvas.height = 240;
+  canvas.setAttribute('aria-label', 'Трек мастера');
+  canvas.style.cssText = 'width:100%;height:auto;max-height:28vh;display:block';
+  var ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  var caption = document.createElement('div');
+  caption.style.cssText = 'padding:4px 8px;min-height:24px;color:#334155;font-size:12px';
+  caption.textContent = 'Трек и события · ' + points.length;
+  area.appendChild(canvas);
+  area.appendChild(caption);
+
+  var latitudes = points.map(function (p) { return p.lat; });
+  var longitudes = points.map(function (p) { return p.lon; });
+  var south = Math.min.apply(null, latitudes), north = Math.max.apply(null, latitudes);
+  var west = Math.min.apply(null, longitudes), east = Math.max.apply(null, longitudes);
+  var longitudeScale = Math.max(0.01, Math.cos((south + north) * Math.PI / 360));
+  var scale = Math.min(868 / Math.max(0.001, (east - west) * longitudeScale),
+    192 / Math.max(0.001, north - south));
+  var lastByDevice = new Map();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#1e40af';
+  points.forEach(function (point) {
+    point.x = 460 + (point.lon - (west + east) / 2) * scale * longitudeScale;
+    point.y = 120 - (point.lat - (south + north) / 2) * scale;
+    if (point.home) return;
+    var previous = lastByDevice.get(point.device);
+    if (previous) {
+      ctx.beginPath();
+      ctx.moveTo(previous.x, previous.y);
+      ctx.lineTo(point.x, point.y);
+      ctx.stroke();
+    }
+    lastByDevice.set(point.device, point);
+  });
+  points.forEach(function (point) {
+    ctx.beginPath();
+    ctx.fillStyle = point.home ? '#7c3aed' : '#1d4ed8';
+    ctx.arc(point.x, point.y, point.home ? 6 : 4, 0, 2 * Math.PI);
+    ctx.fill();
+  });
+  canvas.addEventListener('pointermove', function (event) {
+    var bounds = canvas.getBoundingClientRect();
+    var x = (event.clientX - bounds.left) * canvas.width / bounds.width;
+    var y = (event.clientY - bounds.top) * canvas.height / bounds.height;
+    var point = points.find(function (p) { return Math.hypot(p.x - x, p.y - y) <= 10; });
+    caption.textContent = point && point.label ? point.label : 'Трек и события · ' + points.length;
+  });
+  return area;
+}
+
 function openItemPicker(payload, elementName, eventContext, request, onSelect) {
   if (!payload) return;
   // Ответ серверного поиска может прийти уже после «Отмена»/«Перенести»/Esc.
@@ -5229,6 +5301,10 @@ function openItemPicker(payload, elementName, eventContext, request, onSelect) {
   head.appendChild(title);
   head.appendChild(counter);
   box.appendChild(head);
+  if (cfg.track) {
+    var track = obPickerTrack(rows);
+    if (track) box.appendChild(track);
+  }
   var search = document.createElement('input');
   search.type = 'text';
   search.placeholder = 'Поиск...';
