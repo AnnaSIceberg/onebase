@@ -14,11 +14,14 @@ import (
 	"github.com/ivantit66/onebase/internal/metadata"
 )
 
-func TestOperatorCallCloseReconcilesOnlyServiceUpdates(t *testing.T) {
+func TestOperatorCallCloseReconcilesConcurrentEdits(t *testing.T) {
 	for _, tc := range []struct {
 		name            string
 		mode            string
 		concurrentEdit  bool
+		disjointEdit    bool
+		sameEdit        bool
+		changedTable    bool
 		concurrentTable bool
 		tableOnly       bool
 		wrongProof      bool
@@ -31,9 +34,13 @@ func TestOperatorCallCloseReconcilesOnlyServiceUpdates(t *testing.T) {
 		{name: "save with loaded receipt then service update", mode: "save", loadedReceipt: true},
 		{name: "discard with loaded receipt then service update", mode: "discard", loadedReceipt: true},
 		{name: "competing business edit", mode: "save", concurrentEdit: true},
-		{name: "competing table part", mode: "save", concurrentTable: true},
-		{name: "table part without header change", mode: "save", concurrentTable: true, tableOnly: true},
-		{name: "close handler with table part without header change", mode: "discard", concurrentTable: true, tableOnly: true},
+		{name: "receipt and disjoint edit through OK", mode: "save", disjointEdit: true},
+		{name: "receipt and disjoint edit through close handler", mode: "discard", disjointEdit: true},
+		{name: "identical edit in both tabs", mode: "save", sameEdit: true},
+		{name: "competing table part", mode: "save", concurrentTable: true, changedTable: true},
+		{name: "untouched table and competing background insert", mode: "save", concurrentTable: true},
+		{name: "table part without header change", mode: "save", concurrentTable: true, tableOnly: true, changedTable: true},
+		{name: "close handler with table part without header change", mode: "discard", concurrentTable: true, tableOnly: true, changedTable: true},
 		{name: "unverified opening", mode: "save", wrongProof: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -42,6 +49,7 @@ func TestOperatorCallCloseReconcilesOnlyServiceUpdates(t *testing.T) {
 				TableParts: []metadata.TablePart{{Name: "ЛогПрослушки", Fields: []metadata.Field{{Name: "ИмяФайла", Type: metadata.FieldTypeString}}}},
 				Fields: []metadata.Field{
 					{Name: "Комментарий", Type: metadata.FieldTypeString},
+					{Name: "Реклама", Type: metadata.FieldTypeString},
 					{Name: "ИдЗаписи", Type: metadata.FieldTypeString},
 					{Name: "ПереведёнНа", Type: metadata.FieldTypeString},
 					{Name: "ИдКанала", Type: metadata.FieldTypeString},
@@ -55,6 +63,9 @@ func TestOperatorCallCloseReconcilesOnlyServiceUpdates(t *testing.T) {
 				Name: "Object", Kind: "object", EntityName: entity.Name, LayoutKind: metadata.FormLayoutManaged,
 				Elements: []*metadata.FormElement{
 					{Kind: metadata.FormElementField, Name: "Comment", DataPath: "Объект.Комментарий"},
+					{Kind: metadata.FormElementField, Name: "Ad", DataPath: "Объект.Реклама"},
+					{Kind: metadata.FormElementTablePart, Name: "Log", DataPath: "Объект.ЛогПрослушки", NoGrid: true,
+						Columns: []*metadata.FormElement{{Kind: metadata.FormElementColumn, Name: "File", DataPath: "Объект.ЛогПрослушки.ИмяФайла"}}},
 					{Kind: metadata.FormElementField, Name: "Export", DataPath: "Объект.НомерВ1С", ReadOnly: true},
 				},
 				Handlers:   map[metadata.FormEventType]string{metadata.FormEventBeforeClose: "ПроверитьЗакрытие"},
@@ -76,7 +87,7 @@ func TestOperatorCallCloseReconcilesOnlyServiceUpdates(t *testing.T) {
 
 			srv, ctx := newSubmitTestServer(t, []*metadata.Entity{entity})
 			id := uuid.New()
-			first := map[string]any{"Комментарий": "Исходный", "НомерВ1С": "старый"}
+			first := map[string]any{"Комментарий": "Исходный", "Реклама": "Начальная", "НомерВ1С": "старый"}
 			if err := srv.store.Upsert(ctx, entity.Name, id, first, entity); err != nil {
 				t.Fatal(err)
 			}
@@ -85,6 +96,9 @@ func TestOperatorCallCloseReconcilesOnlyServiceUpdates(t *testing.T) {
 				Roles: []*auth.Role{{Name: "ОператорКЦ", Permissions: auth.Permission{
 					Documents: map[string][]string{entity.Name: {"read", "write"}},
 				}}},
+			}
+			if tc.disjointEdit {
+				operator.Roles = append(operator.Roles, &auth.Role{Name: "ОператорМессенджера"})
 			}
 			router := chi.NewRouter()
 			srv.Mount(router)
@@ -96,7 +110,7 @@ func TestOperatorCallCloseReconcilesOnlyServiceUpdates(t *testing.T) {
 			base := "/ui/document/" + entity.Name
 			opened := httptest.NewRecorder()
 			router.ServeHTTP(opened, request(http.MethodGet, base+"/"+id.String(), ""))
-			proof := regexp.MustCompile("name=\"_ob_call_business\" value=\"([a-f0-9]{64})\"").FindStringSubmatch(opened.Body.String())
+			proof := regexp.MustCompile(`name="_ob_call_business" value="([^"]+)"`).FindStringSubmatch(opened.Body.String())
 			if opened.Code != http.StatusOK || len(proof) != 2 {
 				t.Fatalf("call card did not render opening proof: status %d", opened.Code)
 			}
@@ -106,12 +120,18 @@ func TestOperatorCallCloseReconcilesOnlyServiceUpdates(t *testing.T) {
 			}
 			oldVersion := persistedEntityVersion(row)
 			second := map[string]any{
-				"Комментарий": "Исходный", "НомерВ1С": "подтверждённый", "ИдЗаписи": "recording",
+				"Комментарий": "Исходный", "Реклама": "Начальная", "НомерВ1С": "подтверждённый", "ИдЗаписи": "recording",
 				"ПереведёнНа": "test-transfer-target", "ИдКанала": "transferred-channel",
 				"СтадияЗавершения": "operator", "ПричинаЗавершения": "NORMAL_CLEARING",
 			}
 			if tc.concurrentEdit {
 				second["Комментарий"] = "Чужая правка"
+			}
+			if tc.disjointEdit {
+				second["Реклама"] = "Из Проверки заказа"
+			}
+			if tc.sameEdit {
+				second["Комментарий"] = "Правка оператора"
 			}
 			if tc.tableOnly {
 				second = first
@@ -142,6 +162,10 @@ func TestOperatorCallCloseReconcilesOnlyServiceUpdates(t *testing.T) {
 			}
 			body.Set("Комментарий", "Правка оператора")
 			body.Set("НомерВ1С", "старый")
+			body.Set("Реклама", "Начальная")
+			if tc.changedTable {
+				body.Set("tp.ЛогПрослушки.0.ИмяФайла", "row from the browser")
+			}
 			ensureEntityCloseIntentSchema(entity, body)
 			req := request(http.MethodPost, base+"/form-close-intent", body.Encode())
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -160,7 +184,7 @@ func TestOperatorCallCloseReconcilesOnlyServiceUpdates(t *testing.T) {
 					}
 				}
 				if closeResponse.Code != http.StatusOK || result.Close == nil || result.Close.Allowed || !result.Close.Saved ||
-					result.Version <= oldVersion || len(result.CallFormBusinessProof) != 64 {
+					result.Version <= oldVersion || !strings.HasPrefix(result.CallFormBusinessProof, callFieldProofPrefix) {
 					t.Fatalf("the open card must receive proof of its saved version: status=%d saved=%t version=%d proof=%t",
 						closeResponse.Code, result.Close != nil && result.Close.Saved, result.Version, result.CallFormBusinessProof != "")
 				}
@@ -193,7 +217,7 @@ func TestOperatorCallCloseReconcilesOnlyServiceUpdates(t *testing.T) {
 			}
 
 			expectedComment := "Правка оператора"
-			if tc.concurrentEdit || tc.concurrentTable || tc.wrongProof {
+			if tc.concurrentEdit || tc.changedTable || tc.wrongProof {
 				status := http.StatusConflict
 				if tc.mode == "discard" {
 					// An exception in ПередЗакрытием is returned in the close result.
@@ -208,7 +232,7 @@ func TestOperatorCallCloseReconcilesOnlyServiceUpdates(t *testing.T) {
 				t.Fatalf("call did not save and close: status=%d, result=%+v", closeResponse.Code, result)
 			}
 			row, err = srv.store.GetByID(ctx, entity.Name, id, entity)
-			if err != nil || row["Комментарий"] != expectedComment || row["НомерВ1С"] != second["НомерВ1С"] || !tc.tableOnly && row["ИдЗаписи"] != second["ИдЗаписи"] {
+			if err != nil || row["Комментарий"] != expectedComment || row["Реклама"] != second["Реклама"] || row["НомерВ1С"] != second["НомерВ1С"] || !tc.tableOnly && row["ИдЗаписи"] != second["ИдЗаписи"] {
 				t.Fatalf("durable call state: %v, err=%v", row, err)
 			}
 			if !tc.tableOnly {
@@ -338,18 +362,18 @@ func TestOperatorBidCloseAfterBackgroundReceipt(t *testing.T) {
 				}
 				repeat := close()
 				replay := decodeCloseIntentResponse(t, repeat)
-			if repeat.Code != http.StatusOK || !replay.OK || replay.Close == nil ||
-				!replay.Close.Saved || replay.Close.Allowed || !replay.Close.Reload {
-				t.Fatalf("repeated close did not confirm the save and request a reload: HTTP %d, %+v", repeat.Code, replay.Close)
-			}
-			if replay.Close.IntentID != result.Close.IntentID || replay.SavedID != result.SavedID || replay.Version != result.Version {
-				t.Fatalf("repeated close changed the intent, saved object, or revision: %s, %s, %d",
-					replay.Close.IntentID, replay.SavedID, replay.Version)
-			}
-			if len(replay.Values) != 0 || len(replay.TableParts) != 0 || len(replay.FormTables) != 0 {
-				t.Fatal("repeated close returned cached form state")
-			}
-			receipt["Комментарий"] = body.Get("Комментарий")
+				if repeat.Code != http.StatusOK || !replay.OK || replay.Close == nil ||
+					!replay.Close.Saved || replay.Close.Allowed || !replay.Close.Reload {
+					t.Fatalf("repeated close did not confirm the save and request a reload: HTTP %d, %+v", repeat.Code, replay.Close)
+				}
+				if replay.Close.IntentID != result.Close.IntentID || replay.SavedID != result.SavedID || replay.Version != result.Version {
+					t.Fatalf("repeated close changed the intent, saved object, or revision: %s, %s, %d",
+						replay.Close.IntentID, replay.SavedID, replay.Version)
+				}
+				if len(replay.Values) != 0 || len(replay.TableParts) != 0 || len(replay.FormTables) != 0 {
+					t.Fatal("repeated close returned cached form state")
+				}
+				receipt["Комментарий"] = body.Get("Комментарий")
 			}
 			row, err := srv.store.GetByID(ctx, entity.Name, id, entity)
 			if err != nil {

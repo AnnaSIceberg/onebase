@@ -2127,7 +2127,8 @@ func (s *Server) formEdit(w http.ResponseWriter, r *http.Request) {
 		if digest, ok := callBusinessDigest(entity, callBaseline, tpRows); ok {
 			version, exists, err := s.store.EntityVersionExists(r.Context(), entity.Name, id)
 			if err == nil && exists && version == persistedEntityVersion(callBaseline) {
-				data["CallFormBusinessProof"] = s.callFormProof(r, id, version, digest)
+				snapshot := s.newCallFieldSnapshot(entity, id, callBaseline, tpRows, digest)
+				data["CallFormBusinessProof"] = s.signCallFieldSnapshot(r, id, version, snapshot)
 			}
 		}
 	}

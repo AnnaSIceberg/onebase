@@ -87,15 +87,19 @@ func callBusinessDigest(entity *metadata.Entity, row map[string]any, tables map[
 }
 
 func (s *Server) storedCallDigest(ctx context.Context, entity *metadata.Entity, id uuid.UUID, row map[string]any) (string, bool) {
+	return callBusinessDigest(entity, row, s.storedCallTables(ctx, entity, id))
+}
+
+func (s *Server) storedCallTables(ctx context.Context, entity *metadata.Entity, id uuid.UUID) map[string][]map[string]any {
 	tables := make(map[string][]map[string]any, len(entity.TableParts))
 	for _, table := range entity.TableParts {
 		rows, err := s.store.GetTablePartRows(ctx, entity.Name, table.Name, id, table)
 		if err != nil {
-			return "", false
+			return nil
 		}
 		tables[table.Name] = rows
 	}
-	return callBusinessDigest(entity, row, tables)
+	return tables
 }
 
 // The browser may carry the proof, but cannot select the baseline fields or
@@ -122,6 +126,8 @@ type callFormMerge struct {
 	proof    string
 	expected int64
 
+	opening      callFieldSnapshot
+	savedFields  callFieldSnapshot
 	savedDigest  string
 	savedVersion int64
 
@@ -136,7 +142,9 @@ func (s *Server) prepareCallFormMerge(r *http.Request, entity *metadata.Entity, 
 	}
 	merge := &callFormMerge{server: s, request: r, entity: entity, id: id}
 	if version != nil && *version > 0 {
-		if proof := r.PostForm.Get(callFormProofField); len(proof) == sha256.Size*2 {
+		proof := r.PostForm.Get(callFormProofField)
+		merge.opening = s.readCallFieldSnapshot(r, entity, id, *version, proof)
+		if len(proof) == sha256.Size*2 || merge.opening.digest != "" {
 			merge.proof, merge.expected = proof, *version
 		}
 	}
@@ -186,14 +194,23 @@ func (m *callFormMerge) bind(req *entityservice.SaveRequest, keep func(string) b
 			// Table parts can be updated without advancing the document revision.
 			versionChanged := persistedEntityVersion(current) != expected
 			if len(m.entity.TableParts) != 0 || versionChanged || taskWrite {
-				digest, ok := m.server.storedCallDigest(ctx, m.entity, m.id, current)
+				tables := m.server.storedCallTables(ctx, m.entity, m.id)
+				digest, ok := callBusinessDigest(m.entity, current, tables)
 				if !ok {
 					return storage.ErrVersionConflict
 				}
 				if !m.accepts(expected, digest) {
-					changed := m.taskFieldsSince(expected, current, digest)
-					if len(changed) == 0 || !m.keepTaskFields(current, fields, changed, keep, taskWrite) {
-						return storage.ErrVersionConflict
+					baseline := m.opening
+					if expected == m.savedVersion {
+						baseline = m.savedFields
+					} else if expected != m.expected {
+						baseline = callFieldSnapshot{}
+					}
+					if !m.server.reconcileCallFields(m.entity, m.id, baseline, current, fields, tables, req.TablePartRows) {
+						changed := m.taskFieldsSince(expected, current, digest)
+						if len(changed) == 0 || !m.keepTaskFields(current, fields, changed, keep, taskWrite) {
+							return storage.ErrVersionConflict
+						}
 					}
 				}
 				if taskWrite {
@@ -225,14 +242,16 @@ func (m *callFormMerge) bind(req *entityservice.SaveRequest, keep func(string) b
 		if err != nil {
 			return err
 		}
-		digest, _ := m.server.storedCallDigest(ctx, m.entity, m.id, row)
+		tables := m.server.storedCallTables(ctx, m.entity, m.id)
+		digest, _ := callBusinessDigest(m.entity, row, tables)
+		snapshot := m.server.newCallFieldSnapshot(m.entity, m.id, row, tables, digest)
 		version := persistedEntityVersion(row)
 		var taskCommit callTaskWrite
 		if beforeTask != nil && beforeTaskDigest != digest && digest != "" {
 			taskCommit = m.makeTaskWrite(ctx, beforeTask, beforeTaskDigest, row, digest)
 		}
 		storage.DeferUntilTxCommit(ctx, func() {
-			m.savedDigest, m.savedVersion = digest, version
+			m.savedFields, m.savedDigest, m.savedVersion = snapshot, digest, version
 			m.server.callTaskWrites.add(taskCommit)
 		})
 		return nil
@@ -249,6 +268,9 @@ func (m *callFormMerge) accepts(version int64, digest string) bool {
 	if version != m.expected {
 		return false
 	}
+	if m.opening.digest != "" {
+		return m.opening.digest == digest
+	}
 	proof := m.server.callFormProof(m.request, m.id, version, digest)
 	return proof != "" && hmac.Equal([]byte(m.proof), []byte(proof))
 }
@@ -257,7 +279,8 @@ func (m *callFormMerge) acceptsCommitted(ctx context.Context, row map[string]any
 	if m == nil || m.savedDigest == "" {
 		return false
 	}
-	digest, ok := m.server.storedCallDigest(ctx, m.entity, m.id, row)
+	tables := m.server.storedCallTables(ctx, m.entity, m.id)
+	digest, ok := callBusinessDigest(m.entity, row, tables)
 	if !ok {
 		return false
 	}
@@ -266,6 +289,7 @@ func (m *callFormMerge) acceptsCommitted(ctx context.Context, row map[string]any
 			persistedEntityVersion(row), digest, false, func(d string) bool { return d == m.savedDigest })) == 0 {
 			return false
 		}
+		m.savedFields = m.server.newCallFieldSnapshot(m.entity, m.id, row, tables, digest)
 		m.savedDigest = digest
 	}
 	m.savedVersion = persistedEntityVersion(row)
@@ -275,6 +299,9 @@ func (m *callFormMerge) acceptsCommitted(ctx context.Context, row map[string]any
 func (m *callFormMerge) nextProof(version int64) string {
 	if m == nil || m.savedDigest == "" || m.savedVersion != version {
 		return ""
+	}
+	if m.savedFields.digest == m.savedDigest {
+		return m.server.signCallFieldSnapshot(m.request, m.id, version, m.savedFields)
 	}
 	return m.server.callFormProof(m.request, m.id, version, m.savedDigest)
 }
@@ -294,8 +321,10 @@ func (w *docWriter) rebaseLoadedCall(ctx context.Context) (*int64, error) {
 	if version == *expected && len(w.entity.TableParts) == 0 {
 		return expected, nil
 	}
-	digest, ok := w.s.storedCallDigest(ctx, w.entity, w.obj.ID, current)
-	if !ok || w.callBaselineDigest != digest {
+	tables := w.s.storedCallTables(ctx, w.entity, w.obj.ID)
+	digest, ok := callBusinessDigest(w.entity, current, tables)
+	if !ok || (w.callSnapshot.digest != digest &&
+		!w.s.reconcileCallFields(w.entity, w.obj.ID, w.callSnapshot, current, w.obj.Fields, tables, w.obj.TablePartRows)) {
 		return nil, storage.ErrVersionConflict
 	}
 	err = mergeCallServiceFields(w.entity, current, w.obj.Fields, func(name string) bool {
