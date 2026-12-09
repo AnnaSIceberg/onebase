@@ -474,9 +474,12 @@ func (rs *infoRegRecordSet) write() {
 	if err != nil {
 		interpreter.RaiseUserError("Записать(" + rs.ir.Name + "): " + err.Error())
 	}
-	allowDelete, deleteFilter, err := rs.access("delete")
-	if err != nil {
-		interpreter.RaiseUserError("Записать(" + rs.ir.Name + "): " + err.Error())
+	allowDelete, deleteFilter := allowWrite, writeFilter
+	if !rs.ir.ReplaceUsesWriteAccess {
+		allowDelete, deleteFilter, err = rs.access("delete")
+		if err != nil {
+			interpreter.RaiseUserError("Записать(" + rs.ir.Name + "): " + err.Error())
+		}
 	}
 	f := rs.regFilter()
 	existingFilter := allInfoRegPredicates(writeFilter, deleteFilter)

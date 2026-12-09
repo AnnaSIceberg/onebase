@@ -633,17 +633,18 @@ func rejectRegisterPIIOpenWhen(groups ...[]rawField) error {
 }
 
 type rawInfoRegister struct {
-	Name                string            `yaml:"name"`
-	Title               string            `yaml:"title"`
-	Titles              map[string]string `yaml:"titles"`
-	Periodic            bool              `yaml:"periodic"`
-	Recorder            bool              `yaml:"recorder"`
-	Dimensions          []rawField        `yaml:"dimensions"`
-	Resources           []rawField        `yaml:"resources"`
-	Indexes             []rawIndex        `yaml:"indexes"`
-	List                *InfoRegisterList `yaml:"list"`
-	SharedReportMaxDate string            `yaml:"shared_report_max_date"`
-	Internal            bool              `yaml:"internal"`
+	ReplaceUsesWriteAccess bool              `yaml:"replace_uses_write_access"`
+	Name                   string            `yaml:"name"`
+	Title                  string            `yaml:"title"`
+	Titles                 map[string]string `yaml:"titles"`
+	Periodic               bool              `yaml:"periodic"`
+	Recorder               bool              `yaml:"recorder"`
+	Dimensions             []rawField        `yaml:"dimensions"`
+	Resources              []rawField        `yaml:"resources"`
+	Indexes                []rawIndex        `yaml:"indexes"`
+	List                   *InfoRegisterList `yaml:"list"`
+	SharedReportMaxDate    string            `yaml:"shared_report_max_date"`
+	Internal               bool              `yaml:"internal"`
 }
 
 func LoadInfoRegisterFile(path string) (*InfoRegister, error) {
@@ -660,7 +661,8 @@ func LoadInfoRegisterFile(path string) (*InfoRegister, error) {
 	}
 	ir := &InfoRegister{Name: raw.Name, Title: raw.Title, Titles: raw.Titles,
 		Periodic: raw.Periodic, Recorder: raw.Recorder, List: raw.List,
-		SharedReportMaxDate: strings.TrimSpace(raw.SharedReportMaxDate), Internal: raw.Internal}
+		SharedReportMaxDate: strings.TrimSpace(raw.SharedReportMaxDate), Internal: raw.Internal,
+		ReplaceUsesWriteAccess: raw.ReplaceUsesWriteAccess}
 	for _, rf := range raw.Dimensions {
 		ir.Dimensions = append(ir.Dimensions, parseField(rf))
 	}

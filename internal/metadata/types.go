@@ -906,10 +906,13 @@ func (r *Register) DisplayName(lang string) string {
 }
 
 type InfoRegister struct {
-	Name     string
-	Title    string
-	Titles   map[string]string
-	Periodic bool // if true, (period, dim...) is PK; otherwise just (dim...)
+	// ReplaceUsesWriteAccess models 1C record-set update rights. Direct row
+	// deletion still requires delete, including through the register UI.
+	ReplaceUsesWriteAccess bool
+	Name                   string
+	Title                  string
+	Titles                 map[string]string
+	Periodic               bool // if true, (period, dim...) is PK; otherwise just (dim...)
 	// Recorder — регистр подчинён регистратору: записи в него делает проведение
 	// документа (Движения.X.Добавить), а не прикладной код. Программная запись
 	// такого регистра отклоняется: она разошлась бы с проведением, и ближайшее
