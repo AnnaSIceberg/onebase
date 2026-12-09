@@ -4,6 +4,11 @@ import (
 	"context"
 	"strings"
 
+	"github.com/ivantit66/onebase/internal/auth"
+	"github.com/ivantit66/onebase/internal/dsl/interpreter"
+	"github.com/ivantit66/onebase/internal/runtime"
+	"github.com/ivantit66/onebase/internal/storage"
+
 	"github.com/google/uuid"
 
 	"github.com/ivantit66/onebase/internal/metadata"
@@ -28,6 +33,7 @@ func (s *Server) applyVirtualTPColumns(
 	entity *metadata.Entity,
 	form *metadata.FormModule,
 	tpRows map[string][]map[string]any,
+	object func() *runtime.Object,
 ) {
 	defer serverTimingSpan(ctx, "virtualColumns")()
 	if entity == nil || form == nil || len(tpRows) == 0 {
@@ -46,6 +52,7 @@ func (s *Server) applyVirtualTPColumns(
 		if len(rows) == 0 {
 			return true
 		}
+		var computed []metadata.FormVirtualColumn
 		for _, vc := range el.VirtualColumns {
 			if !usableVirtualTPColumnName(tp.Fields, vc.Name) {
 				continue
@@ -55,12 +62,61 @@ func (s *Server) applyVirtualTPColumns(
 			if seen[key] {
 				continue
 			}
-			if s.fillVirtualColumn(ctx, *tp, vc, rows) {
+			if vc.DataPath == "" && el.VirtualColumnsProc != "" {
+				computed = append(computed, vc)
+				seen[key] = true
+			} else if s.fillVirtualColumn(ctx, *tp, vc, rows) {
 				seen[key] = true
 			}
 		}
+		if len(computed) > 0 {
+			s.fillComputedVirtualColumns(ctx, entity, form, el, rows, computed, object)
+		}
 		return true
 	})
+}
+
+func (s *Server) fillComputedVirtualColumns(ctx context.Context, entity *metadata.Entity, form *metadata.FormModule, el *metadata.FormElement, rows []map[string]any, columns []metadata.FormVirtualColumn, object func() *runtime.Object) {
+	for _, row := range rows {
+		for _, column := range columns {
+			row[column.Name] = ""
+		}
+	}
+	if object == nil {
+		return
+	}
+
+	// Do not inherit trusted DSL privileges or broader report-source grants.
+	// An explicit grant is confined to this invocation and never changes RBAC.
+	reads := reportDSLQueryReads{allowed: make(map[string]bool)}
+	user := auth.UserFromContext(ctx)
+	for role, registers := range el.VirtualColumnsSourceRead {
+		if user != nil && user.HasAnyRole([]string{role}) {
+			for _, name := range registers {
+				reads.allowed["inforeg:"+strings.ToLower(name)] = true
+			}
+		}
+	}
+	ctx = context.WithValue(ctx, trustedDSLContextKey{}, false)
+	ctx = storage.ReadOnlyContext(context.WithValue(ctx, reportDSLQueryReadsKey{}, reads))
+	snapshot := object()
+	setPersistedFormSelfRef(entity, snapshot)
+	result, err := s.callFormDisplayFunction(ctx, entity, form, snapshot, el.VirtualColumnsProc)
+	projected, ok := result.(*interpreter.Array)
+	if err != nil || !ok || len(projected.Iterate()) != len(rows) {
+		return
+	}
+	for i, value := range projected.Iterate() {
+		cells, ok := value.(*interpreter.Struct)
+		if !ok {
+			continue
+		}
+		for _, column := range columns {
+			if text, ok := cells.Get(column.Name).(string); ok {
+				rows[i][column.Name] = text
+			}
+		}
+	}
 }
 
 // usableVirtualTPColumnName protects the shared row-map contract even when a

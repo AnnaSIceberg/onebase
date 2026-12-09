@@ -538,6 +538,12 @@ type FormElement struct {
 	// (FormAttributeColumn). Дочерний элемент kind: ПолеВвода тоже не подошёл —
 	// такая колонка выглядела бы редактируемой, а редактировать нечего.
 	VirtualColumns []FormVirtualColumn `yaml:"virtual_columns,omitempty"`
+	// VirtualColumnsProc returns one structure per displayed table row. An
+	// omitted data_path selects a value from that structure by column name.
+	VirtualColumnsProc string `yaml:"virtual_columns_proc,omitempty"`
+	// VirtualColumnsSourceRead grants only this read-only projection access to
+	// the named information registers. The actor's row predicates still apply.
+	VirtualColumnsSourceRead map[string][]string `yaml:"virtual_columns_source_read,omitempty"`
 
 	// DeadlineWarn — поле-срок: значение («ЧЧ:ММ» сегодня или дата со временем)
 	// подсвечивается по часам браузера — меньше DeadlineWarn минут до срока

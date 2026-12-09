@@ -7,6 +7,7 @@ import (
 	"html"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ivantit66/onebase/internal/auth"
+	"github.com/ivantit66/onebase/internal/dsl/interpreter"
 	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/runtime"
 	"github.com/ivantit66/onebase/internal/storage"
@@ -96,6 +98,11 @@ func virtualColumnFixture(t *testing.T) (*Server, *metadata.Entity, uuid.UUID) {
 
 func virtualColumnFormHTML(t *testing.T, s *Server, entity *metadata.Entity, id uuid.UUID) string {
 	t.Helper()
+	return virtualColumnFormHTMLAs(t, s, entity, id, &auth.User{Login: "admin", IsAdmin: true})
+}
+
+func virtualColumnFormHTMLAs(t *testing.T, s *Server, entity *metadata.Entity, id uuid.UUID, user *auth.User) string {
+	t.Helper()
 	req := httptest.NewRequest(http.MethodGet,
 		"/ui/document/"+entity.Name+"/"+id.String(), nil)
 	rctx := chi.NewRouteContext()
@@ -103,7 +110,7 @@ func virtualColumnFormHTML(t *testing.T, s *Server, entity *metadata.Entity, id 
 	rctx.URLParams.Add("entity", entity.Name)
 	rctx.URLParams.Add("id", id.String())
 	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
-	req = req.WithContext(auth.ContextWithUser(req.Context(), &auth.User{Login: "admin", IsAdmin: true}))
+	req = req.WithContext(auth.ContextWithUser(req.Context(), user))
 	rec := httptest.NewRecorder()
 	s.formEdit(rec, req)
 	if rec.Code != http.StatusOK {
@@ -288,7 +295,7 @@ func TestApplyVirtualTPColumns_SkipsReservedNames(t *testing.T) {
 				Kind: metadata.FormElementTablePart, DataPath: "Объект.Строки",
 				VirtualColumns: []metadata.FormVirtualColumn{{Name: name, DataPath: "Клиент.Код"}},
 			}}}
-			s.applyVirtualTPColumns(context.Background(), order, form, rows)
+			s.applyVirtualTPColumns(context.Background(), order, form, rows, nil)
 			if _, exists := rows["Строки"][0][name]; exists {
 				t.Fatalf("runtime материализовал служебную колонку: %#v", rows["Строки"][0])
 			}
@@ -331,7 +338,7 @@ func TestApplyVirtualTPColumns_ClearsStaleProjectionOnEarlyExit(t *testing.T) {
 		VirtualColumns: []metadata.FormVirtualColumn{{Name: "КодКлиента", DataPath: "Клиент.Код"}},
 	}}}
 
-	s.applyVirtualTPColumns(context.Background(), order, form, rows)
+	s.applyVirtualTPColumns(context.Background(), order, form, rows, nil)
 	if got := rows["Строки"][0]["КодКлиента"]; got != "" {
 		t.Fatalf("ранний выход сохранил устаревшую проекцию: %v", got)
 	}
@@ -357,8 +364,117 @@ func TestApplyVirtualTPColumns_FirstValidBindingWinsAcrossViews(t *testing.T) {
 			VirtualColumns: []metadata.FormVirtualColumn{{Name: "Проекция", DataPath: "Клиент.Наименование"}},
 		},
 	}}
-	s.applyVirtualTPColumns(context.Background(), order, form, rows)
+	s.applyVirtualTPColumns(context.Background(), order, form, rows, nil)
 	if got := rows["Строки"][0]["Проекция"]; got != "К-000042" {
 		t.Fatalf("последующее представление перезаписало первый валидный binding: %v", got)
+	}
+}
+
+func TestComputedVirtualTPColumnRenderAndEvent(t *testing.T) {
+	s, order, id := virtualColumnFixture(t)
+	s.interp = interpreter.New()
+	form := order.Forms[0]
+	form.Handlers = map[metadata.FormEventType]string{metadata.FormEventOnOpen: "Открытие"}
+	table := form.Elements[0]
+	table.VirtualColumnsProc = "Колонки"
+	table.VirtualColumns = append(table.VirtualColumns, metadata.FormVirtualColumn{Name: "Результат"})
+	form.ProgramAST = mustParse(t, `
+Функция Колонки()
+    Результат = Новый Массив;
+    Если НЕ ЗначениеЗаполнено(Объект.Ссылка) Тогда Возврат Результат; КонецЕсли;
+    Для Каждого С Из Объект.Строки Цикл
+        Результат.Добавить(Новый Структура("Результат,Сумма,Лишнее", "значение " + Строка(С.Сумма), "подмена", "не показывать"));
+        С.Сумма = 999;
+    КонецЦикла;
+    Возврат Результат;
+КонецФункции
+Процедура Открытие()
+КонецПроцедуры
+`)
+	check := func(rows []map[string]any) {
+		t.Helper()
+		if len(rows) != 2 || rows[0]["Результат"] != "значение 100" || rows[1]["Результат"] != "значение 200" {
+			t.Fatalf("computed data: %v", rows)
+		}
+		if rows[0]["Сумма"] == "подмена" || fmt.Sprint(rows[0]["Сумма"]) != "100" || rows[0]["Лишнее"] != nil {
+			t.Fatalf("computed data changed native values or exposed an undeclared column: %v", rows)
+		}
+	}
+	check(parseManagedTPRows(t, virtualColumnFormHTML(t, s, order, id)))
+
+	values := url.Values{"_event": {"ПриОткрытии"}, "_id": {id.String()}}
+	req := httptest.NewRequest(http.MethodPost, "/ui/document/"+order.Name+"/form-event", strings.NewReader(values.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rc := chi.NewRouteContext()
+	rc.URLParams.Add("kind", "document")
+	rc.URLParams.Add("entity", order.Name)
+	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rc))
+	rec := httptest.NewRecorder()
+	s.handleManagedFormEvent(rec, req)
+	response := decodeFormEventResponse(t, rec.Body.Bytes())
+	if !response.OK {
+		t.Fatalf("event failed: %s", rec.Body.String())
+	}
+	check(response.TableParts["Строки"])
+
+	form.ProgramAST = mustParse(t, `
+Функция Колонки()
+    Объект.Строки.Очистить();
+    Объект.Записать();
+    Возврат Новый Массив;
+КонецФункции
+`)
+	rows := parseManagedTPRows(t, virtualColumnFormHTML(t, s, order, id))
+	if len(rows) != 2 || rows[0]["Результат"] != "" {
+		t.Fatalf("projection with forbidden write: %v", rows)
+	}
+}
+
+func TestComputedVirtualTPColumnReadGrantConfinedToRoleAndInvocation(t *testing.T) {
+	s, order, id := virtualColumnFixture(t)
+	s.interp = interpreter.New()
+	register := stateInfoReg(false, false)
+	ctx := context.Background()
+	if err := s.store.MigrateInfoRegisters(ctx, []*metadata.InfoRegister{register}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.InfoRegSet(ctx, register, map[string]any{"Узел": "Один"},
+		map[string]any{"Состояние": "Показ"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	s.reg.Load(runtime.LoadOptions{Entities: s.reg.Entities(), InfoRegs: []*metadata.InfoRegister{register}})
+
+	form := order.Forms[0]
+	table := form.Elements[0]
+	table.VirtualColumnsProc = "Колонки"
+	table.VirtualColumns = []metadata.FormVirtualColumn{{Name: "Результат"}}
+	table.VirtualColumnsSourceRead = map[string][]string{"Финансы": {register.Name}}
+	const query = "ВЫБРАТЬ Состояние ИЗ РегистрСведений.СостояниеУзлов"
+	form.ProgramAST = mustParse(t, `
+Функция Колонки()
+    Запрос = Новый Запрос;
+    Запрос.Текст = "`+query+`";
+    Результат = Новый Массив;
+    Для Каждого С Из Запрос.Выполнить() Цикл
+        Результат.Добавить(Новый Структура("Результат", С.Состояние));
+    КонецЦикла;
+    Результат.Добавить(Новый Структура);
+    Возврат Результат;
+КонецФункции
+`)
+	for _, tc := range []struct{ role, expected string }{{"Финансы", "Показ"}, {"ДругаяРоль", ""}} {
+		t.Run(tc.role, func(t *testing.T) {
+			user := &auth.User{Login: tc.role, Roles: []*auth.Role{{
+				Name:        tc.role,
+				Permissions: auth.Permission{Documents: map[string][]string{order.Name: {"read"}}},
+			}}}
+			rows := parseManagedTPRows(t, virtualColumnFormHTMLAs(t, s, order, id, user))
+			if got := rows[0]["Результат"]; got != tc.expected {
+				t.Fatalf("computed data: %v, want %q", got, tc.expected)
+			}
+			if _, err := s.compileDSLQueryWithRowAccess(auth.ContextWithUser(ctx, user), query, nil); err == nil {
+				t.Fatal("projection read grant escaped its invocation")
+			}
+		})
 	}
 }

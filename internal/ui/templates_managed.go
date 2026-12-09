@@ -747,7 +747,7 @@ const tplManagedForm = `
         {{end}}
         {{/* Виртуальная колонка — только текст: значение не хранится, и поля
              ввода у неё быть не должно, иначе правка выглядела бы сохраняемой. */}}
-        {{range $vc := $tpVirtualCols}}<td data-ob-virtual-col="{{$vc.Name}}">{{displayValue (index $row $vc.Name)}}</td>{{end}}
+        {{range $vc := $tpVirtualCols}}<td data-ob-virtual-col="{{$vc.Name}}"{{with formCellClass $row $vc.Name}} class="{{.}}"{{end}}>{{displayValue (index $row $vc.Name)}}</td>{{end}}
         {{if $deleteCol}}<td><button type="button" class="del-btn"{{if $tpReadOnly}} disabled{{else}} data-ob-remove-row title="Delete" aria-keyshortcuts="Delete"{{end}}>×</button></td>{{end}}
       </tr>
     {{end}}
@@ -1290,6 +1290,7 @@ main:has(#main-form .ob-equal-columns.ob-equal-columns-conditional)>.card,
 .ob-grid.ob-th-border .slick-header-column{border-right-color:var(--ob-th-border)}
 /* Зебра — на строке; ячейки прозрачны, чтобы фон строки просвечивал. */
 .ob-grid .slick-cell{padding:4px 8px;border-right:1px solid #e2e8f0;border-bottom:1px solid #e2e8f0;background:transparent}
+.ob-grid .slick-cell.ob-virtual{color:#64748b}
 .ob-grid .slick-row.odd{background:#f6f8fb}
 .ob-grid .slick-row:hover .slick-cell{background:#eef4ff}
 .ob-grid .slick-cell.selected{background:#dbeafe}

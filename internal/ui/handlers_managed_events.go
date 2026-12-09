@@ -2609,7 +2609,11 @@ func (s *Server) serializeManagedFormEventValues(ctx context.Context, form *meta
 	// первое же серверное событие гасило бы её значения. Побочно это и есть
 	// «пересчёт на лету»: выбрал в строке другую ссылку, обработчик строки
 	// отработал — колонка приехала обновлённой.
-	s.applyVirtualTPColumns(ctx, entity, form, tableParts)
+	s.applyVirtualTPColumns(ctx, entity, form, tableParts, func() *runtime.Object {
+		return formDisplayObjectFromData(entity, map[string]any{
+			"ID": obj.Get("Ссылка"), "Form": form, "Values": values, "TablePartRows": tableParts,
+		})
+	})
 	return values, tableParts, revealed
 }
 

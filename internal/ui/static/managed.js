@@ -1186,6 +1186,7 @@ window.obManagedApplyHints = obManagedApplyHints;
         virtualNames.forEach(function(name){
           const td = document.createElement('td');
           td.setAttribute('data-ob-virtual-col', name);
+          td.className = obFormCellClass(row, name);
           const value = Object.prototype.hasOwnProperty.call(row, name) ? row[name] : '';
           td.textContent = typeof value === 'boolean' ? obManagedBoolLabel(value) : (value == null ? '' : String(value));
           tr.appendChild(td);
@@ -5422,7 +5423,7 @@ function obGridColumnWidths(columns) {
         col.cssClass = "ob-virtual";
         col.formatter = function(row, cell, value) {
           if (value == null || value === "") return "";
-          return "<span style='color:#64748b'>" + obManagedEscapeHTML(value) + "</span>";
+          return obManagedEscapeHTML(value);
         };
         columns.push(col);
         continue;

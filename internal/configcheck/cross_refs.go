@@ -577,7 +577,12 @@ func formConditionalRefTargets(ent *metadata.Entity, form *metadata.FormModule) 
 				name = el.Name
 			}
 			if target := targets[strings.ToLower(name)]; target.name != "" {
-				addTarget(el.Name, target.name, targetFieldNames(target))
+				fields := targetFieldNames(target)
+				for _, column := range el.VirtualColumns {
+					fields = append(fields, column.Name)
+				}
+				addTarget(el.Name, target.name, fields)
+				addTarget(target.name, target.name, fields)
 			}
 			return true
 		})

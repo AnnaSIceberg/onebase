@@ -16,6 +16,7 @@ import (
 	"github.com/ivantit66/onebase/internal/metadata"
 	processorpkg "github.com/ivantit66/onebase/internal/processor"
 	"github.com/ivantit66/onebase/internal/report/compose"
+	"github.com/ivantit66/onebase/internal/runtime"
 )
 
 // pickManagedForm возвращает первую managed-форму нужного Kind из Entity.Forms
@@ -221,7 +222,7 @@ func (s *Server) renderEntityForm(w http.ResponseWriter, r *http.Request, kind s
 		rows, _ := data["TablePartRows"].(map[string][]map[string]any)
 		s.maskFormTableParts(r.Context(), entity, rows)
 		s.prepareManagedFormData(r.Context(), data, managed)
-		if title, err := s.managedFormTitle(r.Context(), entity, managed, titleObjectFromData(entity, data)); title != nil {
+		if title, err := s.managedFormTitle(r.Context(), entity, managed, formDisplayObjectFromData(entity, data)); title != nil {
 			if err != nil {
 				http.Error(w, "form title evaluation failed", http.StatusInternalServerError)
 				return
@@ -353,7 +354,9 @@ func (s *Server) prepareManagedFormData(ctx context.Context, data map[string]any
 	// данных управляемой формы. Любой путь рендера (новая запись, правка,
 	// повторный показ с ошибкой, событие формы) проходит через неё, поэтому
 	// колонка не может оказаться заполненной «через раз» (#845).
-	s.applyVirtualTPColumns(ctx, entity, form, rows)
+	s.applyVirtualTPColumns(ctx, entity, form, rows, func() *runtime.Object {
+		return formDisplayObjectFromData(entity, data)
+	})
 	if len(rows) == 0 || len(form.Conditional) == 0 || s.interp == nil {
 		return
 	}
