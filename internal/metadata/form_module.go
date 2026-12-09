@@ -888,6 +888,14 @@ func (o FormOption) Label() string {
 	return o.ValueStr()
 }
 
+// EnableFlagsOnSave offers to set editable boolean fields before a managed form submits.
+// Declining the offer keeps the values entered by the user.
+type EnableFlagsOnSave struct {
+	Fields []string `yaml:"fields" json:"fields"`
+	Title  string   `yaml:"title,omitempty" json:"title,omitempty"`
+	Text   string   `yaml:"text" json:"text"`
+}
+
 // FormAction — переопределение стандартного действия формы объекта (issue #151).
 type FormAction struct {
 	// Hierarchy actions use a nonempty allowlist or an explicit admin grant.
@@ -965,7 +973,8 @@ type FormModule struct {
 
 	// CloseConfirmation "handler" lets ПередЗакрытием decide whether
 	// a plain close needs a confirmation.
-	CloseConfirmation string `yaml:"close_confirmation,omitempty"`
+	CloseConfirmation string             `yaml:"close_confirmation,omitempty"`
+	EnableFlagsOnSave *EnableFlagsOnSave `yaml:"enable_flags_on_save,omitempty"`
 	// WriteActionsReadOnlyWhen governs standard write commands of a managed
 	// object form. Record permissions and domain write guards are independent.
 	WriteActionsReadOnlyWhen string `yaml:"write_actions_readonly_when,omitempty"`

@@ -187,6 +187,7 @@ type formYAMLDoc struct {
 		Entity                 string                        `yaml:"entity"`
 		TitleProc              string                        `yaml:"title_proc"`
 		CloseConfirmation      string                        `yaml:"close_confirmation"`
+		EnableFlagsOnSave      *metadata.EnableFlagsOnSave   `yaml:"enable_flags_on_save"`
 		InstanceContext        bool                          `yaml:"instance_context"`
 		RetainInstanceOnReload bool                          `yaml:"retain_instance_on_reload"`
 		EditPresenceRegister   string                        `yaml:"edit_presence_register"`
@@ -272,6 +273,7 @@ func (mfl *ManagedFormLoader) parseYAML(data []byte, entityNameFallback string) 
 		LayoutKind:             metadata.FormLayoutManaged,
 		TitleProc:              doc.Form.TitleProc,
 		CloseConfirmation:      doc.Form.CloseConfirmation,
+		EnableFlagsOnSave:      doc.Form.EnableFlagsOnSave,
 		InstanceContext:        doc.Form.InstanceContext,
 		RetainInstanceOnReload: doc.Form.RetainInstanceOnReload,
 		EditPresenceRegister:   strings.TrimSpace(doc.Form.EditPresenceRegister),
@@ -328,6 +330,11 @@ func (mfl *ManagedFormLoader) parseYAML(data []byte, entityNameFallback string) 
 	}
 	if form.WriteActionsReadOnlyWhen != "" && !strings.EqualFold(form.Kind, "object") {
 		return nil, i18nerr.New("form.write_actions_readonly_when требует управляемую форму объекта")
+	}
+	if prompt := form.EnableFlagsOnSave; prompt != nil {
+		if !strings.EqualFold(form.Kind, "object") || strings.TrimSpace(prompt.Text) == "" || len(prompt.Fields) == 0 {
+			return nil, i18nerr.Errorf("form.enable_flags_on_save: для формы объекта укажите текст и поля")
+		}
 	}
 	if form.CloseConfirmation != "" && form.CloseConfirmation != "handler" {
 		return nil, i18nerr.Errorf("неизвестное form.close_confirmation %q: допустимо handler", form.CloseConfirmation)

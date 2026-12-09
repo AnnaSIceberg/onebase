@@ -1591,6 +1591,8 @@ main:has(#main-form .ob-equal-columns.ob-equal-columns-conditional)>.card,
   "autoOpen" (hasFormHandler .Form "ПриОткрытии")
   "notify" (hasFormHandler .Form "ОбработкаОповещения")
   "beforePost" (and .Entity.Posting (hasFormHandler .Form "ПередПроведением"))
+  "enableFlagsOnSave" .Form.EnableFlagsOnSave
+  "savePromptOK" (t $.Lang "ОК")
   "formAttrs" (formAttrNames .Form .Entity)
   "formAttrValues" (formAttrValues .Form .Entity .Values)
   "serviceFields" (entityFormServiceFieldNames .Entity .Form)

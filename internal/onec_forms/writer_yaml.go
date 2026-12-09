@@ -38,18 +38,19 @@ type formYAMLOut struct {
 	Schema string `yaml:"schema"`
 
 	Form struct {
-		Name                   string            `yaml:"name"`
-		Kind                   string            `yaml:"kind"`
-		Entity                 string            `yaml:"entity"`
-		Title                  map[string]string `yaml:"title,omitempty"`
-		OriginalID             string            `yaml:"original_id,omitempty"`
-		AutoSaveDataInSettings bool              `yaml:"auto_save_settings,omitempty"`
-		VerticalScroll         string            `yaml:"vertical_scroll,omitempty"`
-		EnterSubmitsForm       bool              `yaml:"enter_submits_form,omitempty"`
-		Density                string            `yaml:"density,omitempty"`
-		GroupTitles            string            `yaml:"group_titles,omitempty"`
-		HeaderInline           bool              `yaml:"header_inline,omitempty"`
-		CloseConfirmation      string            `yaml:"close_confirmation,omitempty"`
+		Name                   string                      `yaml:"name"`
+		Kind                   string                      `yaml:"kind"`
+		Entity                 string                      `yaml:"entity"`
+		Title                  map[string]string           `yaml:"title,omitempty"`
+		OriginalID             string                      `yaml:"original_id,omitempty"`
+		AutoSaveDataInSettings bool                        `yaml:"auto_save_settings,omitempty"`
+		VerticalScroll         string                      `yaml:"vertical_scroll,omitempty"`
+		EnterSubmitsForm       bool                        `yaml:"enter_submits_form,omitempty"`
+		Density                string                      `yaml:"density,omitempty"`
+		GroupTitles            string                      `yaml:"group_titles,omitempty"`
+		HeaderInline           bool                        `yaml:"header_inline,omitempty"`
+		CloseConfirmation      string                      `yaml:"close_confirmation,omitempty"`
+		EnableFlagsOnSave      *metadata.EnableFlagsOnSave `yaml:"enable_flags_on_save,omitempty"`
 	} `yaml:"form"`
 
 	Attributes []yamlAttribute   `yaml:"attributes,omitempty"`
@@ -161,6 +162,7 @@ func buildYAMLDoc(form *IRForm) formYAMLOut {
 	doc.Form.GroupTitles = form.GroupTitles
 	doc.Form.HeaderInline = form.HeaderInline
 	doc.Form.CloseConfirmation = form.CloseConfirmation
+	doc.Form.EnableFlagsOnSave = form.EnableFlagsOnSave
 	doc.Form.VerticalScroll = form.VerticalScroll
 
 	for _, a := range form.Attributes {

@@ -42,6 +42,7 @@ type IRForm struct {
 	// HeaderInline — заголовок и строка команд одной строкой (только YAML).
 	HeaderInline      bool
 	CloseConfirmation string
+	EnableFlagsOnSave *metadata.EnableFlagsOnSave
 	// UnknownTopLevel — XML-узлы верхнего уровня, не имеющие IR-семантики
 	// (ДКС, Conditional Appearance, расширения). Хранятся «как есть» для
 	// round-trip; сериализуются в oneC_meta.unknown_xml в YAML.

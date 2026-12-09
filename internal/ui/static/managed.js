@@ -2826,9 +2826,49 @@ window.obManagedApplyHints = obManagedApplyHints;
     }
   }
 
+  var saveFlagQuestionOpen = false;
+  function saveFlagsToOffer(form) {
+    var prompt = cfg.enableFlagsOnSave;
+    if (!prompt || !form) return [];
+    var controls = Array.from(form.querySelectorAll('input[type="checkbox"][name]'));
+    var fields = prompt.fields.map(function(name){
+      return controls.find(function(input){
+        return input.name.toLowerCase() === name.toLowerCase() && !input.matches(':disabled');
+      });
+    });
+    if (fields.some(function(input){ return !input; })) return [];
+    return fields.filter(function(input){ return !input.checked; });
+  }
+
+  function askToEnableFlagsOnSave(fields) {
+    if (!fields.length) return Promise.resolve(true);
+    if (saveFlagQuestionOpen || !window.obOpenQuestion) return Promise.resolve(false);
+    var prompt = cfg.enableFlagsOnSave;
+    var ok = cfg.savePromptOK || 'ОК';
+    var cancel = closeMessage('cancel', 'Отмена');
+    var revision = formEditState.revision;
+    saveFlagQuestionOpen = true;
+    return new Promise(function(resolve){
+      window.obOpenQuestion({title: prompt.title, text: prompt.text, variants: [ok, cancel]}, '', {
+        onAnswer: function(answer){
+          var unchanged = revision === formEditState.revision && fields.every(function(input){
+            return input.isConnected && !input.matches(':disabled');
+          });
+          if (unchanged && answer === ok) {
+            // Programmatic assignment, as in the 1C save hook; no change handler.
+            fields.forEach(function(input){ input.checked = true; });
+            setManagedFormDirty(true);
+          }
+          resolve(unchanged && (answer === ok || answer === cancel));
+        },
+        onDismiss: function(){ resolve(false); }
+      });
+    }).finally(function(){ saveFlagQuestionOpen = false; });
+  }
+
   window.obRequestFormClose = function(options){
     options = options || {};
-    if (beforePostState) return Promise.resolve({allowed: false, intentId: '', error: 'form-event-pending'});
+    if (beforePostState || saveFlagQuestionOpen) return Promise.resolve({allowed: false, intentId: '', error: 'form-event-pending'});
 	if (formEventPending && !options.__awaitedFormEvent) {
 	  // Закрытие ждёт текущее событие формы вместо немедленного отказа. Отказ
 	  // был ложным в двух частых сценариях: обработчик закрывает форму своей
@@ -2929,6 +2969,12 @@ window.obManagedApplyHints = obManagedApplyHints;
       var skipSaveChoice = automaticDiscard || cfg.handlerCloseConfirmation === true || obManagedWriteActionsReadOnly(form);
       var mode = options.mode ? String(options.mode) : (skipSaveChoice ? 'discard' : await closeChoice());
       if (mode === 'cancel') return {allowed: false, intentId: '', error: 'user-cancelled'};
+      if (mode !== 'discard' && !retryableClose && !previousSave) {
+        var flags = saveFlagsToOffer(form);
+        if (flags.length && !await askToEnableFlagsOnSave(flags)) {
+          return {allowed: false, intentId: '', error: 'user-cancelled'};
+        }
+      }
       var body = await closeSnapshotBody(reason, mode);
       if (!body) return {allowed: false, intentId: '', error: 'form-state'};
       if (mode !== 'discard' && !retryableClose && obManagedWriteActionsReadOnly(form)) {
@@ -3359,6 +3405,29 @@ window.obManagedApplyHints = obManagedApplyHints;
       if (!decision || !decision.allowed) return;
 		  if (decision.terminal && typeof window.obManagedPostRefCancel === 'function') window.obManagedPostRefCancel(decision);
 		  else if (typeof window.obManagedPostRefSaved === 'function') window.obManagedPostRefSaved(decision);
+    });
+  }, true);
+
+  var saveFlagSubmitReentry = false;
+  document.addEventListener('submit', function(e){
+    var form = e.target;
+    if (!cfg.enableFlagsOnSave || !form || form.id !== 'main-form' ||
+        saveFlagSubmitReentry || obFileSubmitReentry(form)) return;
+    var fields = saveFlagsToOffer(form);
+    if (!fields.length && !saveFlagQuestionOpen) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (saveFlagQuestionOpen) return;
+    var submitter = e.submitter;
+    askToEnableFlagsOnSave(fields).then(function(confirmed){
+      if (!confirmed || !form.isConnected) return;
+      saveFlagSubmitReentry = true;
+      try {
+        if (submitter && submitter.form === form) form.requestSubmit(submitter);
+        else form.requestSubmit();
+      } finally {
+        saveFlagSubmitReentry = false;
+      }
     });
   }, true);
 

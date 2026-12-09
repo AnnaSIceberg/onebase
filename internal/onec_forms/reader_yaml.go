@@ -46,6 +46,7 @@ func parseFormYAMLBytes(data []byte) (*IRForm, error) {
 		GroupTitles:            doc.Form.GroupTitles,
 		HeaderInline:           doc.Form.HeaderInline,
 		CloseConfirmation:      doc.Form.CloseConfirmation,
+		EnableFlagsOnSave:      doc.Form.EnableFlagsOnSave,
 		Events:                 doc.Events,
 	}
 	for _, a := range doc.Attributes {

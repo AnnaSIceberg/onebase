@@ -180,6 +180,7 @@ func ToFormModule(form *IRForm) *metadata.FormModule {
 		GroupTitles:            form.GroupTitles,
 		HeaderInline:           form.HeaderInline,
 		CloseConfirmation:      form.CloseConfirmation,
+		EnableFlagsOnSave:      form.EnableFlagsOnSave,
 		Handlers:               irEventsToFormEvents(form.Events),
 		Procedures:             map[string]*metadata.FormProcedure{},
 	}
