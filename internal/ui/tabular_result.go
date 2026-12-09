@@ -570,8 +570,10 @@ type reportDSLQueryReads struct {
 
 func reportMandatoryReadContext(ctx context.Context, rep *reportpkg.Report) context.Context {
 	if rep.External {
+		ctx = access.WithMandatoryReadEnforcement(ctx, nil)
 		return access.WithMandatoryReadException(ctx, nil)
 	}
+	ctx = access.WithMandatoryReadEnforcement(ctx, rep.MandatoryReadEnforceRoles)
 	return access.WithMandatoryReadException(ctx, rep.MandatoryReadExceptRoles)
 }
 
