@@ -21,6 +21,8 @@ type Param struct {
 	// помеченные на удаление (`choice_show_deleted`). nil — скрывать: параметр
 	// обработки — ввод данных.
 	ChoiceShowDeleted *bool `yaml:"choice_show_deleted"`
+	// RememberSelection restores a reference selected by this user on the managed processor form.
+	RememberSelection bool `yaml:"remember_selection,omitempty"`
 
 	// Required помечает параметр обязательным: форма не отправится пустой, а
 	// сервер откажет до запуска. Нужен прежде всего файловым параметрам —

@@ -19,6 +19,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
 	"github.com/ivantit66/onebase/internal/i18n/i18nerr"
 	oblog "github.com/ivantit66/onebase/internal/logging"
@@ -45,6 +46,17 @@ func (s *Server) processorForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if mf != nil {
+		if user := auth.UserFromContext(r.Context()); user != nil && user.Login != "" && !proc.External {
+			for _, param := range proc.Params {
+				if !param.RememberSelection || !strings.HasPrefix(param.Type, "reference:") || r.URL.Query().Has(param.Name) {
+					continue
+				}
+				saved, _ := s.store.GetListUserSettings(r.Context(), "processor-selection", proc.Name+"."+param.Name, user.Login)
+				if id, err := uuid.Parse(saved); err == nil {
+					initialValues[param.Name] = id.String()
+				}
+			}
+		}
 		virtEntity := processorVirtualEntity(proc)
 		paramValues := make(map[string]string, len(initialValues))
 		for name, value := range initialValues {
@@ -112,6 +124,33 @@ func (s *Server) processorForm(w http.ResponseWriter, r *http.Request) {
 		"RefOptions":         refOpts,
 		"ProcessorRefEntity": processorRefEntities(proc.Params),
 	})
+}
+
+func (s *Server) rememberProcessorSelection(r *http.Request, proc *processorpkg.Processor, path string) {
+	user := auth.UserFromContext(r.Context())
+	if user == nil || user.Login == "" {
+		return
+	}
+	for _, param := range proc.Params {
+		if !param.RememberSelection || !strings.HasPrefix(param.Type, "reference:") ||
+			(!strings.EqualFold(path, "Объект."+param.Name) && !strings.EqualFold(path, param.Name)) {
+			continue
+		}
+		values := r.PostForm[param.Name]
+		if len(values) != 1 {
+			return
+		}
+		value := values[0]
+		if value != "" {
+			id, err := uuid.Parse(value)
+			if err != nil {
+				return
+			}
+			value = id.String()
+		}
+		_ = s.store.SaveListUserSettings(r.Context(), "processor-selection", proc.Name+"."+param.Name, user.Login, value)
+		return
+	}
 }
 
 // processorInitialValues pre-fills the form without invoking a processor command.

@@ -102,7 +102,10 @@ func TestBrowserFormEvents_НаборСтраницТолькоСменаСтр�
 }
 
 func TestBrowserFormEvents_КолонкаСПодбором(t *testing.T) {
-	want := []FormEventType{FormEventOnChange, FormEventStartChoice, FormEventOnSearch, FormEventOnChoice}
+	want := []FormEventType{
+		FormEventOnChange, FormEventStartChoice, FormEventOnSearch, FormEventOnChoice,
+		FormEventOnReferenceOpen, FormEventOnCellActivated, FormEventOnAnswer,
+	}
 	if got := BrowserFormEventsFor(FormElementColumn); !reflect.DeepEqual(got, want) {
 		t.Errorf("колонка ТЧ отправляет %v, ожидалось %v", got, want)
 	}

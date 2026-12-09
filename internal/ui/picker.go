@@ -62,7 +62,8 @@ type pickerRow struct {
 
 // pickerConfig — параметры диалога.
 type pickerConfig struct {
-	Title       string `json:"title"`       // заголовок окна
+	Title       string `json:"title"` // заголовок окна
+	ConfirmText string `json:"confirmText,omitempty"`
 	SearchField string `json:"searchField"` // имя колонки для фильтра поиска
 	QtyField    string `json:"qtyField"`    // имя редактируемой колонки количества
 	CheckAll    bool   `json:"checkAll"`    // предвыбрать все строки
@@ -202,6 +203,7 @@ func newPickerBuiltin(sink **pickerPayload) interpreter.BuiltinFunc {
 		if len(args) > 2 && args[2] != nil {
 			p.Config = pickerConfig{
 				Title:        pickStr(dslField(args[2], "Заголовок", "Title")),
+				ConfirmText:  pickStr(dslField(args[2], "КнопкаПодтверждения", "ConfirmText")),
 				SearchField:  pickStr(dslField(args[2], "ПолеПоиска", "SearchField")),
 				QtyField:     pickStr(dslField(args[2], "ПолеКоличества", "QtyField")),
 				CheckAll:     pickBool(dslField(args[2], "ВыбратьВсе", "CheckAll")),
