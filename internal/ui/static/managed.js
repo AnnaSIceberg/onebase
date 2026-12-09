@@ -2346,7 +2346,7 @@ window.obManagedApplyHints = obManagedApplyHints;
 		return Promise.resolve();
 	  }
 	}
-	var tabularProgress = capturedEvent === 'Нажатие' && window.obBeginTabularProgress ? window.obBeginTabularProgress(capturedElement) : null;
+	var tabularProgress = window.obBeginTabularProgress ? window.obBeginTabularProgress(capturedElement, capturedEvent) : null;
 	var runEvent = async function(){
 	  var snapshot;
 	  if (reloadRequired || formEventWriteUnknown || manualReconcileRequired) return;
@@ -3904,6 +3904,63 @@ function obManagedInitDelegates() {
     if (!button || button.disabled || !input.files || !input.files.length) return;
     obFireManagedClick(button, true).finally(function () { input.value = ''; });
   });
+  function obSearchManagedGrid(button) {
+    var path = button.getAttribute('data-ob-grid-search').split('.');
+    var hosts = document.querySelectorAll('#main-form [data-sg-tp]');
+    var host = Array.prototype.find.call(hosts, function(node) {
+      return node.getAttribute('data-sg-tp') === path[1];
+    });
+    if (!host || typeof window.obOpenQuestion !== 'function') return;
+    var panel = host.closest('[data-tab-content]');
+    if (panel && !panel.getClientRects().length) {
+      var index = panel.getAttribute('data-tab-content');
+      var tab = Array.prototype.find.call(panel.parentNode.querySelectorAll('[data-tab-idx]'), function(node) {
+        return node.getAttribute('data-tab-idx') === index;
+      });
+      if (!tab || tab.disabled || !tab.getClientRects().length) return;
+      tab.click();
+    }
+    window.obOpenQuestion({
+      title: button.textContent.trim(),
+      text: '',
+      variants: ['Найти', 'Отмена'],
+      fields: [{name: 'search', label: 'Номер заявки', value: button.dataset.lastSearch || '', editable: true}]
+    }, '', {onDismiss: function() {}, onAnswer: function(variant, values) {
+      if (variant !== 'Найти') return;
+      var query = String(JSON.parse(values._question_fields || '{}').search || '').trim();
+      if (!query) return;
+      button.dataset.lastSearch = query;
+      var state = host._obGridState;
+      if (!state || !host.getClientRects().length) return;
+      var grid = state.grid;
+      var column = grid.getColumns().findIndex(function(item) { return item.field === path[2]; });
+      if (column < 0) return;
+      var active = grid.getActiveCell();
+      var length = state.dataView.getLength();
+      for (var index = 0; index < length; index++) {
+        var row = ((active ? active.row + 1 : 0) + index) % length;
+        var item = state.dataView.getItem(row);
+        if (!item || String(item[path[2]] || '').toLocaleLowerCase().indexOf(query.toLocaleLowerCase()) < 0) continue;
+        grid.scrollCellIntoView(row, column);
+        grid.setActiveCell(row, column);
+        grid.focus();
+        return;
+      }
+      flash('У мастера нет заявки на руках с номером ' + query + '.', 'info');
+    }});
+    var input = document.querySelector('#_question-modal input');
+    if (input) {
+      input.focus();
+      input.select();
+      input.addEventListener('keydown', function(event) {
+        if (event.key !== 'Enter') return;
+        event.preventDefault();
+        event.stopPropagation();
+        document.querySelector('#_question-modal button').click();
+      });
+    }
+  }
+
   document.addEventListener('click', function (e) {
     // data-ob-toggle-next НЕ обрабатываем здесь: managed-форма всегда грузит и
     // ui.js (из шаблона "head"), где этот же делегат уже висит на document.
@@ -3999,6 +4056,11 @@ function obManagedInitDelegates() {
       e.preventDefault();
       var file = document.getElementById(btn.getAttribute('data-ob-file-trigger') || '');
       if (file) file.click();
+      return;
+    }
+    if (btn.hasAttribute('data-ob-grid-search')) {
+      e.preventDefault();
+      obSearchManagedGrid(btn);
       return;
     }
     if (btn.hasAttribute('data-ob-fire-click')) {

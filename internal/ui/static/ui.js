@@ -6380,7 +6380,7 @@ function obOpenQuestion(payload, elementName, handlers) {
     if (field.editable) {
       var input = document.createElement(field.multiline ? 'textarea' : 'input');
       // rows — «строк» из DSL (видимых строк), по умолчанию 4.
-      if (field.multiline) input.rows = field.rows > 0 ? field.rows : 4; else input.type = 'text';
+      if (field.multiline) input.rows = field.rows > 0 ? field.rows : 4; else input.type = field.type === 'date' ? 'date' : 'text';
       input.value = field.value == null ? '' : String(field.value);
       input.style.cssText = 'width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #e2e8f0;border-radius:7px;font-size:14px;outline:none'
         + (field.multiline ? ';resize:vertical;font-family:inherit' : '');

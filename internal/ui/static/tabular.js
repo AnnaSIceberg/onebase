@@ -30,24 +30,31 @@
   } catch(_) {}
   return false;
  }
- window.obBeginTabularProgress=function(elementName){
-  const button=Array.from(document.querySelectorAll('[data-ob-tabular-progress], [data-ob-workbook-save]')).find(function(el){
+ window.obBeginTabularProgress=function(elementName,eventName){
+  const selector=eventName==='Ответ'?'[data-ob-button-progress]':
+   (eventName==='Нажатие'||!eventName?'[data-ob-tabular-progress], [data-ob-workbook-save], [data-ob-button-progress]':'');
+  if(!selector)return null;
+  const button=Array.from(document.querySelectorAll(selector)).find(function(el){
    return el.getAttribute('data-ob-fire-click')===elementName;
   });
   if(!button)return null;
   const workbook=button.hasAttribute('data-ob-workbook-save');
+  const inline=button.hasAttribute('data-ob-button-progress');
   const field=(button.getAttribute('data-ob-tabular-progress')||'').toLowerCase();
-  const frame=workbook?null:Array.from(document.querySelectorAll('iframe[data-ob-tabular-field]')).find(function(el){
+  const frame=(workbook||inline)?null:Array.from(document.querySelectorAll('iframe[data-ob-tabular-field]')).find(function(el){
    return el.getAttribute('data-ob-tabular-field').toLowerCase()===field;
   });
-  const status=workbook?button.nextElementSibling:frame&&frame.previousElementSibling;
+  const status=(workbook||inline)?button.nextElementSibling:frame&&frame.previousElementSibling;
   if(!status)return null;
   const percent=status.querySelector('[data-ob-tabular-percent]');
   if(!percent)return null;
   const target=frame||status;
   const progress={
-   update:function(value){
-    if(activeProgress.get(target)===progress)percent.textContent=value+'%';
+   update:function(value,text){
+    if(activeProgress.get(target)===progress){
+     percent.textContent=text||value+'%';
+     status.hidden=false;
+    }
    },
    finish:function(){
     if(activeProgress.get(target)!==progress)return;
@@ -61,8 +68,7 @@
    frame.hidden=true;
    frame.removeAttribute('src');
   }
-  progress.update(0);
-  status.hidden=false;
+  if(!inline)progress.update(0);
   return progress;
  };
 
@@ -201,7 +207,7 @@
      var record=JSON.parse(pending.slice(0,end));
      pending=pending.slice(end+1);
      if(typeof record.ok==='boolean')return record;
-     if(progress&&Number.isInteger(record.progress)&&record.progress>=0&&record.progress<=100)progress.update(record.progress);
+     if(progress&&Number.isInteger(record.progress)&&record.progress>=0&&record.progress<=100)progress.update(record.progress,typeof record.text==="string"?record.text:"");
     }
    }
   }finally{

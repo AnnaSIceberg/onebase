@@ -444,6 +444,8 @@ func (p *CatalogProxy) CallMethod(method string, args []any) any {
 			lookup:    p.lookup,
 			fields:    map[string]any{},
 		}
+	case "попытатьсязаблокироватьдлязаписи", "trylockforwrite":
+		return p.tryLockForWrite(args)
 	case "удалить", "delete":
 		if len(args) == 0 {
 			RaiseUserError("Удалить(" + p.entity.Name + "): не передана ссылка")
@@ -731,6 +733,35 @@ func (p *CatalogProxy) visibleMatches(field, value string) ([]string, []string, 
 		visibleDisplays = append(visibleDisplays, displays[i])
 	}
 	return visibleIDs, visibleDisplays, nil
+}
+
+func (p *CatalogProxy) tryLockForWrite(args []any) any {
+	const method = "ПопытатьсяЗаблокироватьДляЗаписи: "
+	if len(args) != 1 {
+		RaiseUserError(method + "нужна ссылка на запись справочника")
+	}
+	ref, ok := args[0].(*Ref)
+	if !ok || ref == nil || ref.Kind != metadata.KindCatalog || !strings.EqualFold(ref.Type, p.entity.Name) {
+		RaiseUserError(method + "нужна ссылка на запись справочника " + p.entity.Name)
+	}
+	id, err := uuid.Parse(ref.UUID)
+	if err != nil || id == uuid.Nil {
+		RaiseUserError(method + "пустая ссылка")
+	}
+	if err := p.checkRowAccess("write", id, nil); err != nil {
+		RaiseUserErrorWrap(method+err.Error(), err)
+	}
+	store, ok := p.db.(interface {
+		TryLockRowForWrite(context.Context, string, uuid.UUID) (bool, error)
+	})
+	if !ok {
+		RaiseUserError(method + "хранилище не поддерживает блокировку записи")
+	}
+	locked, err := store.TryLockRowForWrite(p.ctx(), p.entity.Name, id)
+	if err != nil {
+		RaiseUserErrorWrap(method+err.Error(), err)
+	}
+	return locked
 }
 
 func (p *CatalogProxy) checkRowAccess(op string, id uuid.UUID, fields map[string]any) error {
