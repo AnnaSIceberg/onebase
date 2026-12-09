@@ -38,7 +38,8 @@ func QueryRowFiltersWithContext(ctx context.Context, u *auth.User, entities []*m
 	if u == nil || u.IsAdmin {
 		return nil, nil
 	}
-	if dc.Resolver != nil && mandatoryRowAccess(dc.Lookup).AppliesTo(u) {
+	config := mandatoryRowAccess(dc.Lookup)
+	if dc.Resolver != nil && (config.AppliesTo(u) || config.IsEnabled() && mandatoryReadScopeRequired(ctx, u)) {
 		dc.Resolver = &queryUserCardResolver{upstream: dc.Resolver, values: make(map[queryUserCardKey]storage.UserCardValue)}
 	}
 	out := map[query.SourceRef]*storage.Predicate{}
@@ -115,7 +116,7 @@ func QuerySourceReadDecision(ctx context.Context, u *auth.User, kind, name strin
 		return decideRoleAccess(ctx, u, kind, name, "read", meta, dc)
 	}
 	dec, err := DecideWithContext(ctx, u, kind, name, "read", meta, dc)
-	if err != nil || dec.Allowed || !HasMandatoryRowPolicy(u, dc.Lookup, kind, name, "read") {
+	if err != nil || dec.Allowed || !HasMandatoryRowPolicyInContext(ctx, u, dc.Lookup, kind, name, "read") {
 		return dec, err
 	}
 	return applyMandatoryRowAccess(ctx, u, kind, name, "read", meta, dc, Decision{Allowed: true, Unrestricted: true})

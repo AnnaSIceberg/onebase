@@ -107,6 +107,9 @@ type Report struct {
 	TabularViewCells int `yaml:"tabular_view_cells,omitempty"`
 	// MandatoryReadExceptRoles applies only in this built-in report.
 	MandatoryReadExceptRoles []string `yaml:"mandatory_read_except_roles,omitempty"`
+	// MandatoryReadScopeRoles applies the project's row scope to these roles
+	// when they run this report, even when they are usually exempt.
+	MandatoryReadScopeRoles []string `yaml:"mandatory_read_scope_roles,omitempty"`
 	// SourceRead permits a built-in result procedure to query its listed sources
 	// for the named roles. It grants no direct object permission.
 	SourceRead map[string][]string `yaml:"source_read,omitempty"`

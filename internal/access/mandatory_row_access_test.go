@@ -409,3 +409,42 @@ func TestMandatoryLoginIsIndependentOfRowSwitch(t *testing.T) {
 		}
 	}
 }
+
+func TestMandatoryReportReadScopeOverridesRoleExemptionOnlyForActor(t *testing.T) {
+	doc := &metadata.Entity{Name: "Job", Kind: metadata.KindDocument, Fields: []metadata.Field{
+		{Name: "Direction", Type: metadata.FieldTypeString},
+	}}
+	role := &auth.Role{Name: "Finance", Permissions: auth.Permission{Documents: map[string][]string{doc.Name: {"read", "write"}}}}
+	scope := &auth.MandatoryRowAccess{
+		ExceptRoles: []string{role.Name},
+		Rules: auth.RowAccess{Documents: map[string]auth.RowPolicies{
+			doc.Name: {
+				"read":  {Field: "Direction", Op: "eq", Value: auth.RowValue{Literal: "assigned"}},
+				"write": {Field: "Direction", Op: "eq", Value: auth.RowValue{Literal: "assigned"}},
+			},
+		}},
+	}
+	dc := DecisionContext{Lookup: scopedLookup{entities: map[string]*metadata.Entity{doc.Name: doc}, scope: scope}}
+	u := &auth.User{ID: "staff", Roles: []*auth.Role{role}}
+	ctx := auth.ContextWithUser(context.Background(), u)
+	for _, tc := range []struct {
+		name       string
+		ctx        context.Context
+		user       *auth.User
+		op         string
+		restricted bool
+	}{
+		{"ordinary read", ctx, u, "read", false},
+		{"report read", WithMandatoryReadScope(ctx, []string{role.Name}), u, "read", true},
+		{"read with scoped and excepted role", WithMandatoryReadScope(WithMandatoryReadException(ctx, []string{role.Name}), []string{role.Name}), u, "read", true},
+		{"ordinary write in report context", WithMandatoryReadScope(ctx, []string{role.Name}), u, "write", false},
+		{"different actor", WithMandatoryReadScope(ctx, []string{role.Name}), &auth.User{ID: "other", Roles: []*auth.Role{role}}, "read", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := DecideWithContext(tc.ctx, tc.user, "document", doc.Name, tc.op, doc, dc)
+			if err != nil || !got.Allowed || (got.Predicate != nil) != tc.restricted {
+				t.Fatalf("got %+v, %v", got, err)
+			}
+		})
+	}
+}

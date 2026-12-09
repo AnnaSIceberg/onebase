@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/ivantit66/onebase/internal/access"
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/entityservice"
 	"github.com/ivantit66/onebase/internal/metadata"
@@ -398,6 +399,9 @@ func (h *handler) runReportV2() http.HandlerFunc {
 		if !canREST(r.Context(), "report", rep.Name, "run") {
 			writeError(w, http.StatusForbidden, "forbidden", "", 0)
 			return
+		}
+		if !rep.External {
+			r = r.WithContext(access.WithMandatoryReadScope(r.Context(), rep.MandatoryReadScopeRoles))
 		}
 		limit, err := parsePositiveInt(r.URL.Query().Get("limit"), restDefaultLimit)
 		if err != nil {

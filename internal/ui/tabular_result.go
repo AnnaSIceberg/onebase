@@ -572,7 +572,8 @@ func reportMandatoryReadContext(ctx context.Context, rep *reportpkg.Report) cont
 	if rep.External {
 		return access.WithMandatoryReadException(ctx, nil)
 	}
-	return access.WithMandatoryReadException(ctx, rep.MandatoryReadExceptRoles)
+	ctx = access.WithMandatoryReadException(ctx, rep.MandatoryReadExceptRoles)
+	return access.WithMandatoryReadScope(ctx, rep.MandatoryReadScopeRoles)
 }
 
 func reportDSLQueryContext(ctx context.Context, rep *reportpkg.Report) context.Context {
