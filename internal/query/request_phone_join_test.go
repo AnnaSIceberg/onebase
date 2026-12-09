@@ -54,3 +54,33 @@ func TestRequestPhoneJoinRequiresTrustedReportAndPhysicalAliases(t *testing.T) {
 		})
 	}
 }
+
+func TestRequestCallPhoneJoinRequiresTrustedReportAndPhysicalAliases(t *testing.T) {
+	bid := &metadata.Entity{Name: "А_Заявка", Kind: metadata.KindDocument, Fields: []metadata.Field{
+		{Name: "ТелефонМобильный", Type: metadata.FieldTypeString, PII: true},
+		{Name: "ТелефонДомашний", Type: metadata.FieldTypeString, PII: true},
+		{Name: "ТелефонРабочий", Type: metadata.FieldTypeString, PII: true},
+		{Name: "Дата", Type: metadata.FieldTypeDate},
+	}}
+	call := &metadata.Entity{Name: "А_Звонок", Kind: metadata.KindDocument, Fields: []metadata.Field{
+		{Name: "Науфон_НомерЗвонящего", Type: metadata.FieldTypeString, PII: true},
+		{Name: "Дата", Type: metadata.FieldTypeDate},
+		{Name: "СозданМИКО", Type: metadata.FieldTypeBool},
+	}}
+	const from = " ИЗ Документ.А_Заявка КАК З ЛЕВОЕ СОЕДИНЕНИЕ Документ.А_Звонок КАК Осн ПО 1 = 1 ВНУТРЕННЕЕ СОЕДИНЕНИЕ Документ.А_Звонок КАК Зв ПО "
+	const match = "ЗВОНОКПОТЕЛЕФОНУЗАЯВКИ(З, Осн, Зв)"
+	for _, dialect := range []storage.Dialect{storage.SQLiteDialect{}, storage.PgDialect{}} {
+		t.Run(dialect.Name(), func(t *testing.T) {
+			opts := query.CompileOpts{Dialect: dialect, Entities: []*metadata.Entity{bid, call}}
+			_, err := query.Compile("ВЫБРАТЬ Зв.Дата"+from+match, opts)
+			require.ErrorContains(t, err, "только во встроенном отчёте")
+			opts.CompareRequestPhones = true
+			result, err := query.Compile("ВЫБРАТЬ Зв.Дата"+from+match, opts)
+			require.NoError(t, err)
+			require.Contains(t, result.SQL, "4950000001")
+			require.NotContains(t, strings.ToLower(strings.Join(result.ProjectionFields, " ")), "номерзвонящего")
+			_, err = query.Compile("ВЫБРАТЬ "+match+from+"1 = 1", opts)
+			require.ErrorContains(t, err, "условии ПО")
+		})
+	}
+}
