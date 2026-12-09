@@ -1521,6 +1521,7 @@
   "Возвращает": "Returns",
   "Вставить в редактор": "Insert into editor",
   "Выберите папку": "Select folder",
+  "Нет доступных папок": "No available folders",
   "Глобальные функции": "Global functions",
   "Запись не найдена: возможно, она уже удалена": "Record not found: it may have already been deleted",
   "Канал обновлений задан администратором": "The update channel is set by the administrator",

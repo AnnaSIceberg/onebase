@@ -227,6 +227,11 @@ func (s *Server) saveManagedObject(r *http.Request, entity *metadata.Entity, for
 			if !isNew {
 				return nil
 			}
+			if entity.ScopedCreateParent && !asBool(saveObj.Fields["is_folder"]) {
+				if err := s.checkScopedCreateParent(txCtx, entity, refValueString(saveObj.Fields["parent_id"])); err != nil {
+					return err
+				}
+			}
 			if err := s.autoFillRowAccessFields(txCtx, entity, "write", saveObj.Fields); err != nil {
 				return errSubmitRowAccessDenied
 			}

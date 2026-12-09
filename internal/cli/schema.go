@@ -389,11 +389,12 @@ func allSchemas() map[string]map[string]any {
 						},
 					},
 				},
-				"audio_player":   boolSchema("Аудиоплеер вместо общей панели вложений; по умолчанию false"),
-				"hierarchical":   map[string]any{"type": "boolean"},
-				"hierarchy_kind": stringSchema("folders_and_items|items_only"),
-				"based_on":       arrayOf(stringSchema("Имя исходного объекта")),
-				"list_form":      arrayOf(stringSchema("Имя поля")),
+				"audio_player":         boolSchema("Аудиоплеер вместо общей панели вложений; по умолчанию false"),
+				"hierarchical":         map[string]any{"type": "boolean"},
+				"scoped_create_parent": map[string]any{"type": "boolean"},
+				"hierarchy_kind":       stringSchema("folders_and_items|items_only"),
+				"based_on":             arrayOf(stringSchema("Имя исходного объекта")),
+				"list_form":            arrayOf(stringSchema("Имя поля")),
 				// item_form принимает обе формы записи: имя строкой и
 				// `{name: X, readonly: true}` — «показывать, но не давать
 				// править» (#1011). Без oneOf редактор подчёркивал бы

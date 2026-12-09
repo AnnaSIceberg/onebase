@@ -452,6 +452,9 @@ type Entity struct {
 	// документ, который рождается из другого (заявка из звонка), не появится в
 	// базе в обход своего основания у тех, кому ручное создание не положено.
 	NoInteractiveCreate bool
+	// ScopedCreateParent requires a folder that gives a new item read access
+	// through its parent when the current user has scoped read access.
+	ScopedCreateParent bool
 	// LinkedListCreateRoles limits the Add command in a source document's list.
 	LinkedListCreateRoles []string
 	// NoCopy is set by allow_copy: false. The default permits UI copies.

@@ -32,6 +32,11 @@ func ValidateConstants(constants []*Constant, entities []*Entity, enums []*Enum)
 }
 
 func Validate(entities []*Entity, enums []*Enum) error {
+	for _, e := range entities {
+		if e.ScopedCreateParent && (e.Kind != KindCatalog || !e.Hierarchical) {
+			return fmt.Errorf("entity %s: scoped_create_parent requires a hierarchical catalog", e.Name)
+		}
+	}
 	entityNames := make(map[string]bool, len(entities))
 	entityKinds := make(map[string]Kind, len(entities))
 	for _, e := range entities {

@@ -565,6 +565,9 @@ func (s *Server) form(w http.ResponseWriter, r *http.Request) {
 		} else if values["is_folder"] != "true" {
 			values["is_folder"] = "false"
 		}
+		if values["is_folder"] != "true" && s.chooseScopedCreateParent(w, r, entity, values["parent_id"]) {
+			return
+		}
 		folderOpts = s.loadFolderOptions(r.Context(), entity, values["parent_id"])
 	}
 	refOptions, _ := s.loadInitialRefOptions(r.Context(), entity, values)
