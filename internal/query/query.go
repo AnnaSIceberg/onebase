@@ -6857,6 +6857,12 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 			if prevDot && !nextIsDot && tr.shadowedSourceColumn(tr.pos-1, lower) {
 				return Result{}, i18nerr.Errorf("поле %s локального источника %s не разрешено однозначно; внешнее поле затенено", t.val, tr.tokens[tr.pos-3].val)
 			}
+			if !prevDot && !prevAlias && tr.peek(0).kind == tLParen && lower == requestCallPhoneJoinName {
+				if err := tr.emitRequestCallPhoneJoin(); err != nil {
+					return Result{}, err
+				}
+				continue
+			}
 			if !prevDot && !prevAlias && tr.peek(0).kind == tLParen && lower == requestPhoneJoinName {
 				if err := tr.emitRequestPhoneJoin(); err != nil {
 					return Result{}, err
