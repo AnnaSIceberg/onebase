@@ -64,7 +64,7 @@ var browserFormEventRules = []browserFormEventRule{
 		// Колонка изменяет свою ячейку и может открывать собственный
 		// подбор ссылки. События добавления и удаления остаются у таблицы.
 		kinds:  []FormElementType{FormElementColumn},
-		events: []FormEventType{FormEventOnChange, FormEventStartChoice, FormEventOnSearch, FormEventOnChoice, FormEventOnReferenceOpen, FormEventOnCellActivated},
+		events: []FormEventType{FormEventOnChange, FormEventStartChoice, FormEventOnSearch, FormEventOnChoice, FormEventOnReferenceOpen, FormEventOnCellActivated, FormEventOnAnswer},
 	},
 }
 

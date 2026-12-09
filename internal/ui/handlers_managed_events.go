@@ -3550,6 +3550,9 @@ func (s *Server) handleProcessorFormEventMode(w http.ResponseWriter, r *http.Req
 		}
 
 		resp := s.serializeManagedFormEventState(r.Context(), form, virtEntity, obj, condRuntime.rules, msgs).response(true)
+		if !proc.External && eventName == string(metadata.FormEventOnChange) && eventTarget.element != nil {
+			s.rememberProcessorSelection(r, proc, eventTarget.element.DataPath)
+		}
 		resp.CSV = csvFile
 		resp.AudioStops = audioStops
 		resp.PickerData = picker

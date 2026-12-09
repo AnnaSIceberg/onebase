@@ -5401,6 +5401,7 @@ function obGridColumnWidths(columns) {
                  openElement: c.openElement,
                  activateElement: c.activateElement,
                  selectElement: c.selectElement,
+                 selectAction: c.selectAction,
                  openLabel: c.openLabel,
                  metaIndex: (c && typeof c.index === "number") ? c.index : -1};
       // Ширина из `width` элемента Колонка (или виртуальной колонки).
@@ -6571,14 +6572,15 @@ function obGridColumnWidths(columns) {
       });
     }
 
-    // Числовая колонка с «Выбор» использует двойной щелчок как команду.
+    // Числовая или нередактируемая колонка с «Выбор» использует двойной щелчок как команду.
     // Реальные редакторы ссылок и колонки без обработчика работают штатно.
     if (!gridState.readOnly && columns.some(function(column) { return column.selectElement; })) {
       grid.onDblClick.subscribe(function(e, args) {
         var visibleColumns = grid.getColumns();
         var col = visibleColumns[args.cell];
         var item = dataView.getItem(args.row);
-        if (!col || !col.selectElement || !item || !grid.isCellEditable(args.row, args.cell) || !window.obFire) return;
+        if (!col || !col.selectElement || !item || (!col.selectAction && !grid.isCellEditable(args.row, args.cell)) ||
+            !window.obFire) return;
         e.preventDefault();
         var params = gridCellEventParams(tpName, {row: args.row, cell: args.cell, item: item}, visibleColumns, dataView);
         var activated = gridState.flushRowActivation && gridState.flushRowActivation();

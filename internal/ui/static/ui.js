@@ -2620,7 +2620,7 @@ window.obElementVisible = obElementVisible;
 
 function obNormalizeFormHotkey(value) {
   var key = String(value || '').trim().toUpperCase();
-  if (key === 'F2' || key === 'F4' || key === 'F5' || key === 'F7' || key === 'F8' || key === 'F9' || key === 'F10' || key === 'F11' || key === 'CTRL+SHIFT+F4') return key;
+  if (key === 'F2' || key === 'F4' || key === 'F5' || key === 'F7' || key === 'F8' || key === 'F9' || key === 'F10' || key === 'F11' || key === 'F12' || key === 'CTRL+SHIFT+F4') return key;
   return '';
 }
 window.obNormalizeFormHotkey = obNormalizeFormHotkey;
@@ -5699,7 +5699,7 @@ function openItemPicker(payload, elementName, eventContext, request, onSelect) {
   btnCancel.style.cssText = 'padding:7px 18px;border:1px solid #e2e8f0;border-radius:7px;background:#f8fafc;cursor:pointer;font-size:13px';
   var btnOk = document.createElement('button');
   btnOk.type = 'button';
-  btnOk.textContent = single || cfg.valueList ? 'Выбрать' : 'Перенести в документ';
+  btnOk.textContent = cfg.confirmText || (single || cfg.valueList ? 'Выбрать' : 'Перенести в документ');
   btnOk.style.cssText = 'padding:7px 18px;border:1px solid #2563eb;border-radius:7px;background:#2563eb;color:#fff;cursor:pointer;font-size:13px;font-weight:600';
   foot.appendChild(btnCancel);
   if (noSelect) btnCancel.textContent = 'Закрыть';

@@ -332,6 +332,8 @@ type FormElement struct {
 	HeaderBackground  string `yaml:"header_background,omitempty"`
 	HeaderBorderColor string `yaml:"header_border_color,omitempty"`
 	ReadOnly          bool   `yaml:"readonly,omitempty"` // только чтение
+	// ChoiceAction makes a processor's read-only cell a command on double click.
+	ChoiceAction bool `yaml:"choice_action,omitempty"`
 	// Frame — рамка ГруппаФормы: frame: false убирает рамку, внутренние
 	// отступы и заголовок, оставляя только раскладку детей. Так собирают
 	// строку полей внутри раздела (как в карточке 1С: рамка у раздела, а не у
@@ -438,7 +440,7 @@ type FormElement struct {
 	// буква; остальные символы литеральные.
 	InputMask string `yaml:"input_mask,omitempty"`
 	AccessKey string `yaml:"accesskey,omitempty"` // HTML accesskey для браузерной активации (Alt/Option+клавиша)
-	HotKey    string `yaml:"hotkey,omitempty"`    // runtime shortcut для кнопок формы (F2/F4/F5/F7/F8/F9/F10/F11, Ctrl+Shift+F4)
+	HotKey    string `yaml:"hotkey,omitempty"`    // runtime shortcut для кнопок формы (F2/F4/F5/F7/F8/F9/F10/F11/F12, Ctrl+Shift+F4)
 	Multiline bool   `yaml:"multiline,omitempty"` // обычное поле ввода рендерится как textarea
 	// ChoiceContext — что вызывающая форма передаёт в подбор: «имя параметра» →
 	// «путь к значению на форме» (Объект.Филиал, реквизит формы). Аналог

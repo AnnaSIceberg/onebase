@@ -333,6 +333,9 @@ elements:
     hotkey: f7
   - kind: Кнопка
     name: КнопкаОбновить
+    hotkey: F6
+  - kind: Кнопка
+    name: КнопкаПоиск
     hotkey: F12
   - kind: ПолеВвода
     name: ПолеНомер
@@ -344,8 +347,8 @@ elements:
 		got[is.Code]++
 	}
 	for _, code := range []string{"form.duplicate-hotkey", "form.unsupported-hotkey", "form.ignored-hotkey"} {
-		if got[code] == 0 {
-			t.Fatalf("ожидался warning %s, получено: %+v", code, got)
+		if got[code] != 1 {
+			t.Fatalf("ожидался один warning %s, получено: %+v", code, got)
 		}
 	}
 	if got["metadata.unvalidated-key"] != 0 {

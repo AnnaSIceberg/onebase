@@ -32,6 +32,7 @@ type browserFormElementVisit struct {
 	// условие могло не отрисовать его вовсе либо отрисовать нередактируемым, а по
 	// метаданным он остаётся размещённым и editable.
 	effectiveReadOnly bool
+	parentReadOnly    bool
 	conditional       bool
 	// readOnlyWhenAncestors — предки, объявившие readonly_when, от корня к
 	// ближайшему родителю. Условная нередактируемость наследуется так же,
@@ -101,7 +102,11 @@ func resolveBrowserFormEvent(form *metadata.FormModule, elementName, eventName s
 		}
 		// Загрузка данных после открытия не правит форму: нередактируемой группе
 		// (история клиента) она разрешена.
-		if visit.effectiveReadOnly && event != metadata.FormEventAfterOpen && (el.Kind != metadata.FormElementSpreadsheet || (event != metadata.FormEventDrilldown && event != metadata.FormEventOnAnswer)) {
+		cellCommand := processor && el.Kind == metadata.FormElementColumn && el.ReadOnly && el.ChoiceAction &&
+			!visit.parentReadOnly && visit.parentTablePart != nil &&
+			len(visit.readOnlyWhenAncestors) == 0 && el.ReadOnlyWhen == "" &&
+			(event == metadata.FormEventOnChoice || event == metadata.FormEventOnAnswer)
+		if visit.effectiveReadOnly && !cellCommand && event != metadata.FormEventAfterOpen && (el.Kind != metadata.FormElementSpreadsheet || (event != metadata.FormEventDrilldown && event != metadata.FormEventOnAnswer)) {
 			return "", target, false, fmt.Errorf("элемент формы %q доступен только для чтения", el.Name)
 		}
 		if !browserEventAllowedForElement(el.Kind, event) {
@@ -167,7 +172,7 @@ func walkBrowserFormElements(form *metadata.FormModule, visit func(browserFormEl
 			visit(browserFormElementVisit{
 				element: element, parentTablePart: parentTable,
 				path:              path,
-				effectiveReadOnly: effectiveReadOnly, conditional: conditional,
+				effectiveReadOnly: effectiveReadOnly, parentReadOnly: parentReadOnly, conditional: conditional,
 				readOnlyWhenAncestors: roWhenAncestors,
 			})
 			nextTable := parentTable
