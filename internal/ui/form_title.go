@@ -21,22 +21,34 @@ func (s *Server) managedFormTitle(ctx context.Context, entity *metadata.Entity, 
 		return nil, nil
 	}
 	neutral := entity.DisplayName(langFromCtx(ctx))
+	value, err := s.callFormDisplayFunction(storage.ReadOnlyContext(trustedDSLContext(ctx)), entity, form, obj, form.TitleProc)
+	title, ok := value.(string)
+	if err != nil || !ok {
+		return &neutral, fmt.Errorf("form title evaluation failed")
+	}
+	title = strings.TrimSpace(title)
+	if title == "" {
+		title = neutral
+	}
+	return &title, nil
+}
+
+func (s *Server) callFormDisplayFunction(ctx context.Context, entity *metadata.Entity, form *metadata.FormModule, obj *runtime.Object, name string) (any, error) {
 	program, _ := form.ProgramAST.(*ast.Program)
 	if program == nil || s.interp == nil || obj == nil {
-		return &neutral, fmt.Errorf("form title evaluation failed")
+		return nil, fmt.Errorf("form display function %q is unavailable", name)
 	}
 	var decl *ast.ProcedureDecl
 	procs := make(map[string]*ast.ProcedureDecl)
 	for _, p := range program.Procedures {
 		procs[strings.ToLower(p.Name.Literal)] = p
-		if strings.EqualFold(p.Name.Literal, form.TitleProc) {
+		if strings.EqualFold(p.Name.Literal, name) {
 			decl = p
 		}
 	}
 	if decl == nil || len(decl.Params) != 0 {
-		return &neutral, fmt.Errorf("form title evaluation failed")
+		return nil, fmt.Errorf("form display function %q must take no arguments", name)
 	}
-	ctx = storage.ReadOnlyContext(trustedDSLContext(ctx))
 	snapshot := *obj
 	snapshot.Fields = cloneRecord(obj.Fields)
 	snapshot.TablePartRows = cloneTablePartRowMap(obj.TablePartRows)
@@ -50,22 +62,13 @@ func (s *Server) managedFormTitle(ctx context.Context, entity *metadata.Entity, 
 	result, err := s.interp.CallEntrySandboxedWithBindings(decl, this, nil, interpreter.SandboxProfile{
 		Context: ctx, DenyNet: true, DenyFile: true, DenyExec: true, DenySecrets: true, MaxWallClock: 3 * time.Second,
 	}, vars)
-	err = finishDSLExecution(tx, err)
-	if err != nil {
-		return &neutral, fmt.Errorf("form title evaluation failed")
+	if err := finishDSLExecution(tx, err); err != nil {
+		return nil, err
 	}
-	title, ok := result.Value.(string)
-	if !ok {
-		return &neutral, fmt.Errorf("form title evaluation failed")
-	}
-	title = strings.TrimSpace(title)
-	if title == "" {
-		title = neutral
-	}
-	return &title, nil
+	return result.Value, nil
 }
 
-func titleObjectFromData(entity *metadata.Entity, data map[string]any) *runtime.Object {
+func formDisplayObjectFromData(entity *metadata.Entity, data map[string]any) *runtime.Object {
 	obj := runtime.NewObject(entity.Name, entity.Kind)
 	obj.ID = uuid.Nil
 	if _, id, ok := uuidFromValue(data["ID"]); ok {

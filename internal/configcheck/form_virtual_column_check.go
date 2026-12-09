@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/ivantit66/onebase/internal/dsl/ast"
 	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/project"
 )
@@ -22,12 +23,17 @@ func CheckFormVirtualColumns(proj *project.Project) []Issue {
 		byName[strings.ToLower(ent.Name)] = ent
 	}
 
+	infoRegs := make(map[string]bool, len(proj.InfoRegisters))
+	for _, register := range proj.InfoRegisters {
+		infoRegs[strings.ToLower(register.Name)] = true
+	}
+
 	for _, ent := range proj.Entities {
 		for _, form := range ent.Forms {
 			label := formFileLabel(ent, form)
 			formSeen := make(map[string]formVirtualColumnUse)
 			walkFormElements(form.Elements, func(el *metadata.FormElement) {
-				if len(el.VirtualColumns) == 0 {
+				if len(el.VirtualColumns) == 0 && el.VirtualColumnsProc == "" && len(el.VirtualColumnsSourceRead) == 0 {
 					return
 				}
 				add := func(msg, fix string) {
@@ -46,15 +52,51 @@ func CheckFormVirtualColumns(proj *project.Project) []Issue {
 						"перенесите ключ на элемент kind: ТабличнаяЧасть этой сущности")
 					return
 				}
+				if el.VirtualColumnsProc != "" {
+					checkVirtualColumnProcedure(add, form, el)
+				} else if len(el.VirtualColumnsSourceRead) > 0 {
+					add("virtual_columns_source_read задан без virtual_columns_proc", "укажите функцию вычисления колонок")
+				}
+				for role, registers := range el.VirtualColumnsSourceRead {
+					for _, register := range registers {
+						if !infoRegs[strings.ToLower(register)] {
+							add(fmt.Sprintf("virtual_columns_source_read для роли %q: неизвестный регистр сведений %q", role, register),
+								"укажите имя регистра сведений из конфигурации")
+						}
+					}
+				}
 				seen := make(map[string]bool, len(el.VirtualColumns))
 				for _, vc := range el.VirtualColumns {
-					checkVirtualColumn(add, byName, *tp, vc, seen)
+					checkVirtualColumn(add, byName, *tp, vc, seen, el.VirtualColumnsProc != "")
 					checkVirtualColumnAcrossViews(add, formSeen, *tp, el, vc)
 				}
 			})
 		}
 	}
 	return issues
+}
+
+func checkVirtualColumnProcedure(add func(msg, fix string), form *metadata.FormModule, el *metadata.FormElement) {
+	hasComputed := false
+	for _, column := range el.VirtualColumns {
+		if column.DataPath == "" {
+			hasComputed = true
+			break
+		}
+	}
+	if !hasComputed {
+		add("virtual_columns_proc задан без вычисляемых колонок", "объявите колонки без data_path")
+	}
+	program, _ := form.ProgramAST.(*ast.Program)
+	if program != nil {
+		for _, p := range program.Procedures {
+			if strings.EqualFold(p.Name.Literal, el.VirtualColumnsProc) && len(p.Params) == 0 && !p.Export {
+				return
+			}
+		}
+	}
+	add(fmt.Sprintf("функция вычисляемых колонок %q не найдена или имеет параметры/Экспорт", el.VirtualColumnsProc),
+		"объявите локальную функцию без параметров в модуле формы")
 }
 
 type formVirtualColumnUse struct {
@@ -78,13 +120,18 @@ func checkVirtualColumnAcrossViews(
 	if name == "" || metadata.IsReservedFormVirtualColumnName(name) {
 		return
 	}
-	refName, ok := vc.RefFieldName()
-	if !ok {
-		return
+	var path string
+	if vc.DataPath == "" && el.VirtualColumnsProc != "" {
+		path = strings.ToLower(el.VirtualColumnsProc)
+	} else {
+		refName, ok := vc.RefFieldName()
+		if !ok {
+			return
+		}
+		targetName, _ := vc.TargetFieldName()
+		path = strings.ToLower(refName) + "\x00" + strings.ToLower(targetName)
 	}
-	targetName, _ := vc.TargetFieldName()
 	key := strings.ToLower(strings.TrimSpace(tp.Name)) + "\x00" + strings.ToLower(name)
-	path := strings.ToLower(refName) + "\x00" + strings.ToLower(targetName)
 	previous, exists := seen[key]
 	if !exists {
 		seen[key] = formVirtualColumnUse{element: el, name: exactName, path: path}
@@ -103,6 +150,7 @@ func checkVirtualColumn(
 	tp metadata.TablePart,
 	vc metadata.FormVirtualColumn,
 	seen map[string]bool,
+	computed bool,
 ) {
 	name := strings.TrimSpace(vc.Name)
 	if name == "" {
@@ -135,6 +183,9 @@ func checkVirtualColumn(
 	}
 	seen[strings.ToLower(name)] = true
 
+	if computed && vc.DataPath == "" {
+		return
+	}
 	refName, ok := vc.RefFieldName()
 	if !ok {
 		add(fmt.Sprintf("колонка %q: data_path %q не является путём из двух сегментов", name, vc.DataPath),

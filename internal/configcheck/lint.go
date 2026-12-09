@@ -731,6 +731,8 @@ func formModuleYAMLSchema() *yamlLintSchema {
 	// потребитель, говорит CheckFormProps — там есть, кем именно ключ не
 	// используется, а здесь было бы только «неизвестный ключ» (#1492).
 	element.keys["props"] = freeMap()
+	element.keys["virtual_columns_proc"] = nil
+	element.keys["virtual_columns_source_read"] = freeMap()
 	element.keys["enhanced"] = obj("primary", "height", "rows", "fit_window", "orientation", "grow", "compact", "compact_labels")
 	element.keys["children"] = seq(element)
 	element.keys["choices"] = seq(with(obj("value"), map[string]*yamlLintSchema{"title": freeMap()}))
@@ -1471,6 +1473,7 @@ func collectFormHandlerRoots(form *metadata.FormModule, roots map[string]bool) {
 	var walkElements func([]*metadata.FormElement)
 	walkElements = func(elements []*metadata.FormElement) {
 		for _, el := range elements {
+			addRoot(roots, el.VirtualColumnsProc)
 			for _, handler := range el.Handlers {
 				addRoot(roots, handler)
 			}
