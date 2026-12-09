@@ -16,15 +16,18 @@ import (
 func MandatoryRowSnapshot(ctx context.Context, u *auth.User, lookup EntityLookup, resolver UserCardResolver) ([32]byte, error) {
 	var zero [32]byte
 	p := mandatoryRowAccess(lookup)
-	if !p.AppliesTo(u) || p.Rules.IsZero() {
+	scopeRequired := p.IsEnabled() && mandatoryReadEnforced(ctx, u)
+	if (!scopeRequired && !p.AppliesTo(u)) || p.Rules.IsZero() {
 		return zero, nil
 	}
-	exempt, err := serviceAccount(ctx, u, p.ServiceFlag, DecisionContext{Lookup: lookup, Resolver: resolver})
-	if err != nil {
-		return zero, err
-	}
-	if exempt {
-		return sha256.Sum256([]byte("service account")), nil
+	if !scopeRequired {
+		exempt, err := serviceAccount(ctx, u, p.ServiceFlag, DecisionContext{Lookup: lookup, Resolver: resolver})
+		if err != nil {
+			return zero, err
+		}
+		if exempt {
+			return sha256.Sum256([]byte("service account")), nil
+		}
 	}
 
 	sources := make(map[string]auth.UserCardSource)

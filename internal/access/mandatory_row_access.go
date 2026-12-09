@@ -65,10 +65,11 @@ func mandatoryRowAccess(lookup EntityLookup) *auth.MandatoryRowAccess {
 }
 
 func HasMandatoryRowPolicy(u *auth.User, lookup EntityLookup, kind, entity, op string) bool {
-	return hasMandatoryRowPolicy(context.Background(), u, lookup, kind, entity, op)
+	return HasMandatoryRowPolicyInContext(context.Background(), u, lookup, kind, entity, op)
 }
 
-func hasMandatoryRowPolicy(ctx context.Context, u *auth.User, lookup EntityLookup, kind, entity, op string) bool {
+// HasMandatoryRowPolicyInContext includes the report scope of the current actor.
+func HasMandatoryRowPolicyInContext(ctx context.Context, u *auth.User, lookup EntityLookup, kind, entity, op string) bool {
 	config := mandatoryRowAccess(lookup)
 	enforced := op == "read" && config.IsEnabled() && mandatoryReadEnforced(ctx, u)
 	if !enforced && !config.AppliesTo(u) {

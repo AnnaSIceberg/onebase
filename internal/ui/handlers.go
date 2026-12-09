@@ -1443,7 +1443,7 @@ func (s *Server) batchLabels(ctx context.Context, e *metadata.Entity, idset map[
 	user := auth.UserFromContext(ctx)
 	source := query.SourceRef{Kind: string(e.Kind), Name: e.Name}
 	var predicate *storage.Predicate
-	if access.HasMandatoryRowPolicy(user, s.reg, source.Kind, source.Name, "read") {
+	if access.HasMandatoryRowPolicyInContext(ctx, user, s.reg, source.Kind, source.Name, "read") {
 		filters, err := access.QueryRowFiltersWithContext(ctx, user, []*metadata.Entity{e}, nil, nil, nil, access.RuntimeContext(s.reg, s.store))
 		if err != nil {
 			return true

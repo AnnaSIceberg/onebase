@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/dbtest"
@@ -17,13 +18,25 @@ import (
 )
 
 func TestReportSnapshotRejectsChangedMandatoryScope(t *testing.T) {
+	t.Run("ordinary", func(t *testing.T) { testReportSnapshotRejectsChangedScope(t, false) })
+	t.Run("report-specific", func(t *testing.T) { testReportSnapshotRejectsChangedScope(t, true) })
+}
+
+func testReportSnapshotRejectsChangedScope(t *testing.T, reportSpecific bool) {
+	t.Helper()
 	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
 		fixture := newTableCardFixture(t, db)
-		permissions := &fixture.user.Roles[0].Permissions
-		fixture.s.reg.SetMandatoryRowAccess(&auth.MandatoryRowAccess{Rules: permissions.RowAccess})
+		role := fixture.user.Roles[0]
+		permissions := &role.Permissions
+		mandatory := &auth.MandatoryRowAccess{Rules: permissions.RowAccess}
 		permissions.RowAccess = auth.RowAccess{}
 		rep := &report.Report{Name: "ScopedRows", Title: "Scoped rows", ResultProc: "Build",
 			Query: "ВЫБРАТЬ Номер КАК Номер ИЗ Документ.Ордер"}
+		if reportSpecific {
+			mandatory.ExceptRoles = []string{role.Name}
+			rep.MandatoryReadEnforceRoles = []string{role.Name}
+		}
+		fixture.s.reg.SetMandatoryRowAccess(mandatory)
 		permissions.Reports = map[string][]string{rep.Name: {"run"}}
 		program := mustParse(t, `Функция Build()
  Док = Новый ТабличныйДокумент;
@@ -55,7 +68,32 @@ func TestReportSnapshotRejectsChangedMandatoryScope(t *testing.T) {
 				t.Fatalf("before revocation, %q: HTTP %d", suffix, code)
 			}
 		}
+		var download string
+		if reportSpecific {
+			export := tabularHTTP(fixture.s, fixture.user, "same-session",
+				http.MethodGet, "/ui/report/ScopedRows/export/excel", nil)
+			if export.Code != http.StatusSeeOther {
+				t.Fatalf("start export: HTTP %d", export.Code)
+			}
+			download = export.Header().Get("Location") + "/download"
+			deadline := time.Now().Add(3 * time.Second)
+			for {
+				code, _ := request(http.MethodGet, download)
+				if code == http.StatusOK {
+					break
+				}
+				if code != http.StatusConflict || time.Now().After(deadline) {
+					t.Fatalf("before revocation, queued export: HTTP %d", code)
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		}
 		fixture.saveBranches(t, "B")
+		if reportSpecific {
+			if code, _ := request(http.MethodGet, download); code != http.StatusNotFound {
+				t.Fatalf("after revocation, queued export: HTTP %d", code)
+			}
+		}
 		for _, suffix := range []string{"", "/xlsx"} {
 			if code, _ := request(http.MethodGet, snapshot+suffix); code != http.StatusNotFound {
 				t.Fatalf("after revocation, %q: HTTP %d", suffix, code)
