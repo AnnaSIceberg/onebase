@@ -9,12 +9,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/metadata"
+	"github.com/ivantit66/onebase/internal/storage"
 )
 
 type linkedDocumentListContext struct {
 	SourceName     string
 	ID             uuid.UUID
 	ReferenceField string
+	RowFilter      *storage.Predicate
 	Label          string
 }
 
@@ -57,14 +59,33 @@ func (s *Server) linkedDocumentList(r *http.Request, entity *metadata.Entity) (*
 			field = candidate.Name
 		}
 	}
+	var rowFilter *storage.Predicate
 	if field == "" {
-		return nil, fmt.Errorf("linked list reference field unavailable")
+		for i := range entity.TableParts {
+			part := &entity.TableParts[i]
+			for _, candidate := range part.Fields {
+				if !strings.EqualFold(candidate.RefEntity, source.Name) {
+					continue
+				}
+				if rowFilter != nil {
+					return nil, fmt.Errorf("ambiguous linked list relation")
+				}
+				rowFilter = &storage.Predicate{TablePartExists: &storage.TablePartExists{
+					Owner: entity,
+					Part:  part,
+					Scope: &storage.Predicate{Field: candidate.Name, Op: "eq", Value: id.String()},
+				}}
+			}
+		}
+		if rowFilter == nil {
+			return nil, fmt.Errorf("linked list reference field unavailable")
+		}
 	}
 	record, err := s.store.GetByID(r.Context(), source.Name, id, source)
 	if err != nil || record == nil {
 		return nil, fmt.Errorf("linked list source unavailable")
 	}
-	return &linkedDocumentListContext{SourceName: source.Name, ID: id, ReferenceField: field,
+	return &linkedDocumentListContext{SourceName: source.Name, ID: id, ReferenceField: field, RowFilter: rowFilter,
 		Label: s.maskedRecordLabel(r.Context(), source, record)}, nil
 }
 

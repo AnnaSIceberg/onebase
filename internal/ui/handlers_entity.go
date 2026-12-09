@@ -45,7 +45,7 @@ func (s *Server) basedOnActions(r *http.Request, source *metadata.Entity, lang s
 	receivers := s.reg.ReceiversOf(source.Name)
 	actions := make([]basedOnAction, 0, len(receivers))
 	for _, receiver := range receivers {
-		if !s.canInteractiveCreate(r, receiver) {
+		if receiver.HideBasedOnAction || !s.canInteractiveCreate(r, receiver) {
 			continue
 		}
 		actions = append(actions, basedOnAction{
@@ -86,7 +86,7 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		pageSize = 50
 	}
 	params := parseListParams(r, entity, s.store.GetListPageSizeDefault(r.Context(), pageSize))
-	if linked != nil {
+	if linked != nil && linked.ReferenceField != "" {
 		params.Filters[linked.ReferenceField] = storage.FilterValue{Value: linked.ID.String(), Exact: true}
 	}
 	var ok bool
@@ -97,6 +97,13 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 	s.resolveListSort(r, entity, &params, true)
 
 	params = s.applyListFormFilter(r, entity, params)
+	if linked != nil && linked.RowFilter != nil {
+		if params.RowFilter == nil {
+			params.RowFilter = linked.RowFilter
+		} else {
+			params.RowFilter = &storage.Predicate{All: []storage.Predicate{*params.RowFilter, *linked.RowFilter}}
+		}
+	}
 
 	view := r.URL.Query().Get("view")
 	// tree проходит мимо нормализации: иерархический вид открывается по

@@ -179,6 +179,7 @@ type rawEntity struct {
 	// InteractiveCreate — указатель: отсутствие ключа значит «можно».
 	InteractiveCreate     *bool           `yaml:"interactive_create"`
 	LinkedListCreateRoles []string        `yaml:"linked_list_create_roles"`
+	HideBasedOnAction     bool            `yaml:"hide_based_on_action"`
 	TileView              *rawTileView    `yaml:"tile_view"`
 	DetailPanel           *rawDetailPanel `yaml:"detail_panel"`
 	// FullText — указатель, чтобы отличить отсутствие ключа (умолчание: все
@@ -306,6 +307,7 @@ func LoadFile(path string, kind Kind) (*Entity, error) {
 	e.ScopedCreateRootOwner = strings.TrimSpace(raw.ScopedCreateRootOwner)
 	e.ScopedCreateParentLabels = raw.ScopedCreateParentLabels
 	e.LinkedListCreateRoles = raw.LinkedListCreateRoles
+	e.HideBasedOnAction = raw.HideBasedOnAction
 	e.NoCopy = raw.AllowCopy != nil && !*raw.AllowCopy
 	e.ListFilters = trimStringList(raw.ListFilters)
 	for _, group := range raw.ListColumnExclude {
