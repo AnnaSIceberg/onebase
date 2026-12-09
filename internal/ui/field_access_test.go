@@ -22,6 +22,36 @@ import (
 	"github.com/xuri/excelize/v2"
 )
 
+func TestUI_JournalRequiresReadableSourceDocument(t *testing.T) {
+	doc := &metadata.Entity{Name: "JournalSource", Kind: metadata.KindDocument}
+	journal := &metadata.Journal{
+		Name: "SourceJournal", Documents: []string{doc.Name},
+		Columns: []metadata.JournalColumn{{Field: "Date", Label: "Date"}},
+	}
+	s, _ := newSubmitTestServer(t, []*metadata.Entity{doc})
+	s.reg.LoadJournals([]*metadata.Journal{journal})
+	user := &auth.User{ID: "no-journal-source", Login: "no-journal-source"}
+
+	for _, tc := range []struct {
+		name    string
+		suffix  string
+		handler http.HandlerFunc
+	}{
+		{"list", "", s.journalList},
+		{"excel", "/excel", s.journalExcel},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := reqWithChi(http.MethodGet, "/ui/journal/"+journal.Name+tc.suffix, nil, map[string]string{"name": journal.Name})
+			r = r.WithContext(auth.ContextWithUser(r.Context(), user))
+			w := httptest.NewRecorder()
+			tc.handler.ServeHTTP(w, r)
+			if w.Code != http.StatusForbidden {
+				t.Fatalf("journal status = %d, want %d", w.Code, http.StatusForbidden)
+			}
+		})
+	}
+}
+
 // The journal handler must derive the policy from the concrete document field,
 // even when the journal exposes that field under an unrelated output alias.
 // Supplying an already-masked row to detailPanelJSON would not exercise this

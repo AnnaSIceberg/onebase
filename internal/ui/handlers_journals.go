@@ -187,6 +187,10 @@ func (s *Server) journalDocsForRead(w http.ResponseWriter, r *http.Request, j *m
 			rowFilters[docName] = dec.Predicate
 		}
 	}
+	if len(docs) == 0 {
+		s.renderForbidden(w, r)
+		return nil, nil, false
+	}
 	return docs, rowFilters, true
 }
 
