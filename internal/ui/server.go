@@ -446,6 +446,7 @@ func (s *Server) Mount(r chi.Router) {
 	// побеждает {id} в chi.
 	r.Post("/ui/{kind}/{entity}/list-settings/save", s.listSettingsSave)
 	r.Post("/ui/{kind}/{entity}/list-settings/reset", s.listSettingsReset)
+	r.Get("/ui/{kind}/{entity}/list-settings/fields", s.listSettingsFields)
 	r.Get("/ui/{kind}/{entity}/new", withServerTiming(s.form))
 	r.Post("/ui/{kind}/{entity}/new", s.submit)
 	// Inline-создание элемента справочника из ссылочного поля документа

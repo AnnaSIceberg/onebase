@@ -440,6 +440,8 @@ type Entity struct {
 	// запоминается за ним). У документа на сотню реквизитов панель из всех
 	// полей нечитаема.
 	ListFilters []string
+	// ListColumnExclude lists fields that may not be added as user list columns.
+	ListColumnExclude []string
 	// NotifyChanges — opt-in автопубликации служебного события данные.<lower(имя)>
 	// после успешной записи/проведения/отмены/удаления (row-aware адресация по
 	// правам). Без него «живому списку» нечего слушать без ручного кода.

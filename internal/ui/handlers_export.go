@@ -35,6 +35,24 @@ func (s *Server) listExcel(w http.ResponseWriter, r *http.Request) {
 		params.StableListOrder = true
 		s.resolveListSort(r, entity, &params, false)
 	}
+	settings := s.loadListSettings(r, entity)
+	fields := entity.Fields
+	var exportColumns []listColumnUI
+	if settings != nil || len(entity.ListColumnExclude) > 0 {
+		columns, excluded := s.listColumnsForRequest(r, entity, settings)
+		exportColumns = make([]listColumnUI, 0, len(columns))
+		for _, col := range columns {
+			if col.Visible && !excluded[strings.ToLower(col.Field.Name)] {
+				exportColumns = append(exportColumns, col)
+			}
+		}
+		fields = listColumnFields(exportColumns)
+		if len(fields) == 0 {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		params.OutputFields = fields
+	}
 	rows, err := s.store.List(r.Context(), entity.Name, entity, params)
 	if err != nil {
 		s.serverError(w, r, err)
@@ -42,17 +60,21 @@ func (s *Server) listExcel(w http.ResponseWriter, r *http.Request) {
 	}
 	// План 88: маска ПДн применяется до выгрузки в Excel.
 	s.maskRecords(r.Context(), entity, rows)
-	s.resolveRefs(r.Context(), entity, rows)
+	if exportColumns != nil {
+		s.resolveListColumnRefs(r.Context(), rows, exportColumns)
+	} else {
+		s.resolveRefs(r.Context(), entity, rows)
+	}
 
-	cols := make([]string, 0, len(entity.Fields))
-	for _, f := range entity.Fields {
+	cols := make([]string, 0, len(fields))
+	for _, f := range fields {
 		cols = append(cols, f.Name)
 	}
 
 	xlsRows := make([][]any, len(rows))
 	for i, row := range rows {
 		cells := make([]any, len(cols))
-		for j, f := range entity.Fields {
+		for j, f := range fields {
 			cells[j] = row[f.Name]
 			if f.Type == metadata.FieldTypeBool {
 				cells[j] = boolDisplayText(cells[j])

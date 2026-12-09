@@ -75,6 +75,10 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	entity, hasFormOrder := entityForListQuery(r.Context(), entity)
+	settings := s.loadListSettings(r, entity)
+	listCols, excludedListColumns := s.listColumnsForRequest(r, entity, settings)
+	visibleCols := visibleListColumns(listCols)
+	visibleFields := listColumnFields(visibleCols)
 	legacy := s.legacyEntityUI(r)
 	chronological := entity.Kind == metadata.KindDocument && !legacy
 	pageSize := storage.DefaultListPageSize
@@ -180,15 +184,14 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// In a flat legacy table only configured list columns are used for the
-	// cell display, its filters and its row actions. Keep full records for
-	// tiles, hierarchical/activity lists and data-dependent row styling.
-	if legacy && !feed && !stream && !treeView && !tilesView && entity.Kind == metadata.KindDocument &&
+	// Flat document lists need only the selected cells. Other views can need
+	// hierarchy, activity or row style fields outside the selected columns.
+	if !treeView && !tilesView && entity.Kind == metadata.KindDocument &&
 		!entity.Hierarchical && entity.Activity == nil {
 		form := pickManagedFormCtx(r.Context(), entity, "list")
 		if form == nil || form.ListRowStyle == nil {
-			if columns := resolveListColumns(entity); len(columns) > 0 && len(columns) < len(entity.Fields) {
-				params.OutputFields = columns
+			if len(visibleFields) > 0 && len(visibleFields) < len(entity.Fields) {
+				params.OutputFields = visibleFields
 			}
 		}
 	}
@@ -203,8 +206,12 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 	// row_style формы списка — после маски и до разрешения ссылок.
 	s.applyListRowStyle(r.Context(), entity, rows)
 
-	s.captureListCellFilters(r.Context(), entity, rows)
-	s.resolveRefs(r.Context(), entity, rows)
+	s.captureListCellFilters(r.Context(), entity, rows, visibleFields)
+	if tilesView {
+		s.resolveRefs(r.Context(), entity, rows)
+	} else {
+		s.resolveListColumnRefs(r.Context(), rows, visibleCols)
+	}
 	markActivityRows(entity, rows)
 	if searchAll {
 		s.markHierarchyGroups(r.Context(), entity, rows)
@@ -228,7 +235,8 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		allRows, _ := s.store.List(r.Context(), entity.Name, entity, treeParams)
 		s.maskRecords(r.Context(), entity, allRows)
 		s.applyListRowStyle(r.Context(), entity, allRows)
-		s.resolveRefs(r.Context(), entity, allRows)
+		s.captureListCellFilters(r.Context(), entity, allRows, visibleFields)
+		s.resolveListColumnRefs(r.Context(), allRows, visibleCols)
 		markActivityRows(entity, allRows)
 		treeRows = buildCatalogTree(allRows)
 	}
@@ -314,7 +322,7 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		data["StreamDir"] = direction
 		data["StreamURL"] = listChunkURL(r, "page", listChunkNext(page, totalPages, backwards))
 	}
-	s.listSettingsData(r, entity, data)
+	s.listSettingsData(entity, data, listCols, excludedListColumns, settings != nil)
 	s.render(w, r, "page-list", data)
 }
 
@@ -1763,19 +1771,21 @@ func (s *Server) treeChildrenJSON(w http.ResponseWriter, r *http.Request) {
 	s.maskRecords(r.Context(), ent, rows) // план 88: маска ПДн в ячейках дерева
 	s.applyListRowStyle(r.Context(), ent, rows)
 
-	s.captureListCellFilters(r.Context(), ent, rows)
-	s.resolveRefs(r.Context(), ent, rows)
+	listCols, _ := s.listColumnsForRequest(r, ent, s.loadListSettings(r, ent))
+	visibleCols := visibleListColumns(listCols)
+	fields := listColumnFields(visibleCols)
+	s.captureListCellFilters(r.Context(), ent, rows, fields)
+	s.resolveListColumnRefs(r.Context(), rows, visibleCols)
 	markActivityRows(ent, rows)
 
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_ = json.NewEncoder(w).Encode(treeChildrenResponse{
-		Rows:  s.treeChildRows(r, ent, rows, parentDepth+1),
+		Rows:  s.treeChildRows(r, ent, rows, parentDepth+1, fields),
 		Limit: limit,
 	})
 }
 
-func (s *Server) treeChildRows(r *http.Request, entity *metadata.Entity, rows []map[string]any, depth int) []treeChildRow {
-	cols := resolveListColumns(entity)
+func (s *Server) treeChildRows(r *http.Request, entity *metadata.Entity, rows []map[string]any, depth int, cols []metadata.Field) []treeChildRow {
 	treeCell := 0
 	for i := range cols {
 		if isTreeListColumn(cols, i) {

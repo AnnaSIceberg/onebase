@@ -3281,7 +3281,7 @@ const tplList = `
       <tbody data-ob-ls-columns>
       {{range .ListSettingsColumns}}
         <tr class="ls-col-row" data-field="{{.Field.Name}}" draggable="true">
-          <td><span class="ls-grip" title="{{t $.Lang "Перетащите, чтобы изменить порядок"}}">⠿</span> {{.Field.DisplayName $.Lang}}</td>
+          <td><span class="ls-grip" title="{{t $.Lang "Перетащите, чтобы изменить порядок"}}">⠿</span> <span data-ob-ls-label>{{.Field.DisplayName $.Lang}}</span></td>
           <td style="text-align:center"><input type="checkbox" class="ls-visible" aria-label="{{t $.Lang "Показывать"}}"{{if .Visible}} checked{{end}}></td>
           <td style="text-align:center"><input type="number" class="ls-width" min="40" max="1200" step="1" style="width:80px" placeholder="{{t $.Lang "авто"}}" aria-label="{{t $.Lang "Ширина, px"}}" value="{{if .Width}}{{.Width}}{{end}}"></td>
           <td style="white-space:nowrap;text-align:right">
@@ -3293,7 +3293,21 @@ const tplList = `
       </tbody>
     </table>
     {{if not .LegacyEntityUI}}</div>{{end}}
+    <template data-ob-ls-row-template>
+      <tr class="ls-col-row" draggable="true">
+        <td><span class="ls-grip" title="{{t $.Lang "Перетащите, чтобы изменить порядок"}}">⠿</span> <span data-ob-ls-label></span></td>
+        <td style="text-align:center"><input type="checkbox" class="ls-visible" aria-label="{{t $.Lang "Показывать"}}" checked></td>
+        <td style="text-align:center"><input type="number" class="ls-width" min="40" max="1200" step="1" style="width:80px" placeholder="{{t $.Lang "авто"}}" aria-label="{{t $.Lang "Ширина, px"}}"></td>
+        <td style="white-space:nowrap;text-align:right">
+          <button type="button" class="btn btn-sm" data-ob-ls-move="-1" title="{{t $.Lang "Вверх"}}">↑</button>
+          <button type="button" class="btn btn-sm" data-ob-ls-move="1" title="{{t $.Lang "Вниз"}}">↓</button>
+        </td>
+      </tr>
+    </template>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn" type="button" data-ob-ls-fields="{{.ListSettingsURL}}/fields" aria-expanded="false">{{t $.Lang "+ Колонка"}}</button>
+      <select data-ob-ls-select aria-label="{{t $.Lang "Поле"}}" hidden><option value="">{{t $.Lang "Выбрать поле"}}</option></select>
+      <span data-ob-ls-error role="status" hidden>{{t $.Lang "Не удалось загрузить поля"}}</span>
       <button class="btn btn-primary" type="submit">{{t $.Lang "Сохранить"}}</button>
       <button class="btn" type="submit" formaction="{{.ListSettingsURL}}/reset">{{t $.Lang "Стандартные настройки"}}</button>
     </div>

@@ -1377,7 +1377,21 @@ func formValues(r *http.Request, entity *metadata.Entity) map[string]string {
 // → GetFieldsByIDs) instead of one GetByID per unique id — this is a hot path
 // (entity/document lists and export). План 111 (P1-1).
 func (s *Server) resolveRefs(ctx context.Context, entity *metadata.Entity, rows []map[string]any) {
-	for _, f := range entity.Fields {
+	s.resolveListReferenceFields(ctx, entity.Fields, rows, nil)
+}
+
+func (s *Server) resolveListColumnRefs(ctx context.Context, rows []map[string]any, cols []listColumnUI) {
+	extra := make(map[string]bool)
+	for _, col := range cols {
+		if col.Extra && col.Field.RefEntity != "" {
+			extra[col.Field.Name] = true
+		}
+	}
+	s.resolveListReferenceFields(ctx, listColumnFields(cols), rows, extra)
+}
+
+func (s *Server) resolveListReferenceFields(ctx context.Context, fields []metadata.Field, rows []map[string]any, strict map[string]bool) {
+	for _, f := range fields {
 		if f.RefEntity == "" {
 			continue
 		}
@@ -1396,7 +1410,12 @@ func (s *Server) resolveRefs(ctx context.Context, entity *metadata.Entity, rows 
 			continue
 		}
 		labels := make(map[string]string, len(idset))
-		restricted := s.batchLabels(ctx, refEntity, idset, labels)
+		restricted := strict[f.Name]
+		if restricted {
+			s.batchReadableLabels(ctx, refEntity, idset, labels)
+		} else {
+			restricted = s.batchLabels(ctx, refEntity, idset, labels)
+		}
 		// replace UUIDs with labels in all rows
 		for _, row := range rows {
 			if idStr, _, ok := uuidFromValue(row[f.Name]); ok {

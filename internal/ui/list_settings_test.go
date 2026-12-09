@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -10,9 +12,106 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/auth"
+	"github.com/ivantit66/onebase/internal/dbtest"
 	"github.com/ivantit66/onebase/internal/metadata"
+	"github.com/ivantit66/onebase/internal/storage"
+	"github.com/xuri/excelize/v2"
 	"golang.org/x/net/html"
 )
+
+func TestListSettingsAdditionalFieldsThroughHTTP(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		doc := &metadata.Entity{Name: "SalesOrder", Kind: metadata.KindDocument, ListForm: []string{"Caption"}, ListFilters: []string{"Caption"},
+			ListColumnExclude: []string{"WorkflowFlag"},
+			Fields: []metadata.Field{
+				{Name: "Caption", Type: metadata.FieldTypeString},
+				{Name: "Master", Type: "reference:Master", RefEntity: "Master"},
+				{Name: "Phone", Type: metadata.FieldTypeString, PII: true},
+				{Name: "Address", Type: metadata.FieldTypeString, ReportPII: true},
+				{Name: "WorkflowFlag", Type: metadata.FieldTypeBool},
+				{Name: "ImportKey", Type: metadata.FieldTypeString, ListHidden: true},
+				{Name: "Masked", Type: metadata.FieldTypeString},
+			}}
+		master := &metadata.Entity{Name: "Master", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+			{Name: "Наименование", Type: metadata.FieldTypeString},
+			{Name: "Scope", Type: metadata.FieldTypeString},
+		}}
+		s := newSubmitTestServerOn(t, db, []*metadata.Entity{doc, master})
+		router := chi.NewRouter()
+		s.Mount(router)
+		user := &auth.User{Login: "manager", Roles: []*auth.Role{{Name: "manager", Permissions: auth.Permission{
+			Documents: map[string][]string{doc.Name: {"read"}},
+			Catalogs:  map[string][]string{master.Name: {"read"}},
+			RowAccess: auth.RowAccess{Catalogs: map[string]auth.RowPolicies{
+				master.Name: {"read": {Field: "Scope", Op: "eq", Value: auth.RowValue{User: "login"}}},
+			}},
+			FieldAccess: auth.FieldAccess{Documents: map[string]auth.FieldPolicies{
+				doc.Name: {"Masked": {Read: "hide"}},
+			}},
+		}}}}
+		path := "/ui/document/salesorder"
+		request := func(method, suffix string, form url.Values) *httptest.ResponseRecorder {
+			req := httptest.NewRequest(method, path+suffix, strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req.WithContext(auth.ContextWithUser(req.Context(), user)))
+			return rec
+		}
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		var deniedRef string
+		for _, scope := range []string{"manager", "other"} {
+			ref := uuid.New()
+			if err := db.Upsert(req.Context(), master.Name, ref, map[string]any{
+				"Наименование": "master-" + scope, "Scope": scope,
+			}, master); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Upsert(req.Context(), doc.Name, uuid.New(), map[string]any{
+				"Caption": "row-" + scope, "Master": ref.String(), "Phone": "private-phone",
+				"Address": "private-address", "ImportKey": "private-import", "Masked": "private-masked",
+			}, doc); err != nil {
+				t.Fatal(err)
+			}
+			if scope == "other" {
+				deniedRef = ref.String()
+			}
+		}
+		rec := request(http.MethodGet, "/list-settings/fields", nil)
+		var options []struct{ Name string }
+		if want := "Master"; rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &options) != nil ||
+			len(options) != 1 || options[0].Name != want {
+			t.Fatalf("available columns: %d %s", rec.Code, rec.Body.String())
+		}
+		before := request(http.MethodGet, "", nil)
+		if strings.Contains(before.Body.String(), `data-ob-ls-field="Master"`) {
+			t.Fatal("optional field displayed by default")
+		}
+		prefs := url.Values{"__list_settings": {`{"columns":[{"field":"Master","visible":true},{"field":"Phone","visible":true},{"field":"Address","visible":true},{"field":"Masked","visible":true},{"field":"ImportKey","visible":true},{"field":"WorkflowFlag","visible":true}]}`}}
+		if rec := request(http.MethodPost, "/list-settings/save", prefs); rec.Code != http.StatusSeeOther {
+			t.Fatalf("save: %d %s", rec.Code, rec.Body.String())
+		}
+		page := request(http.MethodGet, "", nil).Body.String()
+		if !strings.Contains(page, "master-manager") || strings.Contains(page, "master-other") ||
+			strings.Contains(page, deniedRef) || strings.Contains(page, "private-") {
+			t.Fatal("list must resolve only the readable reference and omit private values")
+		}
+		rec = request(http.MethodGet, "/excel", nil)
+		xlsx, err := excelize.OpenReader(bytes.NewReader(rec.Body.Bytes()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer xlsx.Close()
+		rows, err := xlsx.GetRows(xlsx.GetSheetName(0))
+		if err != nil || len(rows) != 3 || strings.Join(rows[0], ",") != "Master,Caption" {
+			t.Fatalf("export columns (%v): %v", err, rows)
+		}
+		for _, row := range rows {
+			if text := strings.Join(row, "|"); strings.Contains(text, "private-") || strings.Contains(text, "master-other") || strings.Contains(text, deniedRef) {
+				t.Fatalf("export exposed restricted value: %v", row)
+			}
+		}
+	})
+}
 
 // «Настройка списка» документа за пользователем: порядок, видимость и ширины
 // колонок сохраняются POST'ом формы настройки (или fetch из шапки) и

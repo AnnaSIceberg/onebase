@@ -2127,12 +2127,51 @@ function lsSave(table, state) {
 
 function lsFieldEq(a, b) { return String(a || '').toLowerCase() === String(b || '').toLowerCase(); }
 
+function lsShowFields(button) {
+  var form = button.closest('form');
+  var select = form.querySelector('[data-ob-ls-select]');
+  var status = form.querySelector('[data-ob-ls-error]');
+  if (!select.hidden) {
+    select.hidden = true;
+    button.setAttribute('aria-expanded', 'false');
+    return;
+  }
+  function show() {
+    select.hidden = false;
+    button.setAttribute('aria-expanded', 'true');
+    select.focus();
+  }
+  if (select.dataset.loaded === '1') {
+    show();
+    return;
+  }
+  button.disabled = true;
+  status.hidden = true;
+  fetch(button.getAttribute('data-ob-ls-fields'), {credentials:'same-origin'})
+    .then(function (response) {
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      return response.json();
+    })
+    .then(function (available) {
+      var selected = new Set(lsRows().map(function (row) { return row.getAttribute('data-field'); }));
+      available.forEach(function (field) {
+        if (!selected.has(field.name)) select.add(new Option(field.label, field.name));
+      });
+      select.dataset.loaded = '1';
+      show();
+    })
+    .catch(function () { status.hidden = false; })
+    .finally(function () { button.disabled = false; });
+}
+
 function obInitListSettings() {
   if (window.__obListSettings) return;
   window.__obListSettings = true;
   document.addEventListener('click', function (e) {
     if (!e.target.closest) return;
     if (e.target.closest('[data-ob-ls-resize]')) { e.preventDefault(); e.stopPropagation(); return; } // край не сортирует
+    var fields = e.target.closest('[data-ob-ls-fields]');
+    if (fields) { lsShowFields(fields); return; }
     var move = e.target.closest('[data-ob-ls-move]');
     if (!move) return;
     e.preventDefault();
@@ -2142,6 +2181,18 @@ function obInitListSettings() {
     if (dir < 0 && tr.previousElementSibling) tr.parentNode.insertBefore(tr, tr.previousElementSibling);
     if (dir > 0 && tr.nextElementSibling) tr.parentNode.insertBefore(tr.nextElementSibling, tr);
   }, true);
+  document.addEventListener('change', function (e) {
+    var select = e.target;
+    if (!select.matches || !select.matches('[data-ob-ls-select]') || !select.value) return;
+    var form = select.closest('form');
+    var option = select.options[select.selectedIndex];
+    var row = form.querySelector('[data-ob-ls-row-template]').content.firstElementChild.cloneNode(true);
+    row.setAttribute('data-field', option.value);
+    row.querySelector('[data-ob-ls-label]').textContent = option.text;
+    form.querySelector('[data-ob-ls-columns]').appendChild(row);
+    option.remove();
+    select.selectedIndex = 0;
+  });
   document.addEventListener('submit', function (e) {
     var form = e.target;
     if (form && form.matches && form.matches('[data-ob-ls-before-submit]')) lsCollect();
