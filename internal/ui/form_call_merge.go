@@ -47,6 +47,22 @@ func isIntegrationFormField(entity *metadata.Entity, name string) bool {
 	}
 }
 
+// A receipt is a full DSL write. These derived fields are recalculated
+// by the call's OnWrite and do not belong to an operator's draft.
+func preserveCallField(entity *metadata.Entity, name string) bool {
+	if isIntegrationFormField(entity, name) {
+		return true
+	}
+	if hasBidReceipt(entity) {
+		return false
+	}
+	switch strings.ToLower(name) {
+	case "представление", "короткийномер", "линиявнеотчетарекламы":
+		return true
+	}
+	return false
+}
+
 // These operator forms have asynchronous writers for a fixed set of fields.
 // Table parts and posting state use the same baseline as the header.
 func operatorFormWithIntegrationFields(ctx context.Context, entity *metadata.Entity) bool {
@@ -155,7 +171,7 @@ func mergeCallServiceFields(entity *metadata.Entity, current, fields map[string]
 	storedKeys := newCIIndex(current, equalFoldKey)
 	fieldKeys := newCIIndex(fields, equalFoldKey)
 	for _, field := range entity.Fields {
-		if !isIntegrationFormField(entity, field.Name) {
+		if !preserveCallField(entity, field.Name) {
 			continue
 		}
 		_, value, exists := ciGet(current, storedKeys, field.Name)
@@ -269,7 +285,7 @@ func (m *callFormMerge) accepts(version int64, digest string) bool {
 		return false
 	}
 	if m.opening.digest != "" {
-		return m.opening.digest == digest
+		return hmac.Equal([]byte(m.opening.digest), []byte(m.server.callSnapshotDigest(m.id, digest)))
 	}
 	proof := m.server.callFormProof(m.request, m.id, version, digest)
 	return proof != "" && hmac.Equal([]byte(m.proof), []byte(proof))

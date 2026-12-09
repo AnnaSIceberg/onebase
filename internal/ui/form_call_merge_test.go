@@ -3,6 +3,7 @@ package ui
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -27,6 +28,8 @@ func TestOperatorCallCloseReconcilesConcurrentEdits(t *testing.T) {
 		wrongProof      bool
 		leaveOpen       bool
 		loadedReceipt   bool
+		derivedReceipt  bool
+		operatorEdit    string
 	}{
 		{name: "save", mode: "save"},
 		{name: "save with cancelled close then service update", mode: "save", leaveOpen: true},
@@ -34,6 +37,9 @@ func TestOperatorCallCloseReconcilesConcurrentEdits(t *testing.T) {
 		{name: "save with loaded receipt then service update", mode: "save", loadedReceipt: true},
 		{name: "discard with loaded receipt then service update", mode: "discard", loadedReceipt: true},
 		{name: "competing business edit", mode: "save", concurrentEdit: true},
+		{name: "receipt recalculates derived fields", mode: "save", derivedReceipt: true},
+		{name: "second operator saves a different field before receipt", mode: "save", operatorEdit: "Реклама", disjointEdit: true},
+		{name: "second operator saves the same field before receipt", mode: "save", operatorEdit: "Комментарий", concurrentEdit: true},
 		{name: "receipt and disjoint edit through OK", mode: "save", disjointEdit: true},
 		{name: "receipt and disjoint edit through close handler", mode: "discard", disjointEdit: true},
 		{name: "identical edit in both tabs", mode: "save", sameEdit: true},
@@ -50,6 +56,11 @@ func TestOperatorCallCloseReconcilesConcurrentEdits(t *testing.T) {
 				Fields: []metadata.Field{
 					{Name: "Комментарий", Type: metadata.FieldTypeString},
 					{Name: "Реклама", Type: metadata.FieldTypeString},
+					{Name: "Дата", Type: metadata.FieldTypeDate},
+					{Name: "ОператорЕДС", Type: metadata.FieldTypeString},
+					{Name: "Представление", Type: metadata.FieldTypeString},
+					{Name: "КороткийНомер", Type: metadata.FieldTypeBool},
+					{Name: "ЛинияВнеОтчетаРекламы", Type: metadata.FieldTypeBool},
 					{Name: "ИдЗаписи", Type: metadata.FieldTypeString},
 					{Name: "ПереведёнНа", Type: metadata.FieldTypeString},
 					{Name: "ИдКанала", Type: metadata.FieldTypeString},
@@ -88,6 +99,9 @@ func TestOperatorCallCloseReconcilesConcurrentEdits(t *testing.T) {
 			srv, ctx := newSubmitTestServer(t, []*metadata.Entity{entity})
 			id := uuid.New()
 			first := map[string]any{"Комментарий": "Исходный", "Реклама": "Начальная", "НомерВ1С": "старый"}
+			if tc.derivedReceipt {
+				first["Дата"] = "2026-12-09T15:41:21.859407+00:00"
+			}
 			if err := srv.store.Upsert(ctx, entity.Name, id, first, entity); err != nil {
 				t.Fatal(err)
 			}
@@ -119,6 +133,43 @@ func TestOperatorCallCloseReconcilesConcurrentEdits(t *testing.T) {
 				t.Fatal(err)
 			}
 			oldVersion := persistedEntityVersion(row)
+			digest, ok := srv.storedCallDigest(ctx, entity, id, row)
+			if !ok || !strings.HasPrefix(proof[1], callFieldProofPrefix) || strings.Contains(proof[1], digest) {
+				t.Fatal("opening proof must not expose the unkeyed record digest")
+			}
+			if tc.operatorEdit != "" {
+				other := &auth.User{ID: uuid.NewString(), Login: "second-call-operator", Roles: operator.Roles}
+				otherRequest := func(method, path, body string) *http.Request {
+					req := httptest.NewRequest(method, path, strings.NewReader(body))
+					req.AddCookie(&http.Cookie{Name: "onebase_session", Value: "second-session"})
+					return req.WithContext(auth.ContextWithUser(req.Context(), other))
+				}
+				path := base + "/" + id.String()
+				otherOpened := httptest.NewRecorder()
+				router.ServeHTTP(otherOpened, otherRequest(http.MethodGet, path, ""))
+				otherProof := regexp.MustCompile(`name="_ob_call_business" value="([^"]+)"`).FindStringSubmatch(otherOpened.Body.String())
+				if otherOpened.Code != http.StatusOK || len(otherProof) != 2 || otherProof[1] == proof[1] {
+					t.Fatalf("second operator did not receive an independent opening proof: HTTP %d", otherOpened.Code)
+				}
+				input := url.Values{
+					"_version":         {strconv.FormatInt(oldVersion, 10)},
+					callFormProofField: {otherProof[1]},
+					"Комментарий":      {"Исходный"},
+					"Реклама":          {"Начальная"},
+				}
+				edit := "Чужая правка"
+				if tc.disjointEdit {
+					edit = "Из Проверки заказа"
+				}
+				input.Set(tc.operatorEdit, edit)
+				req := otherRequest(http.MethodPost, path, input.Encode())
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				saved := httptest.NewRecorder()
+				router.ServeHTTP(saved, req)
+				if saved.Code != http.StatusSeeOther {
+					t.Fatalf("second operator save: HTTP %d", saved.Code)
+				}
+			}
 			second := map[string]any{
 				"Комментарий": "Исходный", "Реклама": "Начальная", "НомерВ1С": "подтверждённый", "ИдЗаписи": "recording",
 				"ПереведёнНа": "test-transfer-target", "ИдКанала": "transferred-channel",
@@ -132,6 +183,13 @@ func TestOperatorCallCloseReconcilesConcurrentEdits(t *testing.T) {
 			}
 			if tc.sameEdit {
 				second["Комментарий"] = "Правка оператора"
+			}
+			if tc.derivedReceipt {
+				second["Дата"] = "2026-12-09T15:41:21Z"
+				second["ОператорЕДС"] = ""
+				second["Представление"] = "ОБ1 от 09.12.2026 18:41:21"
+				second["КороткийНомер"] = true
+				second["ЛинияВнеОтчетаРекламы"] = false
 			}
 			if tc.tableOnly {
 				second = first

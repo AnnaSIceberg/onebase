@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"net/http"
 	"strings"
 	"time"
@@ -34,7 +35,7 @@ func (s *Server) newCallFieldSnapshot(entity *metadata.Entity, id uuid.UUID, row
 	index := newCIIndex(row, equalFoldKey)
 	snapshot.tags = append(make([]byte, 0, 1+(len(entity.Fields)+len(entity.TableParts))*callFieldTagSize), callRecordFlags(row))
 	for _, field := range entity.Fields {
-		if isIntegrationFormField(entity, field.Name) {
+		if preserveCallField(entity, field.Name) {
 			continue
 		}
 		_, value, _ := ciGet(row, index, field.Name)
@@ -91,11 +92,19 @@ func callRecordFlags(row map[string]any) byte {
 	return flags
 }
 
+// The whole-record digest must be opaque as well as the individual fields.
+func (s *Server) callSnapshotDigest(id uuid.UUID, digest string) string {
+	mac := hmac.New(sha256.New, s.callFieldMAC(id))
+	writeFormCloseFingerprintString(mac, "business")
+	writeFormCloseFingerprintString(mac, digest)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
 func (s *Server) signCallFieldSnapshot(r *http.Request, id uuid.UUID, version int64, snapshot callFieldSnapshot) string {
 	if len(snapshot.tags) == 0 {
 		return s.callFormProof(r, id, version, snapshot.digest)
 	}
-	body := callFieldProofPrefix + snapshot.digest + "." + base64.RawURLEncoding.EncodeToString(snapshot.tags)
+	body := callFieldProofPrefix + s.callSnapshotDigest(id, snapshot.digest) + "." + base64.RawURLEncoding.EncodeToString(snapshot.tags)
 	signature := s.callFormProof(r, id, version, body)
 	if signature == "" {
 		return ""
@@ -135,7 +144,7 @@ func (s *Server) readCallFieldSnapshot(r *http.Request, entity *metadata.Entity,
 func (s *Server) reconcileCallFields(entity *metadata.Entity, id uuid.UUID, baseline callFieldSnapshot, current, fields map[string]any, currentTables, submittedTables map[string][]map[string]any) bool {
 	tagCount := len(entity.TableParts)
 	for _, field := range entity.Fields {
-		if !isIntegrationFormField(entity, field.Name) {
+		if !preserveCallField(entity, field.Name) {
 			tagCount++
 		}
 	}
@@ -148,7 +157,7 @@ func (s *Server) reconcileCallFields(entity *metadata.Entity, id uuid.UUID, base
 	storedKeys, fieldKeys := newCIIndex(current, equalFoldKey), newCIIndex(fields, equalFoldKey)
 	preserveFields := make(map[string]any)
 	for _, field := range entity.Fields {
-		if isIntegrationFormField(entity, field.Name) {
+		if preserveCallField(entity, field.Name) {
 			continue
 		}
 		before := [callFieldTagSize]byte(tags)
