@@ -1521,6 +1521,8 @@
   "Возвращает": "Returns",
   "Вставить в редактор": "Insert into editor",
   "Выберите папку": "Select folder",
+  "Верхний уровень": "Top level",
+  "Вложенная папка": "Nested folder",
   "Нет доступных папок": "No available folders",
   "Продолжить без группы": "Continue without a folder",
   "Глобальные функции": "Global functions",

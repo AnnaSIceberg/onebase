@@ -458,6 +458,9 @@ type Entity struct {
 	// ScopedCreateRootOwner is a server-assigned account ID on new items saved
 	// without a folder. Projects may use it to scope root items to their creator.
 	ScopedCreateRootOwner string
+	// ScopedCreateParentLabels provides display-only captions for known structural
+	// ancestors of selectable folders. It does not grant read or create access.
+	ScopedCreateParentLabels map[string]string
 	// LinkedListCreateRoles limits the Add command in a source document's list.
 	LinkedListCreateRoles []string
 	// NoCopy is set by allow_copy: false. The default permits UI copies.

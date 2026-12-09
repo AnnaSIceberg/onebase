@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"strings"
 
+	"slices"
+
 	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/storage"
@@ -64,6 +66,47 @@ func (s *Server) checkScopedCreateParent(ctx context.Context, entity *metadata.E
 	return nil
 }
 
+type scopedFolderAncestor struct {
+	label, parent string
+}
+
+func (s *Server) scopedFolderPath(ctx context.Context, entity *metadata.Entity, predicate *storage.Predicate, parent, nested string, cached map[string]scopedFolderAncestor) ([]string, error) {
+	var path []string
+	seen := map[string]bool{}
+	for parent != "" && !seen[parent] {
+		seen[parent] = true
+		if label := entity.ScopedCreateParentLabels[parent]; label != "" {
+			path = append(path, label)
+			break
+		}
+		ancestor, ok := cached[parent]
+		if !ok {
+			ancestor.label = nested
+			if id, err := uuid.Parse(parent); err == nil {
+				row, err := s.store.GetByID(ctx, entity.Name, id, entity)
+				if err != nil && !storage.IsNotFound(err) {
+					return nil, err
+				}
+				if err == nil && asBool(row["is_folder"]) && !asBool(row["deletion_mark"]) {
+					readable, err := s.matchRowPredicateResult(ctx, row, predicate)
+					if err != nil {
+						return nil, err
+					}
+					if readable {
+						ancestor.label = s.maskedRecordLabel(ctx, entity, row)
+						ancestor.parent = refValueString(row["parent_id"])
+					}
+				}
+			}
+			cached[parent] = ancestor
+		}
+		path = append(path, ancestor.label)
+		parent = ancestor.parent
+	}
+	slices.Reverse(path)
+	return path, nil
+}
+
 func (s *Server) chooseScopedCreateParent(w http.ResponseWriter, r *http.Request, entity *metadata.Entity, parent string) bool {
 	if !entity.ScopedCreateParent {
 		return false
@@ -99,8 +142,13 @@ func (s *Server) chooseScopedCreateParent(w http.ResponseWriter, r *http.Request
 		s.serverError(w, r, err)
 		return true
 	}
-	type folderOption struct{ ID, Label string }
+	type folderOption struct{ ID, Label, Code string }
 	var folders []folderOption
+	lang := s.resolveLang(r)
+	top := s.tr(lang, "Верхний уровень")
+	nested := s.tr(lang, "Вложенная папка")
+	ancestors := make(map[string]scopedFolderAncestor)
+	labels := make(map[string]int)
 	for _, row := range rows {
 		allowed, err := s.scopedCreateFolderAllowed(ctx, row, decision.Predicate)
 		if err != nil {
@@ -108,7 +156,32 @@ func (s *Server) chooseScopedCreateParent(w http.ResponseWriter, r *http.Request
 			return true
 		}
 		if allowed {
-			folders = append(folders, folderOption{refValueString(row["id"]), s.maskedRecordLabel(ctx, entity, row)})
+			path, err := s.scopedFolderPath(ctx, entity, decision.Predicate, refValueString(row["parent_id"]), nested, ancestors)
+			if err != nil {
+				s.serverError(w, r, err)
+				return true
+			}
+			if len(path) == 0 {
+				path = append(path, top)
+			}
+			label := strings.Join(append(path, s.maskedRecordLabel(ctx, entity, row)), " / ")
+			code, _ := row["код"].(string)
+			folders = append(folders, folderOption{ID: refValueString(row["id"]), Label: label, Code: code})
+			labels[label]++
+		}
+	}
+	withCode := make(map[string]int)
+	for i := range folders {
+		folder := &folders[i]
+		if labels[folder.Label] > 1 && folder.Code != "" {
+			folder.Label += " (" + folder.Code + ")"
+		}
+		withCode[folder.Label]++
+	}
+	for i := range folders {
+		folder := &folders[i]
+		if withCode[folder.Label] > 1 {
+			folder.Label += " (" + folder.ID + ")"
 		}
 	}
 	listURL := "/ui/catalog/" + url.PathEscape(strings.ToLower(entity.Name))

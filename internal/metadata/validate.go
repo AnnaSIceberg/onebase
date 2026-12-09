@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 // ValidateConstants проверяет, что enum-/reference-константы ссылаются на
@@ -35,6 +37,12 @@ func Validate(entities []*Entity, enums []*Enum) error {
 	for _, e := range entities {
 		if e.ScopedCreateParent && (e.Kind != KindCatalog || !e.Hierarchical) {
 			return fmt.Errorf("entity %s: scoped_create_parent requires a hierarchical catalog", e.Name)
+		}
+		for id, label := range e.ScopedCreateParentLabels {
+			folder, err := uuid.Parse(id)
+			if !e.ScopedCreateParent || err != nil || folder == uuid.Nil || id != folder.String() || strings.TrimSpace(label) == "" {
+				return fmt.Errorf("entity %s: scoped_create_parent_labels requires scoped_create_parent, a canonical nonzero UUID and a caption", e.Name)
+			}
 		}
 		if e.ScopedCreateRootOwner != "" {
 			valid := false

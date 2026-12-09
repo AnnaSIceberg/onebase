@@ -393,9 +393,13 @@ func allSchemas() map[string]map[string]any {
 				"hierarchical":             map[string]any{"type": "boolean"},
 				"scoped_create_parent":     map[string]any{"type": "boolean"},
 				"scoped_create_root_owner": stringSchema("Строковый реквизит для ID создателя элемента без группы"),
-				"hierarchy_kind":           stringSchema("folders_and_items|items_only"),
-				"based_on":                 arrayOf(stringSchema("Имя исходного объекта")),
-				"list_form":                arrayOf(stringSchema("Имя поля")),
+				"scoped_create_parent_labels": map[string]any{
+					"type": "object", "description": "Подписи структурных папок по UUID только в пути выбора, без изменения доступа",
+					"additionalProperties": stringSchema("Подпись папки"),
+				},
+				"hierarchy_kind": stringSchema("folders_and_items|items_only"),
+				"based_on":       arrayOf(stringSchema("Имя исходного объекта")),
+				"list_form":      arrayOf(stringSchema("Имя поля")),
 				// item_form принимает обе формы записи: имя строкой и
 				// `{name: X, readonly: true}` — «показывать, но не давать
 				// править» (#1011). Без oneOf редактор подчёркивал бы
