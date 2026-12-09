@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/access"
+	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/excel"
 	"github.com/ivantit66/onebase/internal/incident"
 	reportpkg "github.com/ivantit66/onebase/internal/report"
@@ -31,20 +32,21 @@ const (
 )
 
 type exportJob struct {
-	ID          string
-	Owner       string
-	Kind        string
-	Name        string
-	Format      string
-	Status      exportJobStatus
-	Filename    string
-	ContentType string
-	Data        []byte
-	Error       string
-	CreatedAt   time.Time
-	StartedAt   time.Time
-	FinishedAt  time.Time
-	ExpiresAt   time.Time
+	ID            string
+	Owner         string
+	Kind          string
+	Name          string
+	Format        string
+	Status        exportJobStatus
+	Filename      string
+	ContentType   string
+	Data          []byte
+	ScopeSnapshot *[32]byte
+	Error         string
+	CreatedAt     time.Time
+	StartedAt     time.Time
+	FinishedAt    time.Time
+	ExpiresAt     time.Time
 }
 
 // exportJobSummary contains only fields that are safe to render in HTML.
@@ -211,6 +213,7 @@ func (s *exportJobStore) markDone(id string, file reportExportFile) {
 		job.Filename = file.Filename
 		job.ContentType = file.ContentType
 		job.Data = file.Data
+		job.ScopeSnapshot = file.ScopeSnapshot
 		job.Error = ""
 		job.FinishedAt = now
 		job.ExpiresAt = now.Add(s.ttl)
@@ -238,9 +241,10 @@ func (s *exportJobStore) cleanupLocked(now time.Time) {
 }
 
 type reportExportFile struct {
-	Data        []byte
-	Filename    string
-	ContentType string
+	Data          []byte
+	Filename      string
+	ContentType   string
+	ScopeSnapshot *[32]byte
 }
 
 func (s *Server) reportExportJobStart(w http.ResponseWriter, r *http.Request) {
@@ -302,12 +306,24 @@ func (s *Server) runReportExportJob(r *http.Request, jobID string, rep *reportpk
 	opStatus := "ok"
 	defer func() { finish(opStatus, stats.rows, stats.truncated, stats.attrs...) }()
 
+	var snapshot *[32]byte
+	if !rep.External && len(rep.MandatoryReadEnforceRoles) != 0 {
+		scopedCtx := reportMandatoryReadContext(ctx, rep)
+		value, err := access.MandatoryRowSnapshot(scopedCtx, auth.UserFromContext(scopedCtx), s.reg, s.store)
+		if err != nil {
+			opStatus = reportExportOpStatus(ctx, err)
+			s.exportJobStore().markError(jobID, s.reportExportErrorText(r, err))
+			return
+		}
+		snapshot = &value
+	}
 	file, err := s.buildReportExportFile(ctx, r, rep, format, stats)
 	if err != nil {
 		opStatus = reportExportOpStatus(ctx, err)
 		s.exportJobStore().markError(jobID, s.reportExportErrorText(r, err))
 		return
 	}
+	file.ScopeSnapshot = snapshot
 	s.exportJobStore().markDone(jobID, file)
 }
 
@@ -357,6 +373,19 @@ func (s *Server) exportJobDownload(w http.ResponseWriter, r *http.Request) {
 	if job.Status != exportJobDone {
 		http.Error(w, "export job is not ready", http.StatusConflict)
 		return
+	}
+	if job.ScopeSnapshot != nil {
+		rep := s.reg.GetReport(job.Name)
+		if rep == nil || !s.can(r, "report", rep.Name, "run") {
+			http.NotFound(w, r)
+			return
+		}
+		ctx := reportMandatoryReadContext(r.Context(), rep)
+		snapshot, err := access.MandatoryRowSnapshot(ctx, auth.UserFromContext(ctx), s.reg, s.store)
+		if err != nil || snapshot != *job.ScopeSnapshot {
+			http.NotFound(w, r)
+			return
+		}
 	}
 	w.Header().Set("Content-Type", job.ContentType)
 	w.Header().Set("Content-Disposition", contentDisposition(job.Filename))

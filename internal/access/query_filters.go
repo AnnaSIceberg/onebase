@@ -115,7 +115,7 @@ func QuerySourceReadDecision(ctx context.Context, u *auth.User, kind, name strin
 		return decideRoleAccess(ctx, u, kind, name, "read", meta, dc)
 	}
 	dec, err := DecideWithContext(ctx, u, kind, name, "read", meta, dc)
-	if err != nil || dec.Allowed || !hasMandatoryRowPolicy(ctx, u, dc.Lookup, kind, name, "read") {
+	if err != nil || dec.Allowed || !HasMandatoryRowPolicyInContext(ctx, u, dc.Lookup, kind, name, "read") {
 		return dec, err
 	}
 	return applyMandatoryRowAccess(ctx, u, kind, name, "read", meta, dc, Decision{Allowed: true, Unrestricted: true})

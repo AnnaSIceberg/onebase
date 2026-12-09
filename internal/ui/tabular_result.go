@@ -305,10 +305,12 @@ func (s *Server) readableTabular(r *http.Request, token string) (*tabularResult,
 	scope := v.scope
 	switch scope.Kind {
 	case "report":
-		if s.reg.GetReport(scope.Name) == nil || !s.can(r, "report", scope.Name, "run") {
+		rep := s.reg.GetReport(scope.Name)
+		if rep == nil || !s.can(r, "report", scope.Name, "run") {
 			tabularLookupLog(r, token, "access_denied")
 			return nil, false
 		}
+		r = r.WithContext(reportMandatoryReadContext(r.Context(), rep))
 	case "processor":
 		p := s.reg.GetProcessor(scope.Name)
 		if p == nil || !s.can(r, "processor", scope.Name, "run") || !s.canRunExternalProc(r, p) {
