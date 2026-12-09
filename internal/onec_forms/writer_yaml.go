@@ -125,6 +125,7 @@ type yamlElement struct {
 	Enhanced      *metadata.FormPresentation `yaml:"enhanced,omitempty"`
 
 	TabularProgress   string `yaml:"tabular_progress,omitempty"`
+	ButtonProgress    bool   `yaml:"button_progress,omitempty"`
 	TabularPlainRows  bool   `yaml:"tabular_plain_rows,omitempty"`
 	TabularCompact    bool   `yaml:"tabular_compact,omitempty"`
 	TabularResultTab  bool   `yaml:"tabular_result_tab,omitempty"`
@@ -286,6 +287,7 @@ func elementToYAML(el *IRElement) yamlElement {
 		Enhanced:      el.Enhanced,
 
 		TabularProgress:   el.TabularProgress,
+		ButtonProgress:    el.ButtonProgress,
 		TabularPlainRows:  el.TabularPlainRows,
 		TabularCompact:    el.TabularCompact,
 		TabularResultTab:  el.TabularResultTab,

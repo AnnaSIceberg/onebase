@@ -34,6 +34,7 @@ type questionPayload struct {
 // Ответ в переменной ДиалогПоля вместе с нажатой кнопкой.
 type questionField struct {
 	Name      string `json:"name"`
+	Type      string `json:"type,omitempty"`
 	Label     string `json:"label,omitempty"`
 	Value     string `json:"value,omitempty"`
 	Editable  bool   `json:"editable,omitempty"`
@@ -144,7 +145,7 @@ func expandQuestionVariants(v any) ([]string, error) {
 func expandQuestionFields(v any) ([]questionField, error) {
 	items := iterateAny(v)
 	if items == nil {
-		return nil, fmt.Errorf("ПоказатьВопрос: Поля — массив структур {имя, заголовок, значение, правка, выделить, многострочное, строк, важность, цветтекста}")
+		return nil, fmt.Errorf("ПоказатьВопрос: Поля — массив структур {имя, заголовок, значение, правка, выделить, многострочное, строк, важность, цветтекста, тип}")
 	}
 	out := make([]questionField, 0, len(items))
 	for i, item := range items {
@@ -158,13 +159,20 @@ func expandQuestionFields(v any) ([]questionField, error) {
 		// «строк» больше одной само делает поле многострочным: просить пять
 		// видимых строк у однострочного поля бессмысленно.
 		rows := questionFieldRows(dslField(item, "строк", "rows"))
+		fieldType := ""
+		switch strings.ToLower(pickStr(dslField(item, "тип", "type"))) {
+		case "дата", "date":
+			fieldType = "date"
+			rows = 0
+		}
 		out = append(out, questionField{
 			Name:      name,
+			Type:      fieldType,
 			Label:     pickStr(dslField(item, "заголовок", "label", "title")),
 			Value:     questionFieldValue(dslField(item, "значение", "value")),
 			Editable:  asBool(dslField(item, "правка", "editable")),
 			Strong:    asBool(dslField(item, "выделить", "strong")),
-			Multiline: asBool(dslField(item, "многострочное", "multiline")) || rows > 1,
+			Multiline: fieldType == "" && (asBool(dslField(item, "многострочное", "multiline")) || rows > 1),
 			Rows:      rows,
 			Color:     questionFieldColor(item),
 		})

@@ -3319,8 +3319,15 @@ func (s *Server) handleProcessorFormEventMode(w http.ResponseWriter, r *http.Req
 		}
 		vars, txState := s.buildDSLVarsWithMessagesTx(dslCtx, mc, &msgs)
 
-		if closeInv == nil && eventName == string(metadata.FormEventOnClick) && eventTarget.element != nil && (eventTarget.element.TabularProgress != "" || (!proc.External && eventTarget.element.Kind == metadata.FormElementButton && eventTarget.element.WorkbookSave)) {
-			vars["СообщитьПрогрессФормирования"] = tabularProgressBuiltin(w, r, enc.Encoder)
+		if closeInv == nil && eventTarget.element != nil {
+			element := eventTarget.element
+			click := eventName == string(metadata.FormEventOnClick)
+			answer := eventName == string(metadata.FormEventOnAnswer)
+			useButtonProgress := !proc.External && element.Kind == metadata.FormElementButton && element.ButtonProgress
+			useTabularProgress := element.TabularProgress != "" || (!proc.External && element.Kind == metadata.FormElementButton && element.WorkbookSave)
+			if (click && useTabularProgress) || ((click || answer) && useButtonProgress) {
+				vars["СообщитьПрогрессФормирования"] = tabularProgressBuiltin(w, r, enc.Encoder)
+			}
 		}
 		workbookConfirmation := !proc.External && closeInv == nil &&
 			eventTarget.element != nil && eventTarget.element.Kind == metadata.FormElementButton &&

@@ -167,6 +167,7 @@ func yamlElementToIR(el yamlElement) *IRElement {
 		Enhanced:   el.Enhanced,
 
 		TabularProgress:   el.TabularProgress,
+		ButtonProgress:    el.ButtonProgress,
 		TabularPlainRows:  el.TabularPlainRows,
 		TabularCompact:    el.TabularCompact,
 		TabularResultTab:  el.TabularResultTab,

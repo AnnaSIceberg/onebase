@@ -14,8 +14,9 @@ const tabularProgressType = "application/x-ndjson"
 // Clients without streaming support receive the ordinary JSON form response.
 func tabularProgressBuiltin(w http.ResponseWriter, r *http.Request, enc *json.Encoder) interpreter.BuiltinFunc {
 	last := 0
+	started := false
 	return func(args []any, _ string, _ int) (any, error) {
-		if len(args) != 2 {
+		if len(args) < 2 || len(args) > 3 {
 			return nil, fmt.Errorf("СообщитьПрогрессФормирования: нужны число завершённых этапов и общее число этапов")
 		}
 		done, doneOK := args[0].(decimal.Decimal)
@@ -25,13 +26,20 @@ func tabularProgressBuiltin(w http.ResponseWriter, r *http.Request, enc *json.En
 			return nil, fmt.Errorf("СообщитьПрогрессФормирования: неверное число этапов")
 		}
 		percent := int(100 * done.IntPart() / total.IntPart())
-		if r.Header.Get("Accept") != tabularProgressType || percent <= last || percent >= 100 {
+		var text string
+		if len(args) == 3 {
+			text, _ = args[2].(string)
+			if runes := []rune(text); len(runes) > 250 {
+				text = string(runes[:250])
+			}
+		}
+		if r.Header.Get("Accept") != tabularProgressType || (started && percent <= last) || (!started && percent == 0 && text == "") || percent >= 100 {
 			return nil, nil
 		}
 		if err := r.Context().Err(); err != nil {
 			return nil, err
 		}
-		if last == 0 {
+		if !started {
 			// Publication may set a cookie, so allocate it before sending headers.
 			if err := ensureTabularSession(w, r); err != nil {
 				return nil, err
@@ -40,10 +48,11 @@ func tabularProgressBuiltin(w http.ResponseWriter, r *http.Request, enc *json.En
 			w.Header().Set("Cache-Control", "private, no-store")
 			w.Header().Set("X-Accel-Buffering", "no")
 		}
-		last = percent
+		last, started = percent, true
 		if err := enc.Encode(struct {
-			Progress int `json:"progress"`
-		}{percent}); err != nil {
+			Progress int    `json:"progress"`
+			Text     string `json:"text,omitempty"`
+		}{percent, text}); err != nil {
 			return nil, err
 		}
 		err := http.NewResponseController(w).Flush()

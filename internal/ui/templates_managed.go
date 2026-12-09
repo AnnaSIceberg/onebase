@@ -156,6 +156,15 @@ func formFooterButtons(form *metadata.FormModule) []*metadata.FormElement {
 }
 
 const tplManagedForm = `
+{{define "managed-command-menu-style" }}
+<style>
+ .managed-command-menu { position: relative; align-self: flex-end; width: max-content; }
+ .managed-command-menu > summary { cursor: pointer; list-style: none; }
+ .managed-command-menu > summary::after { content: " ▾"; }
+ .managed-command-menu > div { position: absolute; z-index: 20; min-width: max-content;
+   padding: 4px; background: var(--surface, #fff); border: 1px solid var(--border, #94a3b8); border-radius: 6px; }
+</style>
+{{end}}
 {{define "managed-element"}}
 {{$el := .El}}{{$ctx := .Ctx}}
 {{/* $ro — нередактируемость элемента: собственный readonly (и item_form) ИЛИ
@@ -194,6 +203,12 @@ const tplManagedForm = `
   </div>
   {{end}}
 {{else if eq (str $el.Kind) "ГруппаФормы"}}
+  {{if eq $el.View "menu"}}{{template "managed-command-menu-style"}}
+  <details class="managed-command-menu" data-ob-el="{{$el.Name}}"{{with elPath $ctx $el}} data-ob-el-path="{{.}}"{{end}} style="{{if elHidden $ctx $el}}display:none;{{end}}{{elLayout $el}}">
+    <summary class="btn">{{fieldTitleRU $el.TitleMap $el.Name}}</summary>
+    <div>{{range $el.Children}}{{template "managed-element" (dict "El" . "Ctx" $ctx)}}{{end}}</div>
+  </details>
+  {{else}}
   <fieldset class="form-group-box{{if and (not $ctx.LegacyEntityUI) $el.Enhanced $el.Enhanced.Compact}} ob-compact-section{{end}}{{if and (not $ctx.LegacyEntityUI) $el.Enhanced $el.Enhanced.CompactLabels}} ob-compact-labels{{end}}{{if formGroupHorizontal $el $ctx.LegacyEntityUI}} managed-group-horizontal{{end}}{{if $el.ScrollX}} managed-group-scrollx{{end}}{{if $el.CompactRow}} managed-group-compact-row{{end}}{{if elEqualColumns $ctx $el}} ob-equal-columns{{end}}{{if $el.EqualColumnsWhen}} ob-equal-columns-conditional{{end}}{{if $el.Frameless}} ob-group-plain{{end}}"{{if $el.FitWindow}} data-ob-fit-group="1"{{end}}{{if hasHandler $el "ПослеОткрытия"}} data-ob-after-open="{{$el.Name}}"{{end}} data-ob-el="{{$el.Name}}"{{with elPath $ctx $el}} data-ob-el-path="{{.}}"{{end}}{{if $el.HiddenWhen}} data-ob-hidden-group="1"{{if elHiddenStyle $ctx $el}} disabled{{end}}{{end}} style="{{elHiddenStyle $ctx $el}}{{if $el.Frameless}}border:0;padding:0;margin:0;min-width:0;{{else}}border:1px solid var(--ob-form-standard-border,#e2e8f0);border-radius:8px;padding:12px 14px;margin-bottom:14px;{{elGroupBorderColor $el}}{{end}}{{elPanelBackground $el}}{{elLayout $el}}">
     {{/* frame: false — только раскладка: без рамки, отступов и заголовка. */}}
     {{if and $el.TitleMap (not $el.Frameless)}}<legend class="ob-group-title" style="{{groupTitleStyle $ctx.Form}}padding:0 6px;font-size:13px">{{fieldTitleRU $el.TitleMap $el.Name}}</legend>{{end}}
@@ -201,6 +216,7 @@ const tplManagedForm = `
       {{range $el.Children}}{{template "managed-element" (dict "El" . "Ctx" $ctx)}}{{end}}
     </div>
   </fieldset>
+  {{end}}
 {{else if eq (str $el.Kind) "СтраницыФормы"}}
   {{/* CSS активной вкладки вынесен в стиль managed-форм (см. в конце шаблона)
        чтобы inline-style не побеждал .active по приоритету. */}}
@@ -265,7 +281,7 @@ const tplManagedForm = `
        с формой без изменений (скрытый input), ответ события обновляет текст. */}}
   {{$fn := dpField $el.DataPath}}{{$v := index $ctx.Values $fn}}
   <div class="form-group ob-view-text{{if elTextColor $el}} ob-text-colored{{end}}" data-ob-el="{{$el.Name}}"{{with elPath $ctx $el}} data-ob-el-path="{{.}}"{{end}}{{with cssJoin (elLayoutEx $ctx $el) (elTextColor $el)}} style="{{.}}"{{end}}>
-    <div class="ob-view-text-label"{{with fieldLabelStyle $el}} style="{{.}}"{{end}}>{{fieldTitleRU $el.TitleMap $fn}}</div>
+    {{if not $el.TitleHidden}}<div class="ob-view-text-label"{{with fieldLabelStyle $el}} style="{{.}}"{{end}}>{{fieldTitleRU $el.TitleMap $fn}}</div>{{end}}
     <div class="ob-view-text-value" data-ob-value="{{$fn}}" style="font-size:{{if eq $el.View "text-strong"}}16px;font-weight:700{{else}}14px{{end}}">{{$v}}</div>
     <input type="hidden" name="{{$fn}}" value="{{$v}}">
   </div>
@@ -527,17 +543,18 @@ const tplManagedForm = `
   {{end}}
   {{end}}
   {{else}}
-  {{$clickAction := or (hasHandler $el "Нажатие") (and $ctx.IsProcessor (processorExecuteFallbackButton $ctx.Form $el))}}
+  {{$clickAction := or (hasHandler $el "Нажатие") (eq $el.View "grid-search") (and $ctx.IsProcessor (processorExecuteFallbackButton $ctx.Form $el))}}
   {{$canClick := and $roUnlockable (not (effectiveFormElementReadOnly $ctx.Form $el)) (not $.TableWriteDenied) $clickAction}}
   {{$hotKey := ""}}{{if $canClick}}{{$hotKey = normalizedFormHotkey $el.HotKey}}{{end}}
   {{$buttonLayout := elLayout $el}}
   {{$buttonHidden := elHidden $ctx $el}}
   {{if $buttonLayout}}<div class="managed-btn-layout" data-ob-el="{{$el.Name}}"{{with elPath $ctx $el}} data-ob-el-path="{{.}}"{{end}} style="{{if $buttonHidden}}display:none;{{end}}{{$buttonLayout}}">{{end}}
-  <button type="button" class="btn {{appFormButtonClass $el.Name (fieldTitleRU $el.TitleMap $el.Name) (formButtonPrimary $el $ctx.LegacyEntityUI) $ctx.LegacyEntityUI}} managed-btn"{{if and $buttonHidden (not $buttonLayout)}} style="display:none;{{elBackground (formButtonBackground $el $ctx.LegacyEntityUI)}}"{{else}}{{with elBackground (formButtonBackground $el $ctx.LegacyEntityUI)}} style="{{.}}"{{end}}{{end}}{{if not $buttonLayout}} data-ob-el="{{$el.Name}}"{{with elPath $ctx $el}} data-ob-el-path="{{.}}"{{end}}{{end}}{{if $el.AccessKey}} accesskey="{{$el.AccessKey}}"{{end}}{{if $hotKey}} data-ob-hotkey="{{$hotKey}}" aria-keyshortcuts="{{formHotkeyARIA $hotKey}}"{{end}}{{elHintAttrs $ctx $el $hotKey}}{{if $ro}} disabled{{end}}{{if $canClick}} data-ob-fire-click="{{$el.Name}}"{{if and $el.ImageUpload $ctx.CanWrite (not $ctx.IsProcessor)}} data-ob-form-image-upload{{end}}{{if $el.SingleFlight}} data-ob-single-flight{{end}}{{if and $ctx.WorkbookPickerID $el.WorkbookSave}} data-ob-workbook-save{{with $el.WorkbookSavePicker}} data-ob-workbook-filename="{{.}}"{{end}}{{end}}{{with $el.TabularProgress}} data-ob-tabular-progress="{{.}}"{{end}}{{with $.TableName}} data-ob-fire-tp="{{.}}"{{end}}{{end}}{{if $.HeaderPass}} form="main-form"{{end}}{{if $.TableWriteDenied}} data-ob-write-denied="1"{{end}}>
+  <button type="button" class="btn {{appFormButtonClass $el.Name (fieldTitleRU $el.TitleMap $el.Name) (formButtonPrimary $el $ctx.LegacyEntityUI) $ctx.LegacyEntityUI}} managed-btn"{{if and $buttonHidden (not $buttonLayout)}} style="display:none;{{elBackground (formButtonBackground $el $ctx.LegacyEntityUI)}}"{{else}}{{with elBackground (formButtonBackground $el $ctx.LegacyEntityUI)}} style="{{.}}"{{end}}{{end}}{{if not $buttonLayout}} data-ob-el="{{$el.Name}}"{{with elPath $ctx $el}} data-ob-el-path="{{.}}"{{end}}{{end}}{{if $el.AccessKey}} accesskey="{{$el.AccessKey}}"{{end}}{{if $hotKey}} data-ob-hotkey="{{$hotKey}}" aria-keyshortcuts="{{formHotkeyARIA $hotKey}}"{{end}}{{elHintAttrs $ctx $el $hotKey}}{{if $ro}} disabled{{end}}{{if $canClick}} data-ob-fire-click="{{$el.Name}}"{{if eq $el.View "grid-search"}} data-ob-grid-search="{{$el.DataPath}}"{{end}}{{if and $el.ImageUpload $ctx.CanWrite (not $ctx.IsProcessor)}} data-ob-form-image-upload{{end}}{{if $el.SingleFlight}} data-ob-single-flight{{end}}{{if and $ctx.WorkbookPickerID $el.WorkbookSave}} data-ob-workbook-save{{with $el.WorkbookSavePicker}} data-ob-workbook-filename="{{.}}"{{end}}{{end}}{{with $el.TabularProgress}} data-ob-tabular-progress="{{.}}"{{end}}{{if $el.ButtonProgress}} data-ob-button-progress{{end}}{{with $.TableName}} data-ob-fire-tp="{{.}}"{{end}}{{end}}{{if $.HeaderPass}} form="main-form"{{end}}{{if $.TableWriteDenied}} data-ob-write-denied="1"{{end}}>
     {{fieldTitleRU $el.TitleMap $el.Name}}
   </button>
   {{if and $canClick $el.ImageUpload $ctx.CanWrite (not $ctx.IsProcessor) (not $ro)}}<input type="file" name="_ob_form_image" accept="image/jpeg,image/png" hidden data-ob-binary-file="{{$el.Name}}" data-ob-form-image-button="{{$el.Name}}">{{end}}
   {{if and $ctx.WorkbookPickerID $el.WorkbookSave}}<span data-ob-workbook-progress role="status" hidden>⌛ <span data-ob-tabular-percent>0%</span></span>{{end}}
+  {{if $el.ButtonProgress}}<span role="status" hidden><span data-ob-tabular-percent></span></span><script src="/static/tabular.js"></script>{{end}}
   {{if $buttonLayout}}</div>{{end}}
   {{end}}
   {{end}}

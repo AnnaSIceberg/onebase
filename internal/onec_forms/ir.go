@@ -70,6 +70,7 @@ type IRElement struct {
 	Enhanced   *metadata.FormPresentation
 
 	TabularProgress   string
+	ButtonProgress    bool
 	TabularPlainRows  bool
 	TabularCompact    bool
 	TabularResultTab  bool
