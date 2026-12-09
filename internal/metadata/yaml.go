@@ -153,11 +153,12 @@ type rawEntity struct {
 	ChoiceSearchProc string          `yaml:"choice_search_proc"`
 	Predefined       []rawPredefined `yaml:"predefined"`
 	// Owner — справочник-владелец (1С: подчинённый справочник). См. Entity.Owner.
-	Owner              string   `yaml:"owner"`
-	Hierarchical       bool     `yaml:"hierarchical"`
-	HierarchyKind      string   `yaml:"hierarchy_kind"`
-	ScopedCreateParent bool     `yaml:"scoped_create_parent"`
-	ListForm           []string `yaml:"list_form"`
+	Owner                 string   `yaml:"owner"`
+	Hierarchical          bool     `yaml:"hierarchical"`
+	HierarchyKind         string   `yaml:"hierarchy_kind"`
+	ScopedCreateParent    bool     `yaml:"scoped_create_parent"`
+	ScopedCreateRootOwner string   `yaml:"scoped_create_root_owner"`
+	ListForm              []string `yaml:"list_form"`
 	// ItemForm принимает и строку, и запись {name: X, readonly: true} —
 	// см. rawItemFormField.
 	ItemForm []rawItemFormField `yaml:"item_form"`
@@ -300,6 +301,7 @@ func LoadFile(path string, kind Kind) (*Entity, error) {
 	e.NotifyChanges = raw.NotifyChanges
 	e.NoInteractiveCreate = raw.InteractiveCreate != nil && !*raw.InteractiveCreate
 	e.ScopedCreateParent = raw.ScopedCreateParent
+	e.ScopedCreateRootOwner = strings.TrimSpace(raw.ScopedCreateRootOwner)
 	e.LinkedListCreateRoles = raw.LinkedListCreateRoles
 	e.NoCopy = raw.AllowCopy != nil && !*raw.AllowCopy
 	e.ListFilters = trimStringList(raw.ListFilters)

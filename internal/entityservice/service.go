@@ -568,6 +568,7 @@ func (s *Service) Save(ctx context.Context, req SaveRequest) (SaveResult, error)
 		}
 	}
 	serverAssigned := req.ServerAssignments.Consume(req.Entity, req.ID)
+	assignScopedRootOwner(ctx, &req)
 	if req.IsNew && !canInsert(ctx, req.Entity) {
 		return SaveResult{}, ErrCreatePermissionRequired
 	}

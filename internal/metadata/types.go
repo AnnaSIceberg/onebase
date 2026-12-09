@@ -455,6 +455,9 @@ type Entity struct {
 	// ScopedCreateParent requires a folder that gives a new item read access
 	// through its parent when the current user has scoped read access.
 	ScopedCreateParent bool
+	// ScopedCreateRootOwner is a server-assigned account ID on new items saved
+	// without a folder. Projects may use it to scope root items to their creator.
+	ScopedCreateRootOwner string
 	// LinkedListCreateRoles limits the Add command in a source document's list.
 	LinkedListCreateRoles []string
 	// NoCopy is set by allow_copy: false. The default permits UI copies.

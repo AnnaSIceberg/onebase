@@ -219,12 +219,26 @@ func (s *Server) saveManagedObject(r *http.Request, entity *metadata.Entity, for
 	if callMerge == nil {
 		callMerge = s.prepareCallFormMerge(r, entity, obj.ID, expectedVersion)
 	}
+	scopedFolderChange := false
 	request := entityservice.SaveRequest{
 		Entity: entity, ID: obj.ID, IsNew: isNew, Fields: obj.Fields,
 		ServerAssignments: obj.TakeServerFieldAssignments(),
 		TablePartRows:     obj.TablePartRows, Action: action, ExpectedVersion: expectedVersion,
 		Preflight: func(txCtx context.Context, saveObj *runtime.Object) error {
 			if !isNew {
+				parent, submitted := saveObj.Fields["parent_id"]
+				if !submitted || entity.ScopedCreateRootOwner == "" {
+					return nil
+				}
+				stored, err := s.store.GetByID(txCtx, entity.Name, saveObj.ID, entity)
+				if err != nil {
+					return err
+				}
+				next := refValueString(parent)
+				scopedFolderChange = !asBool(stored["is_folder"]) && next != refValueString(stored["parent_id"])
+				if scopedFolderChange {
+					return s.checkScopedCreateParent(txCtx, entity, next)
+				}
 				return nil
 			}
 			if entity.ScopedCreateParent && !asBool(saveObj.Fields["is_folder"]) {
@@ -250,7 +264,8 @@ func (s *Server) saveManagedObject(r *http.Request, entity *metadata.Entity, for
 			return nil
 		},
 		FinalPreflight: func(txCtx context.Context, saveObj *runtime.Object) error {
-			if !requireReadableResult {
+			scopedCreate := isNew && entity.ScopedCreateRootOwner != "" && !asBool(saveObj.Fields["is_folder"])
+			if !requireReadableResult && !scopedCreate && !scopedFolderChange {
 				return nil
 			}
 			// Read the authoritative row after every persistence/service-field

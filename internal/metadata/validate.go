@@ -36,6 +36,18 @@ func Validate(entities []*Entity, enums []*Enum) error {
 		if e.ScopedCreateParent && (e.Kind != KindCatalog || !e.Hierarchical) {
 			return fmt.Errorf("entity %s: scoped_create_parent requires a hierarchical catalog", e.Name)
 		}
+		if e.ScopedCreateRootOwner != "" {
+			valid := false
+			for _, field := range e.Fields {
+				if field.Name == e.ScopedCreateRootOwner && field.Type == FieldTypeString {
+					valid = true
+					break
+				}
+			}
+			if !e.ScopedCreateParent || !valid {
+				return fmt.Errorf("entity %s: scoped_create_root_owner requires scoped_create_parent and a string field", e.Name)
+			}
+		}
 	}
 	entityNames := make(map[string]bool, len(entities))
 	entityKinds := make(map[string]Kind, len(entities))

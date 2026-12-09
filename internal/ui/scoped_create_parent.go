@@ -33,7 +33,7 @@ func (s *Server) checkScopedCreateParent(ctx context.Context, entity *metadata.E
 	if !decision.Allowed {
 		return errSubmitRowAccessDenied
 	}
-	if decision.Unrestricted {
+	if decision.Unrestricted || parent == "" && entity.ScopedCreateRootOwner != "" {
 		return nil
 	}
 	id, err := uuid.Parse(parent)
@@ -90,7 +90,7 @@ func (s *Server) chooseScopedCreateParent(w http.ResponseWriter, r *http.Request
 		s.renderForbidden(w, r)
 		return true
 	}
-	if decision.Unrestricted {
+	if decision.Unrestricted || entity.ScopedCreateRootOwner != "" && r.URL.Query().Get("without_parent") == "1" {
 		return false
 	}
 	params := storage.ListParams{RowFilter: decision.Predicate, RowFilterEvaluated: true, OnlyFolders: true, ExcludeMarked: true}
@@ -114,9 +114,15 @@ func (s *Server) chooseScopedCreateParent(w http.ResponseWriter, r *http.Request
 	listURL := "/ui/catalog/" + url.PathEscape(strings.ToLower(entity.Name))
 	query := r.URL.Query()
 	query.Del("parent")
-	s.render(w, r, "scoped-create-parent", map[string]any{
-		"Entity": entity, "Folders": folders, "Query": query, "ListURL": listURL,
-	})
+	query.Del("without_parent")
+	data := map[string]any{"Entity": entity, "Folders": folders, "Query": query, "ListURL": listURL}
+	if entity.ScopedCreateRootOwner != "" {
+		root := r.URL.Query()
+		root.Del("parent")
+		root.Set("without_parent", "1")
+		data["RootURL"] = listURL + "/new?" + root.Encode()
+	}
+	s.render(w, r, "scoped-create-parent", data)
 	return true
 }
 
@@ -142,6 +148,7 @@ const tplScopedCreateParent = `
   <p>{{t .Lang "Нет доступных папок"}}</p>
   <a class="btn" href="{{.ListURL}}">{{t .Lang "Отмена"}}</a>
   {{end}}
+  {{with .RootURL}}<a class="btn" href="{{.}}">{{t $.Lang "Продолжить без группы"}}</a>{{end}}
 </main>
 </div></body></html>
 {{end}}
