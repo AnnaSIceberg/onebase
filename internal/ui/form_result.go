@@ -43,6 +43,8 @@ type resultFormRequest struct {
 	reference            interpreter.Ref
 	keepSource           bool
 	closeSourceOnDismiss bool
+	closeBeforeShow      bool
+	closeRelated         []interpreter.Ref
 }
 
 type resultFormContext struct {
@@ -52,10 +54,12 @@ type resultFormContext struct {
 }
 
 type resultFormPayload struct {
-	URL                  string `json:"url"`
-	Token                string `json:"token"`
-	KeepSource           bool   `json:"keepSource,omitempty"`
-	CloseSourceOnDismiss bool   `json:"closeSourceOnDismiss,omitempty"`
+	URL                  string   `json:"url"`
+	Token                string   `json:"token"`
+	KeepSource           bool     `json:"keepSource,omitempty"`
+	CloseSourceOnDismiss bool     `json:"closeSourceOnDismiss,omitempty"`
+	CloseBeforeShow      bool     `json:"closeBeforeShow,omitempty"`
+	CloseRelated         []string `json:"closeRelated,omitempty"`
 }
 
 // An explicit result handoff consumes transient scalar display state. It does
@@ -81,11 +85,12 @@ func resultFormOwner(r *http.Request) string {
 
 // The builtin records intent. A handoff closes only a clean source. The optional
 // keep-source mode opens the same authorized result without closing the card.
-// That mode can ask the shell to use ordinary close checks when the result ends.
+// It can close on dismissal, or wait for ordinary close checks on the source
+// and explicitly named related documents before mounting the result.
 func newResultFormBuiltin(sink **resultFormRequest, allowed bool) interpreter.BuiltinFunc {
 	return func(args []any, _ string, _ int) (any, error) {
-		if !allowed || len(args) < 3 || len(args) > 5 {
-			return nil, fmt.Errorf("ОткрытьФормуРезультата(Обработка, Ссылка, Параметр [, ОставитьКарточку [, ЗакрытьКарточкуПослеРезультата]]) доступна только в команде карточки")
+		if !allowed || len(args) < 3 || len(args) > 6 {
+			return nil, fmt.Errorf("ОткрытьФормуРезультата(Обработка, Ссылка, Параметр [, ОставитьКарточку [, ЗакрытьКарточкуПослеРезультата [, ЗакрытьПередПоказом]]]) доступна только в команде карточки")
 		}
 		var keepSource, closeSourceOnDismiss bool
 		if len(args) >= 4 {
@@ -94,7 +99,7 @@ func newResultFormBuiltin(sink **resultFormRequest, allowed bool) interpreter.Bu
 				return nil, fmt.Errorf("ОткрытьФормуРезультата: ОставитьКарточку должно быть булевым значением")
 			}
 		}
-		if len(args) == 5 {
+		if len(args) >= 5 {
 			var ok bool
 			if closeSourceOnDismiss, ok = args[4].(bool); !ok || (closeSourceOnDismiss && !keepSource) {
 				return nil, fmt.Errorf("ОткрытьФормуРезультата: ЗакрытьКарточкуПослеРезультата требует булева значения и сохранённой открытой карточки")
@@ -109,7 +114,25 @@ func newResultFormBuiltin(sink **resultFormRequest, allowed bool) interpreter.Bu
 		if _, err := uuid.Parse(ref.UUID); err != nil {
 			return nil, fmt.Errorf("ОткрытьФормуРезультата: запись должна быть сохранена")
 		}
-		*sink = &resultFormRequest{processor: name, parameter: parameter, reference: *ref, keepSource: keepSource, closeSourceOnDismiss: closeSourceOnDismiss}
+		request := &resultFormRequest{processor: name, parameter: parameter, reference: *ref, keepSource: keepSource, closeSourceOnDismiss: closeSourceOnDismiss}
+		if len(args) == 6 {
+			items, ok := args[5].(*interpreter.Array)
+			if !ok || items == nil || !keepSource || closeSourceOnDismiss || len(items.Iterate()) > 8 {
+				return nil, fmt.Errorf("ОткрытьФормуРезультата: ЗакрытьПередПоказом требует массив ссылок на документы и режим сохранённой карточки")
+			}
+			request.closeBeforeShow = true
+			for _, value := range items.Iterate() {
+				related, ok := value.(*interpreter.Ref)
+				if !ok || related == nil || related.Kind != metadata.KindDocument || strings.TrimSpace(related.Type) == "" {
+					return nil, fmt.Errorf("ОткрытьФормуРезультата: нужны типизированные ссылки на документы для закрытия")
+				}
+				if id, err := uuid.Parse(related.UUID); err != nil || id == uuid.Nil {
+					return nil, fmt.Errorf("ОткрытьФормуРезультата: связанный документ должен быть записан")
+				}
+				request.closeRelated = append(request.closeRelated, *related)
+			}
+		}
+		*sink = request
 		return nil, nil
 	}
 }
@@ -208,6 +231,19 @@ func (s *Server) prepareResultForm(r *http.Request, request *resultFormRequest, 
 	if err != nil {
 		return nil, err
 	}
+	closeRelated := make([]string, 0, len(request.closeRelated))
+	for _, ref := range request.closeRelated {
+		entity := s.reg.GetEntity(ref.Type)
+		if entity == nil || entity.Kind != metadata.KindDocument {
+			return nil, fmt.Errorf("ОткрытьФормуРезультата: связанный документ недоступен")
+		}
+		if strings.EqualFold(entity.Name, request.reference.Type) && strings.EqualFold(ref.UUID, request.reference.UUID) {
+			continue
+		}
+		if s.can(r, string(metadata.KindDocument), entity.Name, "read") {
+			closeRelated = append(closeRelated, "/ui/document/"+url.PathEscape(entity.Name)+"/"+ref.UUID)
+		}
+	}
 	now := time.Now()
 	owner := resultFormOwner(r)
 	token := uuid.NewString()
@@ -232,6 +268,8 @@ func (s *Server) prepareResultForm(r *http.Request, request *resultFormRequest, 
 		Token: token, URL: "/ui/processor/" + url.PathEscape(proc.Name) + "?" + resultContextQuery + "=" + token,
 		KeepSource:           request.keepSource,
 		CloseSourceOnDismiss: request.closeSourceOnDismiss,
+		CloseBeforeShow:      request.closeBeforeShow,
+		CloseRelated:         closeRelated,
 	}, nil
 }
 

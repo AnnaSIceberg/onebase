@@ -658,6 +658,36 @@ body.ob-side-dragging iframe{pointer-events:none}
     if(ev.key!=='Escape'||!resultFrames.length||ev.defaultPrevented)return;
     ev.preventDefault();ev.stopPropagation();closeResultFrame(resultFrames[resultFrames.length-1]);
   },true);
+  function closeBeforeResult(payload,url,origin,identity){
+    // Snapshot the instances. An earlier close command may already be waiting
+    // for the server; closeTab joins its promise instead of repeating it.
+    var related=Array.isArray(payload.closeRelated)?payload.closeRelated:[];
+    var recipients=tabs.filter(function(t){
+      if(t===origin)return false;
+      syncFrameURL(t);
+      return related.some(function(path){return typeof path==='string' && sameURL(t.url,path);});
+    }).map(function(t){return {tab:t,document:tabDocument(t)};});
+    var chain=Promise.resolve(true);
+    recipients.forEach(function(recipient){
+      chain=chain.then(function(allowed){
+        var t=recipient.tab;
+        if(!allowed || !frameShows(origin,identity.url,identity.token))return false;
+        if(tabs.indexOf(t)<0)return true;
+        if(!recipient.document || tabDocument(t)!==recipient.document)return false;
+        return Promise.resolve(closeTab(t,'close')).then(function(){return tabs.indexOf(t)<0;});
+      });
+    });
+    chain.then(function(allowed){
+      if(!allowed || !frameShows(origin,identity.url,identity.token))return false;
+      return closeTab(origin,'close');
+    }).then(function(){
+      if(tabs.indexOf(origin)<0 && recipients.every(function(r){return tabs.indexOf(r.tab)<0;})){
+        showResultFrame(payload,url);
+      }else{
+        releaseResult(payload.token);
+      }
+    }).catch(function(){releaseResult(payload.token);}).finally(function(){origin.resultPending=null;});
+  }
   function resultMessage(ev,d){
     var mini=resultByWindow(ev.source);
     if(mini){
@@ -680,6 +710,10 @@ body.ob-side-dragging iframe{pointer-events:none}
       return true;
     }
     origin.resultPending=payload.token;
+    if(payload.closeBeforeShow===true){
+      closeBeforeResult(payload,url,origin,{url:String(d.sourceURL||''),token:d.documentToken});
+      return true;
+    }
     if(payload.keepSource===true){
       var originIdentity=payload.closeSourceOnDismiss===true
         ? {url:String(d.sourceURL||''),token:d.documentToken} : null;
