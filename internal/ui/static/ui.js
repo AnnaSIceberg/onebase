@@ -5247,6 +5247,7 @@ function openItemPicker(payload, elementName, eventContext, request, onSelect) {
   // Ответ остаётся частью серверного диалога и после удаления последнего поля:
   // очередь запросов и накопленный выбор должны пережить пустую шапку.
   var serverMode = serverSearch || headerFields.length > 0 || searchResponse;
+  var groupField = serverSearch && cfg.groupField;
   // Конфиг.БезВыбора — окно только для просмотра: ни отметок, ни «Выбрать».
   var noSelect = !!cfg.noSelect;
   if (serverMode) {
@@ -5258,7 +5259,8 @@ function openItemPicker(payload, elementName, eventContext, request, onSelect) {
       obPickerSearch.filters = Object.create(null);
       obPickerSearch.fields = Object.create(null);
     }
-    if (searchResponse && cfg.resetChecks) {
+    var sameGroupQuery = groupField && searchResponse && request.query === obPickerSearch.appliedQuery;
+    if (searchResponse && cfg.resetChecks && !sameGroupQuery) {
       obPickerSearch.picked = {};
       obPickerSearch.order = [];
     }
@@ -5266,11 +5268,19 @@ function openItemPicker(payload, elementName, eventContext, request, onSelect) {
     // уходить в следующий Поиск/Выбор или блокировать сверку с appliedFields.
     var currentFields = Object.create(null);
     headerFields.forEach(function (f) { currentFields[f.name] = true; });
+    if (groupField) currentFields[groupField] = true;
     Object.keys(obPickerSearch.fields).forEach(function (name) {
       if (!Object.prototype.hasOwnProperty.call(currentFields, name)) delete obPickerSearch.fields[name];
     });
     obPickerSearch.appliedQuery = searchResponse ? request.query : '';
     obPickerSearch.appliedFields = Object.create(null);
+    if (groupField) {
+      var appliedGroup = searchResponse && request.fields ? request.fields[groupField] || '' : '';
+      obPickerSearch.appliedFields[groupField] = appliedGroup;
+      if (!Object.prototype.hasOwnProperty.call(obPickerSearch.fields, groupField)) {
+        obPickerSearch.fields[groupField] = appliedGroup;
+      }
+    }
     obPickerSearch.element = elementName;
     obPickerSearch.context = eventContext || null;
     search.value = obPickerSearch.query;
@@ -5396,6 +5406,53 @@ function openItemPicker(payload, elementName, eventContext, request, onSelect) {
     });
     box.appendChild(filterBar);
   }
+  function changeGroup(id) {
+    if (obPickerSearch.timer) {
+      clearTimeout(obPickerSearch.timer);
+      obPickerSearch.timer = null;
+    }
+    obPickerSearch.fields[groupField] = id;
+    obPickerSendSearch(search.value);
+  }
+  function groupButton(label, id) {
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn-sm';
+    button.textContent = label;
+    button.addEventListener('click', function () { changeGroup(id); });
+    return button;
+  }
+  if (groupField) {
+    var groupBar = document.createElement('div');
+    groupBar.setAttribute('role', 'group');
+    groupBar.setAttribute('aria-label', 'Вид справочника');
+    groupBar.style.cssText = 'display:flex;gap:6px;margin-bottom:8px';
+    var listView = groupButton('Список', '');
+    var groupsView = groupButton('Группы', 'root');
+    listView.setAttribute('aria-pressed', String(!appliedGroup));
+    groupsView.setAttribute('aria-pressed', String(!!appliedGroup));
+    listView.disabled = !appliedGroup;
+    groupsView.disabled = !!appliedGroup;
+    groupBar.appendChild(listView);
+    groupBar.appendChild(groupsView);
+    box.appendChild(groupBar);
+    if (appliedGroup) {
+      var trail = document.createElement('nav');
+      trail.setAttribute('aria-label', 'Путь группы');
+      trail.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px';
+      var path = [{value:'root', title:'Все группы'}].concat(cfg.groupPath || []);
+      path.forEach(function (entry, index) {
+        var current = index === path.length - 1;
+        var item = current ? document.createElement('span') : groupButton(entry.title, entry.value);
+        if (current) {
+          item.textContent = entry.title;
+          item.setAttribute('aria-current', 'location');
+        }
+        trail.appendChild(item);
+      });
+      box.appendChild(trail);
+    }
+  }
   box.appendChild(search);
 
   var single = !!cfg.single;
@@ -5470,6 +5527,19 @@ function openItemPicker(payload, elementName, eventContext, request, onSelect) {
       tr.className = '_ip-row-highlight';
     }
     tr._obRow = r;
+    if (groupField && r.folder) {
+      var folderCell = document.createElement('td');
+      folderCell.colSpan = cols.length + (noSelect ? 0 : 1);
+      folderCell.style.background = '#f1f5f9';
+      var folderTitle = cols.length ? (r.data || {})[cols[0].name] : '';
+      var folderButton = groupButton(folderTitle || r.id, r.id);
+      folderButton.setAttribute('data-picker-folder', '');
+      folderButton.style.fontWeight = '600';
+      folderCell.appendChild(folderButton);
+      tr.appendChild(folderCell);
+      tbody.appendChild(tr);
+      return;
+    }
     var tdCb = document.createElement('td');
     tdCb.style.textAlign = 'center';
     var cb = document.createElement('input');
@@ -5765,7 +5835,9 @@ function openItemPicker(payload, elementName, eventContext, request, onSelect) {
     if (serverSearch && (obPickerSearch.timer || obPickerSearch.inFlight ||
         obPickerSearch.pending !== null || search.value !== obPickerSearch.appliedQuery)) return;
     if (serverMode && obPickerSearch.inFlight) return;
-    var visible = Array.prototype.filter.call(tbody.rows, function (tr) { return tr.style.display !== 'none'; });
+    var visible = Array.prototype.filter.call(tbody.rows, function (tr) {
+      return tr.style.display !== 'none' && (!groupField || !tr._obRow || !tr._obRow.folder);
+    });
     if (!visible.length) return;
     var at = -1;
     for (var i = 0; i < visible.length; i++) {
@@ -5887,7 +5959,7 @@ function openItemPicker(payload, elementName, eventContext, request, onSelect) {
     // Общий гейт для Enter, двойного щелчка и кнопки: прежние строки нельзя
     // отправить с новым контекстом шапки, в том числе после ошибки обновления.
     // Проверяем также ответ с пустой шапкой: у него ещё может быть запрос в очереди.
-    if ((headerFields.length || searchResponse) && (obPickerSearch.inFlight || obPickerSearch.pending !== null ||
+    if ((headerFields.length || groupField || searchResponse) && (obPickerSearch.inFlight || obPickerSearch.pending !== null ||
         !obPickerSearch.appliedFields ||
         Object.keys(obPickerSearch.fields).length !== Object.keys(obPickerSearch.appliedFields).length ||
         Object.keys(obPickerSearch.fields).some(function (k) {
@@ -5909,6 +5981,9 @@ function openItemPicker(payload, elementName, eventContext, request, onSelect) {
         return rowObject(cb.closest('tr'));
       });
     }
+    if (groupField && !result.some(function (item) {
+      return checkedRows().some(function (cb) { return cb.closest('tr').getAttribute('data-id') === item.id; });
+    })) return;
     obPickerForget();
     modal.remove();
     if (onSelect) {
