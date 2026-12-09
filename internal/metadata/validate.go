@@ -211,6 +211,11 @@ func Validate(entities []*Entity, enums []*Enum) error {
 		if err := validateListFilters(e); err != nil {
 			return err
 		}
+		for _, name := range e.ListColumnExclude {
+			if findEntityFieldFold(e, name) == nil {
+				return fmt.Errorf("entity %s: list_column_exclude references unknown field %s", e.Name, name)
+			}
+		}
 		if err := validateSearchFields(e); err != nil {
 			return err
 		}

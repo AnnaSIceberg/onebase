@@ -168,13 +168,14 @@ type rawEntity struct {
 	// ChoiceShowDeleted — choice_show_deleted (см. Entity.ChoiceShowDeleted).
 	ChoiceShowDeleted *bool `yaml:"choice_show_deleted"`
 	// ChoiceRowStyle — choice_row_style (см. Entity.ChoiceRowStyle).
-	ChoiceRowStyle *rawChoiceRowStyle `yaml:"choice_row_style"`
-	ChoiceLabel    *ChoiceLabel       `yaml:"choice_label"`
-	ListMode       string             `yaml:"list_mode"`
-	ListRefreshOn  []string           `yaml:"list_refresh_on"`
-	ListFilters    []string           `yaml:"list_filters"`
-	NotifyChanges  bool               `yaml:"notify_changes"`
-	AllowCopy      *bool              `yaml:"allow_copy"`
+	ChoiceRowStyle    *rawChoiceRowStyle  `yaml:"choice_row_style"`
+	ChoiceLabel       *ChoiceLabel        `yaml:"choice_label"`
+	ListMode          string              `yaml:"list_mode"`
+	ListRefreshOn     []string            `yaml:"list_refresh_on"`
+	ListFilters       []string            `yaml:"list_filters"`
+	ListColumnExclude map[string][]string `yaml:"list_column_exclude"`
+	NotifyChanges     bool                `yaml:"notify_changes"`
+	AllowCopy         *bool               `yaml:"allow_copy"`
 	// InteractiveCreate — указатель: отсутствие ключа значит «можно».
 	InteractiveCreate     *bool           `yaml:"interactive_create"`
 	LinkedListCreateRoles []string        `yaml:"linked_list_create_roles"`
@@ -307,6 +308,9 @@ func LoadFile(path string, kind Kind) (*Entity, error) {
 	e.LinkedListCreateRoles = raw.LinkedListCreateRoles
 	e.NoCopy = raw.AllowCopy != nil && !*raw.AllowCopy
 	e.ListFilters = trimStringList(raw.ListFilters)
+	for _, group := range raw.ListColumnExclude {
+		e.ListColumnExclude = append(e.ListColumnExclude, trimStringList(group)...)
+	}
 	e.AudioPlayer = raw.AudioPlayer
 	e.RecordImages = raw.RecordImages
 	e.AttachmentAccessHook = strings.TrimSpace(raw.AttachmentAccessHook)

@@ -26,9 +26,8 @@ func listCellFilters(row map[string]any, cols []metadata.Field) []listCellFilter
 }
 
 // Save visible, unmasked scalar values before references become labels.
-func (s *Server) captureListCellFilters(ctx context.Context, entity *metadata.Entity, rows []map[string]any) {
+func (s *Server) captureListCellFilters(ctx context.Context, entity *metadata.Entity, rows []map[string]any, columns []metadata.Field) {
 	decisions := s.fieldDecisions(ctx, entity)
-	columns := resolveListColumns(entity)
 	filterFields := make([]metadata.Field, 0, len(columns))
 	for _, field := range columns {
 		if d, ok := fieldDecisionByName(decisions, field.Name); ok && d.Masked() {
