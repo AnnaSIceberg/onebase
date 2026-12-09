@@ -163,3 +163,11 @@ func TestMD5BytesPreservesBinaryData(t *testing.T) {
 		}
 	}
 }
+
+func TestSHA256StringUsesUTF8(t *testing.T) {
+	for _, name := range []string{"хешsha256", "sha256"} {
+		if got := callB(t, name, "Привет"); got != "dd679c0b9fd408a04148aa7d30c9df393f67b7227f65693fffe0ed6d0f0ade59" {
+			t.Errorf("%s = %q", name, got)
+		}
+	}
+}

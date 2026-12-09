@@ -2,6 +2,7 @@ package interpreter
 
 import (
 	"crypto/md5" //nolint:gosec // G501: compatibility checksum for file exchange.
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"math"
@@ -82,6 +83,8 @@ func init() {
 	// Base64Строка(текст) → base64 от UTF-8 байт; Base64Значение(base64) → текст.
 	builtins["base64строка"] = base64EncodeFn
 	builtins["base64string"] = base64EncodeFn
+	builtins["хешsha256"] = sha256StringFn
+	builtins["sha256"] = sha256StringFn
 	builtins["base64значение"] = base64DecodeFn
 	builtins["base64value"] = base64DecodeFn
 	builtins["md5данных"] = md5BytesFn
@@ -270,5 +273,10 @@ func base64DecodeFn(args []any, _ string, _ int) (any, error) {
 // md5BytesFn hashes the raw bytes retained by DSL strings, including binary HTTP bodies.
 func md5BytesFn(args []any, _ string, _ int) (any, error) {
 	sum := md5.Sum([]byte(strArg(args, 0))) //nolint:gosec // G401: legacy file-integrity format.
+	return hex.EncodeToString(sum[:]), nil
+}
+
+func sha256StringFn(args []any, _ string, _ int) (any, error) {
+	sum := sha256.Sum256([]byte(strArg(args, 0)))
 	return hex.EncodeToString(sum[:]), nil
 }
