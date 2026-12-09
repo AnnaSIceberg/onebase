@@ -7988,6 +7988,9 @@ window.onebaseDevice = {
       if (kind === 'report' && (run === true || run === 'true')) q.push('__run=1');
       return q.length ? path + '?' + q.join('&') : path;
     }
+    if (kind === 'document-history' && id) {
+      return '/ui/document/' + encodeURIComponent(String(ent).toLowerCase()) + '/' + encodeURIComponent(String(id)) + '/history';
+    }
     var base = '/ui/' + kind + '/' + encodeURIComponent(String(ent).toLowerCase());
     if (id) {
       var url = base + '/' + encodeURIComponent(String(id));
