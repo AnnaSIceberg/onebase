@@ -101,3 +101,27 @@ func TestUserCardPublicCheckRejectsNullSource(t *testing.T) {
 		}
 	})
 }
+
+func TestUserCardPublicDescribeResolvesLatestInfoRegister(t *testing.T) {
+	dir := cardCheckFixture(t, "{user_card: {catalog: сотрудник, account_field: учётка, latest_inforeg: {name: отделысотрудников, dimension: сотрудник, field: филиал}}}", false, "reference:Отдел")
+	writeProcrunFixture(t, dir, "catalogs/Отдел.yaml", "name: Отдел\nfields:\n  - {name: Наименование, type: string}\n")
+	writeProcrunFixture(t, dir, "inforegs/ОтделыСотрудников.yaml", "name: ОтделыСотрудников\nperiodic: true\ndimensions:\n  - {name: Сотрудник, type: 'reference:Сотрудник'}\nresources:\n  - {name: Филиал, type: 'reference:Отдел'}\n")
+
+	out, err := captureStdout(t, func() error {
+		_, err := executeRootArgs(t, "describe", "--project", dir)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`"latest_inforeg": {`,
+		`"name": "ОтделыСотрудников"`,
+		`"dimension": "Сотрудник"`,
+		`"field": "Филиал"`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("describe output lacks %s", want)
+		}
+	}
+}
