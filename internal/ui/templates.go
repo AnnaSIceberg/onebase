@@ -3037,7 +3037,8 @@ const tplList = `
 
 {{define "entity-command"}}
 <span class="entity-command" title="{{.Title}}"{{if .ListCommand}} data-ob-list-command="{{.ListCommand}}" data-ob-command-denied="{{if not .Allowed}}1{{end}}" data-ob-command-label="{{.Label}}"{{end}}>
-  {{if and .Href .Allowed}}<a class="btn btn-command {{.Class}}" href="{{.Href}}" aria-label="{{.Label}}"{{if .Create}} data-ob-list-create aria-keyshortcuts="Insert"{{end}}>{{lucideIcon .Icon}}</a>
+  {{if and .Create .Allowed .CreateNotice}}<button type="button" class="btn btn-command {{.Class}}" aria-label="{{.Label}}" data-ob-list-create data-ob-standalone-create-notice aria-keyshortcuts="Insert">{{lucideIcon .Icon}}</button>
+  {{else if and .Href .Allowed}}<a class="btn btn-command {{.Class}}" href="{{.Href}}" aria-label="{{.Label}}"{{if .Create}} data-ob-list-create aria-keyshortcuts="Insert"{{end}}>{{lucideIcon .Icon}}</a>
   {{else}}<button class="btn btn-command {{.Class}}" aria-label="{{.Label}}"{{if and .Name .Allowed}} name="{{.Name}}" value="{{.Value}}"{{end}}{{if .Form}} type="submit" form="{{.Form}}"{{else}} type="button"{{end}}{{if or (not .Allowed) .ListCommand}} disabled{{else}}{{template "managed-write-action" .WriteActionsReadOnly}}{{end}}>{{lucideIcon .Icon}}</button>{{end}}
 </span>
 {{end}}
@@ -3102,13 +3103,19 @@ const tplList = `
 {{/* Колонки списка с «Настройкой списка» пользователя; без неё — как в конфигурации. */}}
 {{$listCols := .ListColumns}}{{if not $listCols}}{{$listCols = defaultListColumns .Entity}}{{end}}
 <main class="main-list ob-entity-list{{if not .LegacyEntityUI}} ob-compact-list-header{{end}}{{if or .StreamDir (and .TreeView .ListWrapColumns)}} ob-stream-main{{end}}{{if .Cfg.UIEnhancements}} ob-list-panels{{end}}"{{if .Cfg.UIEnhancements}} data-ob-list-panel-scope="{{.ListPanelScope}}"{{end}}>
+{{if and .CanCreate .StandaloneCreateNotice}}
+<dialog id="ob-standalone-create-notice" aria-labelledby="ob-standalone-create-notice-label">
+  <p id="ob-standalone-create-notice-label">{{.StandaloneCreateNotice}}</p>
+  <form method="dialog"><button class="btn btn-primary" autofocus>{{t .Lang "ОК"}}</button></form>
+</dialog>
+{{end}}
 {{if not .LegacyEntityUI}}<h2>{{or .LinkedDocumentListTitle (.Entity.DisplayName $.Lang)}}</h2>{{end}}
 <div class="row-top{{if not .LegacyEntityUI}} ob-list-header{{end}}">
   {{if .LegacyEntityUI}}<h2>{{or .LinkedDocumentListTitle (.Entity.DisplayName $.Lang)}}</h2>{{else}}
   <div class="entity-command-group" role="group" aria-label="{{t .Lang "Действия"}}">
     {{$newURL := or .LinkedDocumentListCreateURL (printf "/ui/%s/%s/new%s" (lower (str .Entity.Kind)) (lower .Entity.Name) (listURL nil "parent" (str .ParentStr) "subsystem" (str .CurrentSubsystem) "_list_create" "1"))}}
     {{$create := t .Lang "Создать"}}{{if .LinkedDocumentListTitle}}{{$create = t .Lang "Добавить"}}{{end}}
-    {{template "entity-command" (dict "Icon" "plus" "Class" "btn-command-create" "Create" true "Href" $newURL "Allowed" .CanCreate "Label" $create "Title" (or (and .CanCreate $create) (t .Lang "Недостаточно прав")))}}
+    {{template "entity-command" (dict "Icon" "plus" "Class" "btn-command-create" "Create" true "CreateNotice" .StandaloneCreateNotice "Href" $newURL "Allowed" .CanCreate "Label" $create "Title" (or (and .CanCreate $create) (t .Lang "Недостаточно прав")))}}
     {{if .LinkedDocumentListTitle}}
       {{template "entity-command" (dict "Icon" "file-text" "ListCommand" "open" "Allowed" true "Label" (t .Lang "Открыть") "Title" (t .Lang "Сначала выберите строку списка"))}}
       {{template "entity-command" (dict "Icon" "list" "ListCommand" "hierarchy" "Allowed" true "Label" (t .Lang "Структура подчинённости") "Title" (t .Lang "Сначала выберите строку списка"))}}
@@ -3165,7 +3172,7 @@ const tplList = `
       <a class="btn btn-secondary" href="/ui/{{lower (str .Entity.Kind)}}/{{lower .Entity.Name}}/new?is_folder=true{{if .ParentStr}}&parent={{.ParentStr}}{{end}}">{{t $.Lang "📁 Группа"}}</a>
       {{end}}
     {{else}}
-      {{if and .LegacyEntityUI .CanCreate}}<a class="btn btn-primary" data-ob-list-create title="Insert" aria-keyshortcuts="Insert" href="/ui/{{lower (str .Entity.Kind)}}/{{lower .Entity.Name}}/new{{if $.CurrentSubsystem}}?subsystem={{$.CurrentSubsystem}}{{end}}">{{t $.Lang "+ Создать"}}</a>{{end}}
+      {{if and .LegacyEntityUI .CanCreate}}{{if .StandaloneCreateNotice}}<button class="btn btn-primary" type="button" data-ob-list-create data-ob-standalone-create-notice aria-keyshortcuts="Insert">{{t $.Lang "+ Создать"}}</button>{{else}}<a class="btn btn-primary" data-ob-list-create title="Insert" aria-keyshortcuts="Insert" href="/ui/{{lower (str .Entity.Kind)}}/{{lower .Entity.Name}}/new{{if $.CurrentSubsystem}}?subsystem={{$.CurrentSubsystem}}{{end}}">{{t $.Lang "+ Создать"}}</a>{{end}}{{end}}
     {{end}}
     {{/* На свежем списке строка не выбрана — кнопка приходит с сервера уже
          приглушённой, дальше её состояние ведёт ui.js по выделению. */}}
@@ -3388,7 +3395,7 @@ const tplList = `
 </tbody></table>
 </div>
 {{else}}
-<p class="empty">{{t $.Lang "Записей нет"}}{{if and $.LegacyEntityUI $.CanCreate}} — <a href="/ui/{{lower (str .Entity.Kind)}}/{{lower .Entity.Name}}/new">{{t $.Lang "создать первую"}}</a>{{end}}</p>
+<p class="empty">{{t $.Lang "Записей нет"}}{{if and $.LegacyEntityUI $.CanCreate (not $.StandaloneCreateNotice)}} — <a href="/ui/{{lower (str .Entity.Kind)}}/{{lower .Entity.Name}}/new">{{t $.Lang "создать первую"}}</a>{{end}}</p>
 {{end}}
 {{else if .TilesView}}
 {{/* ===== TILES VIEW (плитка) ===== */}}
@@ -3436,7 +3443,7 @@ const tplList = `
 </div>{{end}}
 </div>
 {{else}}
-<p class="empty">{{if .Params.Search}}{{t $.Lang "Ничего не найдено по запросу"}} «{{.Params.Search}}» — <a href="{{listURL $.Query "q" ""}}">{{t $.Lang "сбросить поиск"}}</a>{{else}}{{t $.Lang "Записей нет"}}{{if and $.LegacyEntityUI $.CanCreate}} — <a href="/ui/{{lower (str .Entity.Kind)}}/{{lower .Entity.Name}}/new">{{t $.Lang "создать первую"}}</a>{{end}}{{end}}</p>
+<p class="empty">{{if .Params.Search}}{{t $.Lang "Ничего не найдено по запросу"}} «{{.Params.Search}}» — <a href="{{listURL $.Query "q" ""}}">{{t $.Lang "сбросить поиск"}}</a>{{else}}{{t $.Lang "Записей нет"}}{{if and $.LegacyEntityUI $.CanCreate (not $.StandaloneCreateNotice)}} — <a href="/ui/{{lower (str .Entity.Kind)}}/{{lower .Entity.Name}}/new">{{t $.Lang "создать первую"}}</a>{{end}}{{end}}</p>
 {{end}}
 {{else}}
 {{/* ===== LIST VIEW (default) ===== */}}
@@ -3508,7 +3515,7 @@ const tplList = `
 </tbody></table>
 </div>
 {{else}}
-<p class="empty">{{if .Params.Search}}{{t $.Lang "Ничего не найдено по запросу"}} «{{.Params.Search}}» — <a href="{{listURL $.Query "q" ""}}">{{t $.Lang "сбросить поиск"}}</a>{{else}}{{t $.Lang "Записей нет"}}{{if and $.LegacyEntityUI $.CanCreate}} — <a href="/ui/{{lower (str .Entity.Kind)}}/{{lower .Entity.Name}}/new">{{t $.Lang "создать первую"}}</a>{{end}}{{end}}</p>
+<p class="empty">{{if .Params.Search}}{{t $.Lang "Ничего не найдено по запросу"}} «{{.Params.Search}}» — <a href="{{listURL $.Query "q" ""}}">{{t $.Lang "сбросить поиск"}}</a>{{else}}{{t $.Lang "Записей нет"}}{{if and $.LegacyEntityUI $.CanCreate (not $.StandaloneCreateNotice)}} — <a href="/ui/{{lower (str .Entity.Kind)}}/{{lower .Entity.Name}}/new">{{t $.Lang "создать первую"}}</a>{{end}}{{end}}</p>
 {{end}}
 {{end}}
 </div>
