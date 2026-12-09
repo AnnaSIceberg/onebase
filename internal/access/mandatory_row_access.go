@@ -11,6 +11,28 @@ import (
 )
 
 type mandatoryReadExceptionKey struct{}
+type mandatoryReadEnforcementKey struct{}
+
+// WithMandatoryReadEnforcement opts a trusted report into project row scope
+// for the listed roles, including roles exempt in ordinary application use.
+func WithMandatoryReadEnforcement(ctx context.Context, roles []string) context.Context {
+	user := auth.UserFromContext(ctx)
+	if user == nil || user.IsAdmin || user.ID == "" || !user.HasAnyRole(roles) {
+		if ctx.Value(mandatoryReadEnforcementKey{}) != nil {
+			return context.WithValue(ctx, mandatoryReadEnforcementKey{}, "")
+		}
+		return ctx
+	}
+	return context.WithValue(ctx, mandatoryReadEnforcementKey{}, user.ID)
+}
+
+func mandatoryReadEnforced(ctx context.Context, u *auth.User) bool {
+	if ctx == nil || u == nil || u.IsAdmin {
+		return false
+	}
+	id, _ := ctx.Value(mandatoryReadEnforcementKey{}).(string)
+	return id != "" && id == u.ID
+}
 
 // WithMandatoryReadException applies a trusted configuration entry point's
 // exception to the current actor. Ordinary ACL and row rules still apply.
@@ -43,16 +65,21 @@ func mandatoryRowAccess(lookup EntityLookup) *auth.MandatoryRowAccess {
 }
 
 func HasMandatoryRowPolicy(u *auth.User, lookup EntityLookup, kind, entity, op string) bool {
+	return hasMandatoryRowPolicy(context.Background(), u, lookup, kind, entity, op)
+}
+
+func hasMandatoryRowPolicy(ctx context.Context, u *auth.User, lookup EntityLookup, kind, entity, op string) bool {
 	config := mandatoryRowAccess(lookup)
-	if !config.AppliesTo(u) {
+	enforced := op == "read" && config.IsEnabled() && mandatoryReadEnforced(ctx, u)
+	if !enforced && !config.AppliesTo(u) {
 		return false
 	}
-	_, ok := configuredMandatoryPolicy(config, u, kind, entity, op)
+	_, ok := configuredMandatoryPolicy(config, u, kind, entity, op, enforced)
 	return ok
 }
 
-func configuredMandatoryPolicy(config *auth.MandatoryRowAccess, u *auth.User, kind, entity, op string) (auth.RowPolicy, bool) {
-	if kind == "catalog" && op == "read" && u != nil {
+func configuredMandatoryPolicy(config *auth.MandatoryRowAccess, u *auth.User, kind, entity, op string, enforced bool) (auth.RowPolicy, bool) {
+	if !enforced && kind == "catalog" && op == "read" && u != nil {
 		for _, name := range config.CatalogReadExceptRoles[entity] {
 			for _, role := range u.Roles {
 				if role != nil && strings.EqualFold(role.Name, name) && auth.PermissionHas(role.Permissions, kind, entity, op) {
@@ -67,10 +94,14 @@ func configuredMandatoryPolicy(config *auth.MandatoryRowAccess, u *auth.User, ki
 // MandatoryRowAccessApplies reports whether the actor is subject to the
 // configured mandatory scope, including the live service-card exception.
 func MandatoryRowAccessApplies(ctx context.Context, u *auth.User, dc DecisionContext) (bool, error) {
+	config := mandatoryRowAccess(dc.Lookup)
+	if config.IsEnabled() && mandatoryReadEnforced(ctx, u) {
+		return true, nil
+	}
 	if mandatoryReadExcepted(ctx, u) {
 		return false, nil
 	}
-	return mandatoryRowAccessApplies(ctx, u, mandatoryRowAccess(dc.Lookup), dc)
+	return mandatoryRowAccessApplies(ctx, u, config, dc)
 }
 
 func mandatoryRowAccessApplies(ctx context.Context, u *auth.User, config *auth.MandatoryRowAccess, dc DecisionContext) (bool, error) {
@@ -104,25 +135,27 @@ func serviceAccount(ctx context.Context, u *auth.User, src *auth.UserCardSource,
 }
 
 func applyMandatoryRowAccess(ctx context.Context, u *auth.User, kind, entity, op string, meta *metadata.Entity, dc DecisionContext, base Decision) (Decision, error) {
-	// Query guards can call this helper for a source without ordinary read
-	// permission. Keep the mandatory predicate for those sources.
-	if op == "read" && mandatoryReadExcepted(ctx, u) && u.Has(kind, entity, op) {
-		return base, nil
-	}
 	config := mandatoryRowAccess(dc.Lookup)
-	if config == nil {
+	if !config.IsEnabled() {
 		return base, nil
 	}
-	policy, ok := configuredMandatoryPolicy(config, u, kind, entity, op)
+	enforced := op == "read" && mandatoryReadEnforced(ctx, u)
+	// Preserve the scope for fixed-query sources without an ordinary grant.
+	if !enforced && op == "read" && mandatoryReadExcepted(ctx, u) && u.Has(kind, entity, op) {
+		return base, nil
+	}
+	policy, ok := configuredMandatoryPolicy(config, u, kind, entity, op, enforced)
 	if !ok {
 		return base, nil
 	}
-	applies, err := mandatoryRowAccessApplies(ctx, u, config, dc)
-	if err != nil {
-		return Decision{}, err
-	}
-	if !applies {
-		return base, nil
+	if !enforced {
+		applies, err := mandatoryRowAccessApplies(ctx, u, config, dc)
+		if err != nil {
+			return Decision{}, err
+		}
+		if !applies {
+			return base, nil
+		}
 	}
 	prepared, missing, err := prepareCardPolicy(ctx, policy, u, meta, dc, false)
 	if err != nil {
@@ -130,10 +163,11 @@ func applyMandatoryRowAccess(ctx context.Context, u *auth.User, kind, entity, op
 	}
 	predicate := storage.Predicate{Deny: true}
 	if !missing {
-		predicate, err = compilePolicy(prepared, u, meta, dc.Lookup, rowLinkCompiler(ctx, u, dc, meta, op, false))
+		compiled, err := compilePolicy(prepared, u, meta, dc.Lookup, rowLinkCompiler(ctx, u, dc, meta, op, false))
 		if err != nil {
 			return Decision{}, err
 		}
+		predicate = compiled
 	}
 	if base.Predicate != nil {
 		predicate = storage.Predicate{All: []storage.Predicate{*base.Predicate, predicate}}

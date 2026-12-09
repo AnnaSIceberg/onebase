@@ -224,6 +224,55 @@ func TestMandatoryReadExceptionKeepsOrdinaryPermissions(t *testing.T) {
 	}
 }
 
+func TestMandatoryReportEnforcementDoesNotChangeOrdinaryAccess(t *testing.T) {
+	doc := &metadata.Entity{Name: "Invoice", Kind: metadata.KindDocument, Fields: []metadata.Field{
+		{Name: "Direction", Type: metadata.FieldTypeString},
+	}}
+	scope := &auth.MandatoryRowAccess{
+		ExceptRoles: []string{"Finance"},
+		Rules: auth.RowAccess{Documents: map[string]auth.RowPolicies{
+			doc.Name: {"read": {Field: "Direction", Op: "eq", Value: auth.RowValue{Literal: "assigned"}}},
+		}},
+	}
+	dc := DecisionContext{Lookup: scopedLookup{
+		entities: map[string]*metadata.Entity{doc.Name: doc},
+		scope:    scope,
+	}}
+	finance := &auth.Role{Name: "Finance", Permissions: auth.Permission{Documents: map[string][]string{
+		doc.Name: {"read", "write"},
+	}}}
+	actor := &auth.User{ID: "ledger", Roles: []*auth.Role{finance}}
+	ctx := auth.ContextWithUser(context.Background(), actor)
+	report := WithMandatoryReadEnforcement(ctx, []string{"Finance"})
+	report = WithMandatoryReadException(report, []string{"Finance"})
+	for _, tc := range []struct {
+		name         string
+		ctx          context.Context
+		op           string
+		unrestricted bool
+	}{
+		{"ordinary reads already use the configured exemption", ctx, "read", true},
+		{"report reads require the project predicate", report, "read", false},
+		{"report context can be cleared", WithMandatoryReadEnforcement(report, nil), "read", true},
+		{"writes keep ordinary access", report, "write", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := DecideWithContext(tc.ctx, actor, "document", doc.Name, tc.op, doc, dc)
+			if err != nil || !got.Allowed || got.Unrestricted != tc.unrestricted {
+				t.Fatalf("got %+v, %v", got, err)
+			}
+		})
+	}
+	filters, err := QueryRowFiltersWithContext(report, actor, []*metadata.Entity{doc}, nil, nil, nil, dc)
+	if err != nil || len(filters) != 1 {
+		t.Fatalf("report query lost its mandatory predicate: %v, %v", filters, err)
+	}
+	scope.Enabled = new(bool)
+	if got, err := DecideWithContext(report, actor, "document", doc.Name, "read", doc, dc); err != nil || !got.Unrestricted {
+		t.Fatalf("project switch did not disable row filtering: %+v, %v", got, err)
+	}
+}
+
 func TestProjectedUserCardReferenceFallback(t *testing.T) {
 	branch := &metadata.Entity{Name: "Branch", Kind: metadata.KindCatalog, Fields: []metadata.Field{
 		{Name: "Classifier", RefEntity: "Branch", Type: metadata.FieldType("reference:Branch")},
