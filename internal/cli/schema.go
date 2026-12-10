@@ -237,8 +237,9 @@ func allSchemas() map[string]map[string]any {
 					"copy_reference": boolSchema("Подставить ссылку из реквизита карточки в параметр того же типа"),
 				},
 			},
-			"options":    arrayOf(stringSchema("Значение")),
-			"period_end": boolSchema("Для date и календарного ввода datetime — использовать конец выбранного дня (23:59:59)"),
+			"options":              arrayOf(stringSchema("Значение")),
+			"period_end":           boolSchema("Для date и календарного ввода datetime — использовать конец выбранного дня (23:59:59)"),
+			"period_end_exclusive": boolSchema("Для date — полночь после выбранного дня, для условия Дата < &Конец"),
 			"enhanced": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
 				"date_only": boolSchema("Календарь для string или datetime вне ролей с прежним интерфейсом"),
 			}},
@@ -573,6 +574,7 @@ func allSchemas() map[string]map[string]any {
 			"required":             []string{"name"},
 			"additionalProperties": true,
 			"properties": map[string]any{
+				"calendar_timezone":           stringSchema("Часовой пояс IANA для календаря отчёта и вывода дат компоновки"),
 				"tabular_view_cells":          map[string]any{"type": "integer", "minimum": 100000, "maximum": 250000, "description": "Предел ячеек табличного результата встроенного отчёта, 100000 по умолчанию"},
 				"fixed_query_internal_fields": arrayOf(stringSchema("Поле встроенного запроса для внутреннего расчёта без раскрытия: kind:Объект.Поле")),
 				"fixed_query_source_read": map[string]any{
