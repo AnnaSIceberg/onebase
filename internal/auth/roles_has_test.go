@@ -129,3 +129,19 @@ func TestUserAllowsAIDataAccess(t *testing.T) {
 		t.Fatal("role-level ai_data_access must be allowed")
 	}
 }
+func TestInfoRegisterUpdateGrantDoesNotEnableUpsert(t *testing.T) {
+	const register = "А_НастройкиКатегорийМастеровKPI"
+	u := &User{Roles: []*Role{{
+		Permissions: Permission{InfoRegs: map[string][]string{register: {"read", "update"}}},
+	}}}
+	for _, op := range []string{"read", "update"} {
+		if !u.Has("inforeg", register, op) {
+			t.Errorf("missing explicit %s permission", op)
+		}
+	}
+	for _, op := range []string{"write", "create", "delete"} {
+		if u.Has("inforeg", register, op) {
+			t.Errorf("update unexpectedly grants %s", op)
+		}
+	}
+}
