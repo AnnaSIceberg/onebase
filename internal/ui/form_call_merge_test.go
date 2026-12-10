@@ -28,6 +28,7 @@ func TestOperatorCallCloseReconcilesConcurrentEdits(t *testing.T) {
 		wrongProof      bool
 		leaveOpen       bool
 		loadedReceipt   bool
+		receiptOnly     bool
 		derivedReceipt  bool
 		operatorEdit    string
 	}{
@@ -36,6 +37,7 @@ func TestOperatorCallCloseReconcilesConcurrentEdits(t *testing.T) {
 		{name: "close handler writes", mode: "discard"},
 		{name: "save with loaded receipt then service update", mode: "save", loadedReceipt: true},
 		{name: "discard with loaded receipt then service update", mode: "discard", loadedReceipt: true},
+		{name: "programmatic close with only a receipt write", mode: "discard", loadedReceipt: true, receiptOnly: true},
 		{name: "competing business edit", mode: "save", concurrentEdit: true},
 		{name: "receipt recalculates derived fields", mode: "save", derivedReceipt: true},
 		{name: "second operator saves a different field before receipt", mode: "save", operatorEdit: "Реклама", disjointEdit: true},
@@ -93,6 +95,14 @@ func TestOperatorCallCloseReconcilesConcurrentEdits(t *testing.T) {
 Звонок.НомерВ1С = "Квитанция из закрытия";
 Звонок.Записать();
 Отказ = Истина;
+КонецПроцедуры`)
+			}
+
+			if tc.receiptOnly {
+				entity.Forms[0].ProgramAST = mustParse(t, `Процедура ПроверитьЗакрытие(Отказ)
+Звонок = Объект.Ссылка.ПолучитьОбъект();
+Звонок.НомерВ1С = "Квитанция из закрытия";
+Звонок.Записать();
 КонецПроцедуры`)
 			}
 
@@ -214,6 +224,9 @@ func TestOperatorCallCloseReconcilesConcurrentEdits(t *testing.T) {
 			body.Set("_id", id.String())
 			body.Set("_version", strconv.FormatInt(oldVersion, 10))
 			body.Set("_close_mode", tc.mode)
+			if tc.receiptOnly {
+				body.Set("_close_reason", "programmatic")
+			}
 			body.Set(callFormProofField, proof[1])
 			if tc.wrongProof {
 				body.Set(callFormProofField, strings.Repeat("0", 64))
@@ -241,7 +254,7 @@ func TestOperatorCallCloseReconcilesConcurrentEdits(t *testing.T) {
 						t.Fatalf("response version %d differs from persisted version %d", result.Version, persistedEntityVersion(saved))
 					}
 				}
-				if closeResponse.Code != http.StatusOK || result.Close == nil || result.Close.Allowed || !result.Close.Saved ||
+				if closeResponse.Code != http.StatusOK || result.Close == nil || result.Close.Allowed != tc.receiptOnly || !result.Close.Saved ||
 					result.Version <= oldVersion || !strings.HasPrefix(result.CallFormBusinessProof, callFieldProofPrefix) {
 					t.Fatalf("the open card must receive proof of its saved version: status=%d saved=%t version=%d proof=%t",
 						closeResponse.Code, result.Close != nil && result.Close.Saved, result.Version, result.CallFormBusinessProof != "")
@@ -249,12 +262,18 @@ func TestOperatorCallCloseReconcilesConcurrentEdits(t *testing.T) {
 				if tc.loadedReceipt {
 					second["НомерВ1С"] = "Квитанция из закрытия"
 				}
-				second["Комментарий"] = "Правка оператора"
+				if !tc.receiptOnly {
+					second["Комментарий"] = "Правка оператора"
+				}
 				second["ИдЗаписи"] = "later recording"
 				if err := srv.store.Upsert(ctx, entity.Name, id, second, entity); err != nil {
 					t.Fatal(err)
 				}
 				body.Set("_close_intent_id", uuid.NewString())
+				if tc.receiptOnly {
+					body.Set("_close_mode", "save")
+					body.Set("_close_reason", "cross")
+				}
 				body.Set("_version", strconv.FormatInt(result.Version, 10))
 				body.Set(callFormProofField, result.CallFormBusinessProof)
 				body.Set("Комментарий", "Вторая правка")

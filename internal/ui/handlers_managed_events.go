@@ -1675,7 +1675,7 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 			// merge proof still describes the earlier commit.
 			if callMerge != nil && !hasBidReceipt(entity) &&
 				(finalVersion != closeInv.version || finalVersion != callMerge.savedVersion) &&
-				callMerge.acceptsCommitted(liveCtx, finalPersisted, false) {
+				callMerge.acceptsClosingCommit(liveCtx, finalPersisted) {
 				closeInv.version = callMerge.savedVersion
 			}
 			// A newer token needs proof that the business state still matches.

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -309,6 +310,34 @@ func (m *callFormMerge) acceptsCommitted(ctx context.Context, row map[string]any
 		m.savedDigest = digest
 	}
 	m.savedVersion = persistedEntityVersion(row)
+	return true
+}
+
+func (m *callFormMerge) acceptsClosingCommit(ctx context.Context, row map[string]any) bool {
+	if m == nil {
+		return false
+	}
+	if m.savedDigest != "" {
+		return m.acceptsCommitted(ctx, row, false)
+	}
+
+	// A programmatic close can persist only through a separately loaded DSL
+	// object (for example, when it applies a 1C receipt). In that case the
+	// form never registered a save. Renew its proof only if the signed opening
+	// snapshot still matches the authoritative business fields and table parts.
+	if len(m.opening.tags) == 0 {
+		return false
+	}
+	tables := m.server.storedCallTables(ctx, m.entity, m.id)
+	digest, ok := callBusinessDigest(m.entity, row, tables)
+	if !ok {
+		return false
+	}
+	snapshot := m.server.newCallFieldSnapshot(m.entity, m.id, row, tables, digest)
+	if !bytes.Equal(snapshot.tags, m.opening.tags) {
+		return false
+	}
+	m.savedFields, m.savedDigest, m.savedVersion = snapshot, digest, persistedEntityVersion(row)
 	return true
 }
 
