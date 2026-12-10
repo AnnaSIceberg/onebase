@@ -20,11 +20,13 @@ import (
 	"github.com/ivantit66/onebase/internal/access"
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/dsl/interpreter"
+	"github.com/ivantit66/onebase/internal/format1c"
 	"github.com/ivantit66/onebase/internal/metadata"
 	reportpkg "github.com/ivantit66/onebase/internal/report"
 	"github.com/ivantit66/onebase/internal/richtext"
 	"github.com/ivantit66/onebase/internal/runtime"
 	"github.com/ivantit66/onebase/internal/sheet"
+	"github.com/ivantit66/onebase/internal/storage"
 	"github.com/shopspring/decimal"
 )
 
@@ -632,6 +634,37 @@ func (s *Server) buildTabularReportDocument(r *http.Request, rep *reportpkg.Repo
 	return tabularReportDocument{}, fmt.Errorf("процедура должна возвращать ТабличныйДокумент или книгу")
 }
 
+// reportDateText formats an instant in the report's calendar, independently of
+// the process and database time zones.
+func reportDateText(location *time.Location) interpreter.BuiltinFunc {
+	return func(args []any, _ string, _ int) (any, error) {
+		if len(args) != 1 {
+			return nil, errors.New("ДатаОтчетаСтрокой: ожидается одна дата")
+		}
+		var stamp time.Time
+		switch value := args[0].(type) {
+		case nil:
+			return "", nil
+		case time.Time:
+			stamp = value
+		case string:
+			if value == "" {
+				return "", nil
+			}
+			var valid bool
+			if stamp, valid = storage.ParseRegPeriod(value); !valid {
+				return nil, errors.New("ДатаОтчетаСтрокой: некорректная дата")
+			}
+		default:
+			return nil, errors.New("ДатаОтчетаСтрокой: некорректная дата")
+		}
+		if stamp.IsZero() || stamp.Year() <= 1 {
+			return "", nil
+		}
+		return format1c.DateTime(stamp.In(location)), nil
+	}
+}
+
 func (s *Server) executeReportResult(r *http.Request, rep *reportpkg.Report, procedure string, params map[string]any, rows []map[string]any) (any, error) {
 	if _, filtered := r.Context().Value(reportSourceFilterKey{}).(*reportSourceFilterState); filtered {
 		// Filtered SQL inputs do not prove the returned document's lineage.
@@ -653,6 +686,7 @@ func (s *Server) executeReportResult(r *http.Request, rep *reportpkg.Report, pro
 	for name, fn := range interpreter.NewSpreadsheetFunctions() {
 		vars[name] = fn
 	}
+	vars["ДатаОтчетаСтрокой"] = reportDateText(rep.CalendarLocation())
 	vars["Параметры"] = &interpreter.MapThis{M: params}
 	resultRows := &interpreter.Array{}
 	for _, row := range rows {
