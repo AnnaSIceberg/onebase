@@ -1267,10 +1267,10 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if action == "post_and_close" {
-			http.Redirect(w, r, listActionReturnURL(r, entity), http.StatusSeeOther)
+			http.Redirect(w, r, s.documentFormReturnURL(r, entity), http.StatusSeeOther)
 			return
 		}
-		next := withListReturnURL(r, entity, "/ui/"+strings.ToLower(string(entity.Kind))+"/"+entity.Name+"/"+obj.ID.String())
+		next := withDocumentFormReturnURL(r, entity, "/ui/"+strings.ToLower(string(entity.Kind))+"/"+entity.Name+"/"+obj.ID.String())
 		if entity.ScopedCreateRootOwner != "" {
 			setSavedFormNotices(w, r, next, hookMsgs)
 		}
@@ -2227,7 +2227,7 @@ func buildEditError(r *http.Request) string {
 // (lost-update лучше тихого перетирания чужих правок).
 func (s *Server) renderVersionConflict(w http.ResponseWriter, r *http.Request, entity *metadata.Entity, id uuid.UUID) {
 	target := "/ui/" + strings.ToLower(string(entity.Kind)) + "/" + entity.Name + "/" + id.String() + "?conflict=1"
-	http.Redirect(w, r, withListReturnURL(r, entity, target), http.StatusSeeOther)
+	http.Redirect(w, r, withDocumentFormReturnURL(r, entity, target), http.StatusSeeOther)
 }
 
 func (s *Server) submitEdit(w http.ResponseWriter, r *http.Request) {
@@ -2283,7 +2283,7 @@ func (s *Server) submitEdit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if action == "post_and_close" {
-			http.Redirect(w, r, listActionReturnURL(r, entity), http.StatusSeeOther)
+			http.Redirect(w, r, s.documentFormReturnURL(r, entity), http.StatusSeeOther)
 			return
 		}
 		entry, _ := r.Context().Value(savedPhoneOpeningKey{}).(formOpeningContext)
@@ -2295,7 +2295,7 @@ func (s *Server) submitEdit(w http.ResponseWriter, r *http.Request) {
 			_, _ = fmt.Fprintln(w, "Заявка сохранена. Для просмотра откройте задачу заново")
 			return
 		}
-		next := withListReturnURL(r, entity, "/ui/"+strings.ToLower(string(entity.Kind))+"/"+entity.Name+"/"+id.String())
+		next := withDocumentFormReturnURL(r, entity, "/ui/"+strings.ToLower(string(entity.Kind))+"/"+entity.Name+"/"+id.String())
 		if entity.ScopedCreateRootOwner != "" {
 			setSavedFormNotices(w, r, next, hookMsgs)
 		}

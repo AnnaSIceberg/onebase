@@ -7969,7 +7969,7 @@ window.onebaseDevice = {
   // (f.<Поле>=…, как панель «Отбор»); отчёту — «параметры» (имена параметров
   // отчёта) и «сформировать» = Истина, чтобы отчёт сразу построился, как
   // СкомпоноватьРезультат в 1С. Ссылки приходят идентификатором.
-  function formURL(link) {
+  function formURL(link, returnToBasis) {
     link = link || {};
     var kind = String(link['вид'] || link.kind || 'document').toLowerCase();
     var ent = link['сущность'] || link.entity || '';
@@ -8005,6 +8005,7 @@ window.onebaseDevice = {
       if (kind === 'document' && id === 'new' && typeof basisEntity === 'string' &&
           typeof basisID === 'string' && basisEntity && basisID) {
         var basis = {based_on: basisEntity, based_on_id: basisID};
+        if (returnToBasis) basis._return_to_basis = '1';
         var mode = link['режимоснования'];
         if (String(ent).toLowerCase() === 'а_отчетмастера' && basisEntity.toLowerCase() === 'а_заявка' &&
             (mode === 'БезналПартнера' || mode === 'НаличныеПартнера')) basis.based_on_mode = mode;
@@ -8135,7 +8136,7 @@ window.onebaseDevice = {
     }
     // Нет оболочки (например нативное GUI-окно): переходим в ТЕКУЩЕМ окне, а не
     // через window.open — иначе WebView2 откроет внешнее окно/браузер с базой.
-    window.location.assign(url);
+    window.location.assign(link['вернутьсякоснованию'] === true ? formURL(link, true) : url);
   }
   // Закрыть вкладку формы по той же ссылке {вид, сущность, id}, какой её
   // открывают. АДРЕС, А НЕ «АКТИВНАЯ ВКЛАДКА»: событие приходит в верхнее окно,
