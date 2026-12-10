@@ -193,9 +193,10 @@ type saveEntity struct {
 	AudioPlayer  bool      `yaml:"audio_player,omitempty"`
 	RecordImages yaml.Node `yaml:"record_images,omitempty"`
 	// InteractiveCreate — указатель: явное `false` обязано пережить round-trip.
-	InteractiveCreate     *bool    `yaml:"interactive_create,omitempty"`
-	LinkedListCreateRoles []string `yaml:"linked_list_create_roles,omitempty"`
-	AllowCopy             *bool    `yaml:"allow_copy,omitempty"`
+	InteractiveCreate      *bool     `yaml:"interactive_create,omitempty"`
+	InteractiveCreateBlock yaml.Node `yaml:"interactive_create_block,omitempty"`
+	LinkedListCreateRoles  []string  `yaml:"linked_list_create_roles,omitempty"`
+	AllowCopy              *bool     `yaml:"allow_copy,omitempty"`
 	// ChoiceShowDeleted — choice_show_deleted справочника; редактор его не
 	// показывает, ключ переносится как есть.
 	ChoiceShowDeleted *bool `yaml:"choice_show_deleted,omitempty"`

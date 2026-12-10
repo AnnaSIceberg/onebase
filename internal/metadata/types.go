@@ -454,6 +454,8 @@ type Entity struct {
 	// документ, который рождается из другого (заявка из звонка), не появится в
 	// базе в обход своего основания у тех, кому ручное создание не положено.
 	NoInteractiveCreate bool
+	// InteractiveCreateBlock disables manual creation when a deployment setting is enabled.
+	InteractiveCreateBlock *InteractiveCreateBlock
 	// ScopedCreateParent requires a folder that gives a new item read access
 	// through its parent when the current user has scoped read access.
 	ScopedCreateParent bool

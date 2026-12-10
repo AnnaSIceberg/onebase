@@ -1408,7 +1408,27 @@ func (s *Server) canInteractiveCreate(r *http.Request, ent *metadata.Entity) boo
 		return false
 	}
 	return (!ent.NoInteractiveCreate || s.can(r, kind, ent.Name, "create")) &&
-		!auth.UserFromContext(r.Context()).UpdateOnly(kind, ent.Name)
+		!auth.UserFromContext(r.Context()).UpdateOnly(kind, ent.Name) &&
+		s.interactiveCreateBlockMessage(r, ent) == ""
+}
+
+func (s *Server) interactiveCreateBlockMessage(r *http.Request, ent *metadata.Entity) string {
+	block := ent.InteractiveCreateBlock
+	if block == nil {
+		return ""
+	}
+	value, found, err := s.store.GetSetting(r.Context(), block.Setting)
+	if err != nil {
+		return block.Message
+	}
+	if !found {
+		return ""
+	}
+	blocked, valid := storage.ParseBoolValue(value)
+	if !valid || blocked {
+		return block.Message
+	}
+	return ""
 }
 
 // refuseInteractiveCreate отклоняет создание объекта из интерфейса, если у
@@ -1421,18 +1441,22 @@ func (s *Server) refuseInteractiveCreate(w http.ResponseWriter, r *http.Request,
 	}
 	kind := string(ent.Kind)
 	updateOnly := auth.UserFromContext(r.Context()).UpdateOnly(kind, ent.Name)
-	if !updateOnly && (!ent.NoInteractiveCreate || s.can(r, kind, ent.Name, "create")) {
-		return false
-	}
 	if updateOnly {
 		s.renderForbidden(w, r)
 		return true
 	}
-	lang := s.resolveLang(r)
+	var reason string
+	if ent.NoInteractiveCreate && !s.can(r, kind, ent.Name, "create") {
+		lang := s.resolveLang(r)
+		reason = fmt.Sprintf(s.tr(lang, "«%s» создаётся только из других объектов — отдельно создать нельзя."), ent.DisplayName(lang))
+	} else {
+		reason = s.interactiveCreateBlockMessage(r, ent)
+	}
+	if reason == "" {
+		return false
+	}
 	w.WriteHeader(http.StatusForbidden)
-	s.render(w, r, "page-forbidden", map[string]any{
-		"Reason": fmt.Sprintf(s.tr(lang, "«%s» создаётся только из других объектов — отдельно создать нельзя."), ent.DisplayName(lang)),
-	})
+	s.render(w, r, "page-forbidden", map[string]any{"Reason": reason})
 	return true
 }
 
