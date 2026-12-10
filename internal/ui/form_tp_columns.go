@@ -175,6 +175,21 @@ func managedTPFieldIndexForColumn(fields []metadata.Field, column *metadata.Form
 	return 0, false
 }
 
+// virtualTPButtonColumn binds a table command to a computed column without
+// treating the column as a writable field of the table part.
+func virtualTPButtonColumn(table, button *metadata.FormElement) string {
+	if table == nil || table.NoGrid || button == nil || button.Kind != metadata.FormElementButton ||
+		!button.TableCurrentRow || strings.TrimSpace(button.Handlers[metadata.FormEventOnClick]) == "" {
+		return ""
+	}
+	for _, column := range table.VirtualColumns {
+		if strings.EqualFold(strings.TrimSpace(button.DataPath), column.Name) {
+			return column.Name
+		}
+	}
+	return ""
+}
+
 // managedTPColumnEvents — карта «имя реквизита → имя элемента-колонки» для
 // колонок с объявленным обработчиком ПриИзменении. Клиент по ней решает, чей
 // обработчик дёрнуть при правке ячейки; имя элемента (а не процедуры) — потому
