@@ -127,7 +127,11 @@ func (s *Server) renderEntityForm(w http.ResponseWriter, r *http.Request, kind s
 		data["SavedFormNotices"] = s.takeSavedFormNotices(w, r)
 	}
 	if entity != nil {
-		data["ListReturnURL"] = listActionReturnURL(r, entity)
+		returnURL := listActionReturnURL(r, entity)
+		if managed != nil && kind == "object" {
+			returnURL = s.documentFormReturnURL(r, entity)
+		}
+		data["ListReturnURL"] = returnURL
 		if r.URL.Query().Get(listReturnParam) == "" {
 			action := withListReturnURL(r, entity, r.URL.RequestURI())
 			if action != r.URL.RequestURI() {

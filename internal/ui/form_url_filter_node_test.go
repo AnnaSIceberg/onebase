@@ -69,6 +69,19 @@ legacy = true;
 generate('2026-11-01', 'основной');
 assert.strictEqual(normal.length, 3);
 assert(!normal[2].includes('__result'));
+
+const direct = {...basis, 'вернутьсякоснованию': true};
+openFormTab(direct);
+assert.strictEqual(normal.at(-1), formURL(basis), 'вкладка использует собственный возврат');
+delete window.obOpenTab;
+let landing;
+window.location = {assign: url => { landing = url; }};
+openFormTab(direct);
+assert.strictEqual(landing, formURL(basis) + '&_return_to_basis=1');
+openFormTab(basis);
+assert.strictEqual(landing, formURL(basis));
+openFormTab({...direct, id: ''});
+assert(!landing.includes('_return_to_basis'), 'список не возвращается к основанию');
 console.log('ok');
 `)
 }
@@ -80,7 +93,7 @@ func runFormURLNode(t *testing.T, script string) string {
 		t.Skip("node is not installed")
 	}
 	src := string(uiJS)
-	start := strings.Index(src, "  function formURL(link) {")
+	start := strings.Index(src, "  function formURL(")
 	if start < 0 {
 		t.Fatal("в ui.js нет formURL")
 	}
