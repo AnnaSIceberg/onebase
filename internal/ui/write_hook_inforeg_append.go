@@ -52,6 +52,9 @@ func (s *Server) appendWriteHookRecord(ctx context.Context, entity *metadata.Ent
 			break
 		}
 	}
+	if err := infoRegCheckPeriod(record.ir, record.period); err != nil {
+		return err
+	}
 	dims, resources := record.split()
 	var link uuid.UUID
 	for _, field := range record.ir.Dimensions {
