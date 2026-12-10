@@ -294,7 +294,7 @@ func typedReportParams(rep *report.Report, raw map[string]any, res scheduler.Con
 		var text string
 		switch {
 		case !present:
-			resolved, err := scheduler.ResolveParamTemplateText(p.Default, p.Type, res)
+			resolved, err := scheduler.ResolveParamTemplateTextInLocation(p.Default, p.Type, res, p.CalendarLocation())
 			if err != nil {
 				return nil, fmt.Errorf("параметр %s: %w", p.Name, err)
 			}

@@ -119,7 +119,7 @@ func (h *htmlComposeSink) detailFieldCells(detail *compose.DetailRow) {
 		style, text := "", ""
 		if detail != nil {
 			style = cssOf(detail.Styles[d.Field])
-			text = string(h.drilldowns.Cell(d.Field, detail.Values, fmtDetailVal(detailFieldValue(h.spec, detail, d.Field))))
+			text = string(h.drilldowns.Cell(d.Field, detail.Values, fmtDetailValInLocation(detailFieldValue(h.spec, detail, d.Field), h.presentation.location())))
 		}
 		h.b.WriteString(`<td class="detail-field" style="` + html.EscapeString(style) + `">` + text + `</td>`)
 	}
@@ -437,14 +437,22 @@ func groupLabel(v any) string { return fmtDetailVal(v) }
 // Момент приходит и time.Time (в зоне драйвера: SQLite — UTC), и строкой
 // (колонка запроса без типа, «2026-11-20T09:00:00Z»): обе формы — одна дата.
 func fmtDetailVal(v any) string {
+	return fmtDetailValInLocation(v, time.Local)
+}
+
+func fmtDetailValInLocation(v any, loc *time.Location) string {
 	t, ok := detailMoment(v)
+	if text, isText := v.(string); isText && len(text) == len("2006-01-02") && ok && loc != time.Local {
+		// Calendar-only text already denotes a date, regardless of report zone.
+		return t.Format("02.01.2006")
+	}
 	if !ok {
 		return fmtVal(v)
 	}
 	if t.IsZero() {
 		return ""
 	}
-	t = t.In(time.Local)
+	t = t.In(loc)
 	if t.Hour() == 0 && t.Minute() == 0 && t.Second() == 0 {
 		return t.Format("02.01.2006")
 	}
