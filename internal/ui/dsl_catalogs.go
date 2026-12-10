@@ -32,12 +32,13 @@ func (s *Server) newEntityService(hooks *webhook.Dispatcher) *entityservice.Serv
 		store = s.store
 	}
 	return &entityservice.Service{
-		Store:        store,
-		Reg:          s.reg,
-		Interp:       s.interp,
-		PrepareHook:  s.enrichHeaderRefs,
-		EnrichTPRows: s.enrichTPRowsWithRefs,
-		BuildVars:    s.buildDSLVarsWithMessagesTx,
+		Store:              store,
+		Reg:                s.reg,
+		Interp:             s.interp,
+		PrepareHook:        s.enrichHeaderRefs,
+		EnrichTPRows:       s.enrichTPRowsWithRefs,
+		BuildVars:          s.buildDSLVarsWithMessagesTx,
+		InstallOnWriteVars: s.installWriteHookAppend,
 		MakeThis: func(ctx context.Context, ctxSrc interpreter.CtxSource, obj *runtime.Object, e *metadata.Entity) interpreter.This {
 			this := s.newFormObjectThisLive(ctx, ctxSrc, obj, e, nil, false)
 			this.xdtoState = hookXDTOStateFromContext(ctx, obj)

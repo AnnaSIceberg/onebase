@@ -415,7 +415,7 @@ func entityYAMLSchema() *yamlLintSchema {
 	return with(obj(
 		"name", "title", "description", "posting", "post_caption", "post_and_close_hidden", "hierarchical", "hierarchy_kind",
 		// owner — справочник-владелец (подчинённый справочник, 1С «Владелец»).
-		"owner", "write_hook_read_sources", "attachment_access_hook",
+		"owner", "write_hook_read_sources", "write_hook_inforeg_append", "attachment_access_hook",
 		"presentation", "order_by", "report_order_by", "choice_preview", "choice_preview_proc", "choice_search_proc",
 		"list_form", "item_form", "based_on", "list_mode", "list_filters", "interactive_create", "scoped_create_parent", "scoped_create_root_owner", "scoped_create_parent_labels", "linked_list_create_roles", "allow_copy", "notify_changes", "list_refresh_on",
 		"fulltext", "search_fields", "detail_panel", "choice_show_deleted",
