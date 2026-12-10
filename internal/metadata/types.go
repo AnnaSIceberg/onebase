@@ -12,6 +12,14 @@ const (
 	KindDocument Kind = "document"
 )
 
+// WriteHookInfoRegAppend binds a single independent register to a reference
+// field of the document being saved. The register must have a dimension of
+// the same name and reference type.
+type WriteHookInfoRegAppend struct {
+	Register  string `yaml:"register"`
+	Reference string `yaml:"reference"`
+}
+
 type FieldType string
 
 const (
@@ -386,7 +394,8 @@ type Entity struct {
 	// WriteHookReadSources allows queries in this object's OnWrite hook to read
 	// the named catalog or info register independently of the actor's row access.
 
-	WriteHookReadSources []string
+	WriteHookReadSources   []string
+	WriteHookInfoRegAppend *WriteHookInfoRegAppend
 
 	Numerator    *Numerator        // nil if auto-numbering is disabled
 	Predefined   []*PredefinedItem // nil for most entities; populated from YAML

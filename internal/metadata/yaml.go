@@ -134,7 +134,8 @@ type rawEntity struct {
 	PostCaption        string            `yaml:"post_caption"`
 	PostAndCloseHidden bool              `yaml:"post_and_close_hidden"`
 
-	WriteHookReadSources []string `yaml:"write_hook_read_sources"`
+	WriteHookReadSources   []string                `yaml:"write_hook_read_sources"`
+	WriteHookInfoRegAppend *WriteHookInfoRegAppend `yaml:"write_hook_inforeg_append"`
 
 	Numerator *rawNumerator `yaml:"numerator"`
 	// Presentation принимает и строку, и список: «одно поле» — частый случай,
@@ -263,6 +264,12 @@ func LoadFile(path string, kind Kind) (*Entity, error) {
 		}
 	}
 	e.WriteHookReadSources = raw.WriteHookReadSources
+	if rule := raw.WriteHookInfoRegAppend; rule != nil {
+		if kind != KindDocument || strings.TrimSpace(rule.Register) == "" || strings.TrimSpace(rule.Reference) == "" {
+			return nil, fmt.Errorf("%s: write_hook_inforeg_append requires a document, register and reference", path)
+		}
+		e.WriteHookInfoRegAppend = rule
+	}
 	if raw.Hierarchical {
 		e.HierarchyKind = raw.HierarchyKind
 		if e.HierarchyKind == "" {

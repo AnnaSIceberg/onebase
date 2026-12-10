@@ -370,6 +370,15 @@ func allSchemas() map[string]map[string]any {
 				"post_and_close_hidden": map[string]any{"type": "boolean"},
 
 				"write_hook_read_sources": arrayOf(stringSchema("Источник запроса в ПриЗаписи: catalog:Имя или inforeg:Имя")),
+				"write_hook_inforeg_append": map[string]any{
+					"type":                 "object",
+					"additionalProperties": false,
+					"required":             []string{"register", "reference"},
+					"properties": map[string]any{
+						"register":  stringSchema("Независимый регистр для вставки события в ПриЗаписи"),
+						"reference": stringSchema("Одноимённая ссылка в документе и измерении регистра"),
+					},
+				},
 
 				"attachment_access_hook": stringSchema("Функция политики доступа к вложениям Модуль.Функция"),
 				"record_images": map[string]any{

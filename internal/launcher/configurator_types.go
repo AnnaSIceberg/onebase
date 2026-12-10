@@ -144,7 +144,8 @@ type saveEntity struct {
 	PostCaption        string `yaml:"post_caption,omitempty"`
 	PostAndCloseHidden bool   `yaml:"post_and_close_hidden,omitempty"`
 
-	WriteHookReadSources []string `yaml:"write_hook_read_sources,omitempty"`
+	WriteHookReadSources   []string          `yaml:"write_hook_read_sources,omitempty"`
+	WriteHookInfoRegAppend map[string]string `yaml:"write_hook_inforeg_append,omitempty"`
 
 	BasedOn    []string         `yaml:"based_on,omitempty"`
 	Numerator  *saveNumerator   `yaml:"numerator,omitempty"`
