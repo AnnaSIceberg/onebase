@@ -1248,7 +1248,13 @@ func ResolveParamTemplates(params map[string]any, res ConstantResolver) (map[str
 // функция отбрасывала время безусловно, и `{{now | minus_hours:6}}` отличался
 // от `{{now}}` только при переходе через полночь (#1204).
 func ResolveParamTemplateText(raw, typ string, res ConstantResolver) (string, error) {
-	return resolveParamTemplateTextAt(raw, typ, time.Now(), res)
+	return ResolveParamTemplateTextInLocation(raw, typ, res, time.Local)
+}
+
+// ResolveParamTemplateTextInLocation uses an explicitly selected calendar for
+// evaluating defaults such as {{today}} around midnight.
+func ResolveParamTemplateTextInLocation(raw, typ string, res ConstantResolver, loc *time.Location) (string, error) {
+	return resolveParamTemplateTextAt(raw, typ, time.Now().In(loc), res)
 }
 
 func resolveParamTemplateTextAt(raw, typ string, now time.Time, res ConstantResolver) (string, error) {
