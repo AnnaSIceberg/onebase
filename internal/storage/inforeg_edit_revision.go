@@ -203,33 +203,11 @@ func (db *DB) InfoRegReadForEdit(ctx context.Context, ir *metadata.InfoRegister,
 	if err := db.infoRegCheckEditPrimaryKey(ctx, ir); err != nil {
 		return nil, err
 	}
-	lookup, err := db.resolveInfoRegEditLookupKey(ctx, ir, key)
+	where, args, err := db.infoRegEditWhere(ctx, ir, key, readFilter, 1)
 	if err != nil {
 		return nil, err
 	}
-	where, args := db.infoRegEditDimWhere(ir, lookup, 1)
-	// A periodic register without dimensions still has an exact period key.
-	if len(ir.Dimensions) == 0 {
-		where = "1=1"
-	}
-	periodWhere, periodArgs, err := db.infoRegEditPeriodWhere(ir, key, len(args)+1)
-	if err != nil {
-		return nil, err
-	}
-	where += periodWhere
-	args = append(args, periodArgs...)
 	table := metadata.InfoRegTableName(ir.Name)
-	condition, filterArgs, _, err := PredicateSQLQualified(db.dialect, InfoRegisterPredicateEntity(ir), readFilter, len(args)+1, table)
-	if err != nil {
-		return nil, err
-	}
-	if readFilter != nil && condition == "" {
-		return nil, errors.New("info register read for edit: empty row filter")
-	}
-	if condition != "" {
-		where = "(" + where + ") AND (" + condition + ")"
-		args = append(args, filterArgs...)
-	}
 	cols := resourceAndDimCols(ir)
 	if ir.Periodic {
 		cols = append([]string{"period"}, cols...)
@@ -299,6 +277,37 @@ func (db *DB) InfoRegReadForEdit(ctx context.Context, ir *metadata.InfoRegister,
 		return nil, err
 	}
 	return record, nil
+}
+
+func (db *DB) infoRegEditWhere(ctx context.Context, ir *metadata.InfoRegister, key InfoRegEditKey, filter *Predicate, start int) (string, []any, error) {
+	lookup, err := db.resolveInfoRegEditLookupKey(ctx, ir, key)
+	if err != nil {
+		return "", nil, err
+	}
+	where, args := db.infoRegEditDimWhere(ir, lookup, start)
+	// A periodic register without dimensions still has an exact period key.
+	if len(ir.Dimensions) == 0 {
+		where = "1=1"
+	}
+	periodWhere, periodArgs, err := db.infoRegEditPeriodWhere(ir, key, start+len(args))
+	if err != nil {
+		return "", nil, err
+	}
+	where += periodWhere
+	args = append(args, periodArgs...)
+	table := metadata.InfoRegTableName(ir.Name)
+	condition, filterArgs, _, err := PredicateSQLQualified(db.dialect, InfoRegisterPredicateEntity(ir), filter, start+len(args), table)
+	if err != nil {
+		return "", nil, err
+	}
+	if filter != nil && condition == "" {
+		return "", nil, errors.New("info register read for edit: empty row filter")
+	}
+	if condition != "" {
+		where = "(" + where + ") AND (" + condition + ")"
+		args = append(args, filterArgs...)
+	}
+	return where, args, nil
 }
 
 // Keep timestamp parameters out of SQLite's second-resolution bind adapter.
