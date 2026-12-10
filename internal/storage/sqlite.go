@@ -9,7 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/fsmode"
@@ -24,6 +26,35 @@ import (
 // strings.ToLower (полная таблица Unicode) и применяется в LowerLike SQLite-
 // диалекта. Регистрация глобальна и действует на все коннекты, открытые позже.
 func init() {
+	var calendarZones sync.Map
+	sqlite.MustRegisterScalarFunction("ob_calendar_date", 2, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		var moment time.Time
+		var ok bool
+		switch value := args[0].(type) {
+		case time.Time:
+			moment, ok = value, true
+		case string:
+			moment, ok = ParseRegPeriod(value)
+		case []byte:
+			moment, ok = ParseRegPeriod(string(value))
+		}
+		if !ok {
+			return nil, nil
+		}
+		zone, ok := args[1].(string)
+		if !ok {
+			return nil, nil
+		}
+		location, ok := calendarZones.Load(zone)
+		if !ok {
+			loaded, err := time.LoadLocation(zone)
+			if err != nil {
+				return nil, err
+			}
+			location, _ = calendarZones.LoadOrStore(zone, loaded)
+		}
+		return moment.In(location.(*time.Location)).Format(time.DateOnly), nil
+	})
 	sqlite.MustRegisterDeterministicScalarFunction("ob_phone_digits_last10", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
 		value, ok := args[0].(string)
 		if !ok {

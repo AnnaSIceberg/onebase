@@ -189,6 +189,9 @@ func Compile(src string, opts CompileOpts) (Result, error) {
 	if err := validateStartOfHourCalls(tokens); err != nil {
 		return Result{}, err
 	}
+	if err := validateCalendarDateCalls(tokens); err != nil {
+		return Result{}, err
+	}
 	if err := validateISODateTimeCalls(tokens); err != nil {
 		return Result{}, err
 	}
@@ -7556,6 +7559,15 @@ func rewriteScalarFuncs(tokens []tok, dialect string, scopedColTypes map[int]map
 		}
 		if t.kind == tIdent && i+1 < len(tokens) && tokens[i+1].kind == tLParen {
 			key := lowerFast(t.val)
+			if key == "календарнаядата" {
+				end := scalarCallEnd(tokens, i)
+				// Compile has already checked the two arguments.
+				args := splitTopLevelArgs(tokens[i+2 : end])
+				moment := rewriteScalarFuncs(args[0], dialect, scopedColTypes, qualifiedColTypes, sourceCtx, tokenOffset+i+2, params)
+				out = append(out, calendarDateSQL(dialect, moment, args[1][0])...)
+				i = end
+				continue
+			}
 			rw, ok := rewrites[key]
 			agg, isAgg := sqlAgg(t.val)
 			numberAggregate := dialect == "sqlite" && isAgg && (agg == "MIN" || agg == "MAX")
