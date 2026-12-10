@@ -128,6 +128,12 @@ func contextDescriptor(p Param, lookup access.EntityLookup) (storage.UserCardDes
 		return storage.UserCardDescriptor{}, fmt.Errorf("choose exactly one context source")
 	}
 	if c.User != "" {
+		if c.User == "fixed_query_scope_exception" {
+			if p.Type != "bool" {
+				return storage.UserCardDescriptor{}, fmt.Errorf("context user fixed_query_scope_exception requires type bool")
+			}
+			return storage.UserCardDescriptor{}, nil
+		}
 		if c.User == "mandatory_row_access" {
 			if p.Type != "bool" {
 				return storage.UserCardDescriptor{}, fmt.Errorf("context user mandatory_row_access requires type bool")
@@ -220,6 +226,9 @@ func ValidateContextParams(rep *Report, lookup access.EntityLookup) error {
 		if _, err := contextDescriptor(p, lookup); err != nil {
 			return fmt.Errorf("parameter %s: %w", p.Name, err)
 		}
+	}
+	if len(rep.FixedQueryReadWithoutMandatoryScope) != 0 && (rep.External || !rep.hasFixedQueryScopeGuard()) {
+		return fmt.Errorf("fixed query scope exceptions require a built-in report with a fixed_query_scope_exception parameter")
 	}
 	return nil
 }
@@ -322,6 +331,8 @@ func ResolveContextParams(ctx context.Context, rep *Report, input map[string]any
 				return nil, ErrContextUnavailable
 			}
 			value = u.Login
+		case p.Context.User == "fixed_query_scope_exception":
+			value = len(rep.fixedQueryScopeExceptions(u)) != 0
 		case p.Context.User == "mandatory_row_access":
 			applies, err := access.MandatoryRowAccessApplies(ctx, u, access.DecisionContext{Lookup: lookup, Resolver: reader})
 			if err != nil {

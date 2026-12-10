@@ -1,6 +1,7 @@
 package report
 
 import (
+	"context"
 	"strings"
 
 	"github.com/ivantit66/onebase/internal/access"
@@ -75,4 +76,42 @@ func (r *Report) InternalQueryFields() []string {
 		return nil
 	}
 	return r.FixedQueryInternalFields
+}
+
+// FixedQueryReadContext limits the exception to compilation of this built-in
+// query. Parameter choice, drilldown, and procedure queries keep their own scopes.
+func (r *Report) FixedQueryReadContext(ctx context.Context) context.Context {
+	return access.WithQuerySourceMandatoryScopeExceptions(ctx, r.fixedQueryScopeExceptions(auth.UserFromContext(ctx)))
+}
+
+func (r *Report) fixedQueryScopeExceptions(user *auth.User) map[string]bool {
+	if r.External || user == nil || user.IsAdmin || len(r.FixedQueryReadWithoutMandatoryScope) == 0 || !user.Has("report", r.Name, "run") || !r.hasFixedQueryScopeGuard() {
+		return nil
+	}
+	var sources map[string]bool
+	for role, entries := range r.FixedQueryReadWithoutMandatoryScope {
+		if !user.HasAnyRole([]string{role}) {
+			continue
+		}
+		for _, entry := range entries {
+			kind, name, ok := strings.Cut(strings.TrimSpace(entry), ":")
+			if !ok || !user.Has(kind, name, "read") {
+				continue
+			}
+			if sources == nil {
+				sources = make(map[string]bool)
+			}
+			sources[strings.ToLower(kind+":"+name)] = true
+		}
+	}
+	return sources
+}
+
+func (r *Report) hasFixedQueryScopeGuard() bool {
+	for _, p := range r.Params {
+		if p.Context != nil && p.Context.User == "fixed_query_scope_exception" && p.Type == "bool" {
+			return true
+		}
+	}
+	return false
 }

@@ -14,7 +14,7 @@ func (s *Server) compileReportVariantQuery(ctx context.Context, rep *reportpkg.R
 	if err != nil {
 		return query.Result{}, err
 	}
-	opts, err := s.queryCompileOptionsWithAccess(ctx, text, values)
+	opts, err := s.queryCompileOptionsWithAccess(rep.FixedQueryReadContext(ctx), text, values)
 	if err != nil {
 		return query.Result{}, err
 	}
