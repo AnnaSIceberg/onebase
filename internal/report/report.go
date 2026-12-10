@@ -125,6 +125,9 @@ type Report struct {
 	// FixedQuerySourceRead grants access to explicitly named sources of the
 	// built-in report query, including separately named table parts.
 	FixedQuerySourceRead map[string][]string `yaml:"fixed_query_source_read,omitempty"`
+	// FixedQueryCatalogScopeExceptions names readable catalogs whose mandatory
+	// scope is omitted only while compiling the built-in report's base query.
+	FixedQueryCatalogScopeExceptions map[string][]string `yaml:"fixed_query_catalog_scope_exceptions,omitempty"`
 	// RenderedQuerySourceRead applies when a fixed query feeds a tabular result
 	// renderer. It gives no access to the query's raw rows or to DSL queries.
 	RenderedQuerySourceRead map[string][]string `yaml:"rendered_query_source_read,omitempty"`
