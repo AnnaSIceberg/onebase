@@ -168,8 +168,13 @@ func (e kpiHistoryEditor) open(args []any, _ string, _ int) (any, error) {
 		return nil, errKPIHistoryUnavailable
 	}
 	period, ok := args[0].(time.Time)
-	if text, isText := args[0].(string); isText {
-		period, ok = storage.ParseRegPeriod(text)
+	periodText, hasPhysicalKey := args[0].(string)
+	if hasPhysicalKey {
+		period, ok = storage.ParseRegPeriod(periodText)
+	} else if e.server.store.IsSQLite() {
+		// Different TEXT keys can represent the same instant in SQLite.
+		// Only the spelling projected from the selected row identifies it.
+		return nil, errKPIHistoryUnavailable
 	}
 	parameter, hasParameter := args[1].(string)
 	category, hasCategory := args[2].(string)
@@ -183,7 +188,7 @@ func (e kpiHistoryEditor) open(args []any, _ string, _ int) (any, error) {
 		return nil, kpiHistoryFormError(ctx, err)
 	}
 	row, err := e.server.store.InfoRegReadForEdit(ctx, ir, e.key(kpiHistoryExpectation{
-		Period: period, Parameter: parameter, Category: category,
+		Period: period, PeriodText: periodText, Parameter: parameter, Category: category,
 	}), filter)
 	if err != nil {
 		return nil, kpiHistoryFormError(ctx, err)
@@ -276,11 +281,15 @@ func (e kpiHistoryEditor) save(args []any, _ string, _ int) (any, error) {
 			filter, func(tx context.Context, before, after *storage.InfoRegEditRecord) error {
 				u := auth.UserFromContext(tx)
 				auditValues := func(record *storage.InfoRegEditRecord) map[string]any {
-					return map[string]any{
+					values := map[string]any{
 						"period": record.Key.Period, "Направление": e.direction.String(),
 						"Параметр": record.Key.Dimensions["Параметр"], "КатегорияМастераKPI": record.Key.Dimensions["КатегорияМастераKPI"],
 						kpiHistoryMin: kpiHistoryBoundText(record.Row[kpiHistoryMin]), kpiHistoryMax: kpiHistoryBoundText(record.Row[kpiHistoryMax]),
 					}
+					if record.Key.PeriodText != "" {
+						values["period_text"] = record.Key.PeriodText
+					}
+					return values
 				}
 				if err := s.store.Log(tx, &storage.AuditEntry{
 					UserID: u.ID, UserLogin: u.Login, Action: "update", EntityKind: "inforeg", EntityName: ir.Name,
