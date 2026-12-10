@@ -1427,6 +1427,9 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 	instanceSchema := func() string { return entityFormCloseSchema(entity, form) }
 	instanceFn := s.managedFormInstanceBuiltin(r, form, existingFormID, instanceSchema)
 	vars["ИдЭкземпляраФормы"], vars["ManagedFormInstanceID"] = instanceFn, instanceFn
+	if closeInv == nil {
+		s.bindKPIHistoryEdit(r, entity, form, existingFormID, eventName, instanceSchema, vars)
+	}
 	if form.EditPresenceRegister != "" {
 		presence := s.formEditPresenceBuiltin(dslCtx, r, entity, form, existingFormID, eventName, instanceSchema, closeInv != nil)
 		vars["ОбновитьОтметкуРедактированияФормы"], vars["UpdateFormEditingPresence"] = presence, presence
