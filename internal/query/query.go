@@ -7488,7 +7488,7 @@ func scalarFuncRewrites(dialect string) map[string]funcRewrite {
 	}
 	switch dialect {
 	case "sqlite":
-		m["ключдаты"] = rw("ob_utc_datetime(", ")")
+		m["ключдаты"] = rw("ob_utc_date_key(", ")")
 		m["датаизiso"] = rw("ob_iso_datetime(", ")")
 		m["isodatetime"] = m["датаизiso"]
 		m["моментвutc"] = rw("ob_utc_moment(", ")")

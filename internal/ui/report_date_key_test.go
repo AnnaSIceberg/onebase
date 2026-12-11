@@ -24,6 +24,10 @@ import (
 )
 
 func TestReportDateKeyMixedFormatsHTTPAndExcel(t *testing.T) {
+	previousLocal := time.Local
+	time.Local = time.FixedZone("MSK", 3*60*60)
+	t.Cleanup(func() { time.Local = previousLocal })
+
 	rep, err := reportpkg.ParseBytes([]byte(`name: PreciseBoundary
 calendar_timezone: Europe/Moscow
 params:
@@ -72,6 +76,10 @@ composition:
 			{"inside-fraction", "2026-11-04T20:59:59.500Z", "2026-11-04T23:59:59.500+03:00"},
 			{"outside-midnight-offset", "2026-11-04T21:00:00Z", "2026-11-04T21:00:00+00:00"},
 			{"outside-midnight-fraction", "2026-11-04T21:00:00Z", "2026-11-04T21:00:00.000Z"},
+			{"inside-local-start", "2026-11-03T21:00:00Z", "2026-11-04T00:00:00"},
+			{"inside-local-last", "2026-11-04T20:59:59.500Z", "2026-11-04 23:59:59.500"},
+			{"outside-local-before", "2026-11-03T20:59:59Z", "2026-11-03 23:59:59"},
+			{"outside-local-next", "2026-11-04T21:00:00Z", "2026-11-05 00:00:00"},
 		} {
 			stamp, err := time.Parse(time.RFC3339Nano, row.stamp)
 			require.NoError(t, err)
@@ -124,7 +132,7 @@ composition:
 		page := httptest.NewRecorder()
 		router.ServeHTTP(page, form)
 		require.Equal(t, http.StatusOK, page.Code, page.Body.String())
-		for _, label := range []string{"inside-start", "inside-fraction", "picked-brigade"} {
+		for _, label := range []string{"inside-start", "inside-fraction", "inside-local-start", "inside-local-last", "picked-brigade"} {
 			require.Contains(t, page.Body.String(), label)
 		}
 		for _, label := range []string{"outside-", "old-brigade", "shadow-brigade"} {
@@ -140,9 +148,11 @@ composition:
 		rows, err := book.GetRows(book.GetSheetName(0))
 		require.NoError(t, err)
 		cells := fmt.Sprint(rows)
-		require.Equal(t, 2, strings.Count(cells, "picked-brigade"), rows)
+		require.Equal(t, 4, strings.Count(cells, "picked-brigade"), rows)
 		require.Contains(t, cells, "inside-start picked-brigade")
 		require.Contains(t, cells, "inside-fraction picked-brigade")
+		require.Contains(t, cells, "inside-local-start picked-brigade")
+		require.Contains(t, cells, "inside-local-last picked-brigade")
 		require.NotContains(t, cells, "outside-")
 	})
 }

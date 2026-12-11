@@ -88,6 +88,7 @@ func init() {
 		}
 		return revision.String(), nil
 	})
+<<<<<<< HEAD
 	// Register predicates use a fixed-width, offset-free UTC key.
 	sqlite.MustRegisterDeterministicScalarFunction("ob_utc_datetime", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
 		var value string
@@ -106,26 +107,32 @@ func init() {
 		}
 		return nil, nil
 	})
-	// Legacy dates without an offset depend on time.Local. Query results
-	// carry an explicit UTC offset so they can be used as dates again.
-	sqlite.MustRegisterScalarFunction("ob_utc_moment", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
-		var value string
-		switch v := args[0].(type) {
-		case string:
-			value = v
-		case []byte:
-			value = string(v)
-		case time.Time:
-			return v.UTC().Format("2006-01-02 15:04:05.000000000+00:00"), nil
-		default:
-			return nil, nil
-		}
-		parsed, ok := ParseRegPeriod(value)
-		if !ok {
-			return nil, nil
-		}
-		return parsed.UTC().Format("2006-01-02 15:04:05.000000000+00:00"), nil
-	})
+	// Legacy dates without an offset depend on time.Local. КлючДаты
+	// compares UTC keys. МоментВUTC carries the offset for typed date results.
+	for _, fn := range []struct{ name, offset string }{
+		{"ob_utc_date_key", ""},
+		{"ob_utc_moment", "+00:00"},
+	} {
+		sqlite.MustRegisterScalarFunction(fn.name, 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+			layout := "2006-01-02 15:04:05.000000000" + fn.offset
+			var value string
+			switch v := args[0].(type) {
+			case string:
+				value = v
+			case []byte:
+				value = string(v)
+			case time.Time:
+				return v.UTC().Format(layout), nil
+			default:
+				return nil, nil
+			}
+			parsed, ok := ParseRegPeriod(value)
+			if !ok {
+				return nil, nil
+			}
+			return parsed.UTC().Format(layout), nil
+		})
+	}
 	sqlite.MustRegisterDeterministicScalarFunction("ob_lower", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
 		if len(args) != 1 || args[0] == nil {
 			return nil, nil
