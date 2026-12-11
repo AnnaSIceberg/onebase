@@ -1747,9 +1747,11 @@ window.obManagedApplyHints = obManagedApplyHints;
           }
           extraParams._tp_row = String(vtIndex);
         }
-        var selectedRow = String(extraParams._tp_row);
-        if (obManagedVtActiveRow.get(vtBody) === selectedRow) return;
-        obManagedVtActiveRow.set(vtBody, selectedRow);
+        if (vtBody.getAttribute('data-ob-vt-repeat-activation') !== '1') {
+          var selectedRow = String(extraParams._tp_row);
+          if (obManagedVtActiveRow.get(vtBody) === selectedRow) return;
+          obManagedVtActiveRow.set(vtBody, selectedRow);
+        }
       }
     }
     eventFD.set(serviceField('_element'), elementName || '');
@@ -3642,8 +3644,8 @@ function obManagedAddTpRow(btn) {
 // удобно показывать результат поиска, где строку выбирают щелчком.
 //
 // Подписываемся только когда обработчик объявлен (атрибут на tbody) — иначе
-// гоняли бы сеть на каждый щелчок по любой таблице формы. Повторный щелчок по
-// той же строке события не шлёт: активизация строки — это смена строки.
+// гоняли бы сеть на каждый щелчок по любой таблице формы. Обычно активизация
+// означает смену строки. repeat_row_activation разрешает повторный выбор.
 // Помним индекс у конкретного tbody. Перерисовка сбрасывает выбор только
 // при изменении данных, а не при обычном эхо-ответе обработчика.
 var obManagedVtActiveRow = new WeakMap();

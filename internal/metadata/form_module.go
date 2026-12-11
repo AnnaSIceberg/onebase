@@ -404,6 +404,8 @@ type FormElement struct {
 	Hint          string `yaml:"hint,omitempty"`           // всплывающая подсказка
 	// RowKey is the stable column identifying a native ValueTable row across events.
 	RowKey string `yaml:"row_key,omitempty"`
+	// RepeatRowActivation sends an event on every explicit selection in a ValueTable.
+	RepeatRowActivation bool `yaml:"repeat_row_activation,omitempty"`
 	// HintFrom — всплывающая подсказка из реквизита формы (`hint_from`): текст
 	// берётся из значения реквизита при отрисовке и после каждого события
 	// формы. Пустое значение — статический hint. Как title_from у колонок ТЧ.

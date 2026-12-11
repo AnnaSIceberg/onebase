@@ -865,7 +865,10 @@ test('ValueTable activation follows replaced rows and separate table instances',
     'data-ob-vt-activate': 'Results', 'data-ob-vt-name': 'Results'
   };
   const first = installTableBody('vt-body-Results', attributes);
-  const second = installTableBody('vt-body-Results', {...attributes, 'data-ob-table-readonly': '0', 'data-ob-vt-activate': 'OtherResults'});
+  const second = installTableBody('vt-body-Results', {
+    ...attributes, 'data-ob-table-readonly': '0', 'data-ob-vt-activate': 'OtherResults',
+    'data-ob-vt-repeat-activation': '1'
+  });
   const previousFetch = global.fetch;
   const calls = [];
   global.fetch = async (_url, options) => {
@@ -887,13 +890,17 @@ test('ValueTable activation follows replaced rows and separate table instances',
     assert.equal(calls.length, 1, 'same live row should activate once');
     await clickRow(second.children[0]);
     assert.equal(calls.length, 2, 'another table instance shares no active row');
+    await clickRow(second.children[0]);
+    assert.equal(calls.length, 3, 'a table can opt in to selecting the same row again');
+    assert.equal(calls[2].get('_element'), 'OtherResults');
+    assert.equal(calls[2].get('_tp_row'), '0');
     window.applyFormTables({Results: [{Name: 'new'}]});
     await clickRow(first.children[0]);
     await clickRow(first.children[0]);
-    assert.equal(calls.length, 3, 'replacement at row zero must activate');
-    assert.equal(calls[2].get('_element'), 'Results');
-    assert.equal(calls[2].get('_event'), 'ПриАктивизацииСтроки');
-    assert.equal(calls[2].get('_tp_row'), '0');
+    assert.equal(calls.length, 4, 'replacement at row zero must activate');
+    assert.equal(calls[3].get('_element'), 'Results');
+    assert.equal(calls[3].get('_event'), 'ПриАктивизацииСтроки');
+    assert.equal(calls[3].get('_tp_row'), '0');
   } finally {window.obFire = previousFire; global.fetch = previousFetch;}
 });
 
