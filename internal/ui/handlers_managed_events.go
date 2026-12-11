@@ -1323,6 +1323,9 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 	}
 	vars, txState := s.buildDSLVarsWithMessagesTx(dslCtx, mc, &msgs)
 	defer rollbackDSLExecution(txState)
+	if closeInv == nil && form.OwnedInfoRegister != nil {
+		vars["СтрокиРегистраФормы"] = s.formOwnedInfoRegisterBuiltin(dslCtx, entity, form, persistedID)
+	}
 	thisObj := s.newFormObjectThisLive(dslCtx, txState, obj, entity, form, isNewForHandler)
 	thisObj.layouts = &tabularLayouts{s: s, owner: entity.Name}
 	installTabularLayouts(vars, thisObj.layouts)

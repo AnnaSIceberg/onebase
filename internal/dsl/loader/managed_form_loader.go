@@ -182,19 +182,20 @@ func (mfl *ManagedFormLoader) LoadFormFile(yamlPath, entityName string) (*metada
 type formYAMLDoc struct {
 	Schema string `yaml:"schema"`
 	Form   struct {
-		Name                   string                        `yaml:"name"`
-		Kind                   string                        `yaml:"kind"`
-		Entity                 string                        `yaml:"entity"`
-		TitleProc              string                        `yaml:"title_proc"`
-		CloseConfirmation      string                        `yaml:"close_confirmation"`
-		InstanceContext        bool                          `yaml:"instance_context"`
-		RetainInstanceOnReload bool                          `yaml:"retain_instance_on_reload"`
-		EditPresenceRegister   string                        `yaml:"edit_presence_register"`
-		SavedPhoneMatch        *metadata.SavedPhoneMatchSpec `yaml:"saved_phone_match"`
-		Title                  map[string]string             `yaml:"title"`
-		OriginalID             string                        `yaml:"original_id"`
-		AutoSaveDataInSettings bool                          `yaml:"auto_save_settings"`
-		VerticalScroll         string                        `yaml:"vertical_scroll"`
+		Name                   string                          `yaml:"name"`
+		Kind                   string                          `yaml:"kind"`
+		Entity                 string                          `yaml:"entity"`
+		TitleProc              string                          `yaml:"title_proc"`
+		CloseConfirmation      string                          `yaml:"close_confirmation"`
+		InstanceContext        bool                            `yaml:"instance_context"`
+		RetainInstanceOnReload bool                            `yaml:"retain_instance_on_reload"`
+		EditPresenceRegister   string                          `yaml:"edit_presence_register"`
+		OwnedInfoRegister      *metadata.FormOwnedInfoRegister `yaml:"owned_inforeg"`
+		SavedPhoneMatch        *metadata.SavedPhoneMatchSpec   `yaml:"saved_phone_match"`
+		Title                  map[string]string               `yaml:"title"`
+		OriginalID             string                          `yaml:"original_id"`
+		AutoSaveDataInSettings bool                            `yaml:"auto_save_settings"`
+		VerticalScroll         string                          `yaml:"vertical_scroll"`
 		// Указатель: отсутствие ключа (nil) значит «показывать», и от явного
 		// true его отличать не нужно, а от явного false — нужно.
 		RefCardButton *bool `yaml:"ref_card_button"`
@@ -275,6 +276,7 @@ func (mfl *ManagedFormLoader) parseYAML(data []byte, entityNameFallback string) 
 		InstanceContext:        doc.Form.InstanceContext,
 		RetainInstanceOnReload: doc.Form.RetainInstanceOnReload,
 		EditPresenceRegister:   strings.TrimSpace(doc.Form.EditPresenceRegister),
+		OwnedInfoRegister:      doc.Form.OwnedInfoRegister,
 		SavedPhoneMatch:        doc.Form.SavedPhoneMatch,
 		Title:                  doc.Form.Title,
 		OriginalID:             doc.Form.OriginalID,

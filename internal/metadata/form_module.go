@@ -946,6 +946,12 @@ const FormDensityCompact = "compact"
 // 10.5px): для формы, которой compact не хватает, чтобы влезть в экран.
 const FormDensityDense = "dense"
 
+// FormOwnedInfoRegister binds read-only rows to the saved object of a form.
+type FormOwnedInfoRegister struct {
+	Name           string `yaml:"name"`
+	OwnerDimension string `yaml:"owner_dimension"`
+}
+
 type FormModule struct {
 	EntityName string                    `yaml:"entity,omitempty"`
 	Name       string                    `yaml:"name,omitempty"`
@@ -972,7 +978,8 @@ type FormModule struct {
 	// RetainInstanceOnReload keeps the verified identity on reload of the same entry.
 	RetainInstanceOnReload bool `yaml:"retain_instance_on_reload,omitempty"`
 	// EditPresenceRegister binds form lifecycle events to a server-only register.
-	EditPresenceRegister string `yaml:"edit_presence_register,omitempty"`
+	EditPresenceRegister string                 `yaml:"edit_presence_register,omitempty"`
+	OwnedInfoRegister    *FormOwnedInfoRegister `yaml:"owned_inforeg,omitempty"`
 
 	SavedPhoneMatch *SavedPhoneMatchSpec `yaml:"saved_phone_match,omitempty"`
 
