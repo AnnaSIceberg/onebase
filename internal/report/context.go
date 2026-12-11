@@ -347,11 +347,11 @@ func ResolveContextParams(ctx context.Context, rep *Report, input map[string]any
 	return out, nil
 }
 
-// InputParams excludes server bindings from forms and their URL snapshots.
+// InputParams returns parameters represented in the report form.
 func (r *Report) InputParams() []Param {
 	out := make([]Param, 0, len(r.Params))
 	for _, p := range r.Params {
-		if p.Context == nil {
+		if p.Context == nil && !p.DefaultOnRun {
 			out = append(out, p)
 		}
 	}

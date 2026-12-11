@@ -23,6 +23,7 @@ params:
     visible_when: {param: ByHours, equals: true}
   - {name: LegacyBranch, type: "reference:Branches", form_hidden: true}
   - {name: Branch, type: "reference:Branches", form_filter: true}
+  - {name: Cutoff, type: datetime, default: "{{now}}", form_hidden: true, default_on_run: true}
 query: ВЫБРАТЬ 1 КАК N
 `)
 	router := chi.NewRouter()
@@ -47,7 +48,7 @@ query: ВЫБРАТЬ 1 КАК N
 	if err := yaml.Unmarshal(raw, &saved); err != nil {
 		t.Fatal(err)
 	}
-	if len(saved.Params) != 4 || saved.Params[1].VisibleWhen == nil || saved.Params[1].VisibleWhen.Equals == nil || !*saved.Params[1].VisibleWhen.Equals || saved.Params[1].Default != "{{today | end_of_day}}" {
+	if len(saved.Params) != 5 || saved.Params[1].VisibleWhen == nil || saved.Params[1].VisibleWhen.Equals == nil || !*saved.Params[1].VisibleWhen.Equals || saved.Params[1].Default != "{{today | end_of_day}}" {
 		t.Fatalf("visibility/default lost: %+v", saved.Params)
 	}
 	if saved.Params[2].Name != "LegacyBranch" || !saved.Params[2].FormHidden {
@@ -55,5 +56,8 @@ query: ВЫБРАТЬ 1 КАК N
 	}
 	if saved.Params[3].Name != "Branch" || !saved.Params[3].FormFilter {
 		t.Fatalf("form_filter lost: %+v", saved.Params[3])
+	}
+	if cutoff := saved.Params[4]; cutoff.Name != "Cutoff" || !cutoff.DefaultOnRun || !cutoff.FormHidden || cutoff.Default != "{{now}}" {
+		t.Fatalf("runtime default lost: %+v", cutoff)
 	}
 }

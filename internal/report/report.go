@@ -57,6 +57,9 @@ type Param struct {
 	VisibleWhen *ParamVisibility `yaml:"visible_when,omitempty"`
 	// FormHidden keeps a parameter available to existing callers without an editable control.
 	FormHidden bool `yaml:"form_hidden,omitempty"`
+	// DefaultOnRun omits a hidden parameter from the form submission so its
+	// default is resolved on each run and retained in the result's export links.
+	DefaultOnRun bool `yaml:"default_on_run,omitempty"`
 	// FormFilter places the existing typed parameter in the filter section.
 	FormFilter bool `yaml:"form_filter,omitempty"`
 	// FormReferenceChoice combines typed alternatives in a single report input.

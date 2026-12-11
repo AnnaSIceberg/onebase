@@ -202,6 +202,7 @@ func TestУмолчаниеПараметраОтчёта_ВидноПриПер
 		{Name: "НаДату", Type: "date", Default: "{{today}}"},
 		{Name: "ТолькоМои", Type: "bool", Default: "true"},
 		{Name: "Снятый", Type: "bool", Default: "false"},
+		{Name: "Срез", Type: "datetime", Default: "{{now}}", FormHidden: true, DefaultOnRun: true},
 	}}
 	ctx := context.Background()
 	db, err := storage.ConnectSQLite(ctx, filepath.Join(t.TempDir(), "report-default.db"))
@@ -222,6 +223,9 @@ func TestУмолчаниеПараметраОтчёта_ВидноПриПер
 		t.Fatalf("форма отчёта: код %d, тело %s", w.Code, w.Body.String())
 	}
 	out := w.Body.String()
+	if strings.Contains(out, `name="Срез"`) {
+		t.Error("runtime default must stay out of the report form")
+	}
 	сегодня := time.Now().Format("2006-01-02")
 	if !strings.Contains(out, `name="НаДату" value="`+сегодня+`"`) {
 		t.Errorf("поле «НаДату» открылось пустым, умолчание %q в форму не попало", сегодня)
@@ -249,11 +253,12 @@ func TestУмолчаниеПараметраОтчёта_СсылкаВыгру
 	rep := &reportpkg.Report{Name: "ПросроченныеЗадачи", Params: []reportpkg.Param{
 		{Name: "НаДату", Type: "date", Default: "{{today}}"},
 		{Name: "ТолькоМои", Type: "bool", Default: "true"},
+		{Name: "Срез", Type: "datetime", Default: "{{now}}", FormHidden: true, DefaultOnRun: true},
 	}}
 	data := map[string]any{
 		"Report": rep,
 		// Пользователь очистил дату и снял галку.
-		"ParamValues":  map[string]any{"НаДату": nil, "ТолькоМои": nil},
+		"ParamValues":  map[string]any{"НаДату": nil, "ТолькоМои": nil, "Срез": "2026-12-11T12:34:56"},
 		"ReportParams": []reportParamUI{},
 		"Cfg":          Config{},
 		"Lang":         "ru",
@@ -266,9 +271,10 @@ func TestУмолчаниеПараметраОтчёта_СсылкаВыгру
 	for _, want := range []string{
 		url.QueryEscape("НаДату") + "=&",
 		url.QueryEscape("ТолькоМои") + "=",
+		url.QueryEscape("Срез") + "=2026-12-11T12%3A34%3A56",
 	} {
 		if !strings.Contains(out, want) {
-			t.Errorf("в ссылке выгрузки нет пустого параметра %q: %s", want, out)
+			t.Errorf("в ссылке выгрузки нет параметра %q: %s", want, out)
 		}
 	}
 }
