@@ -98,7 +98,7 @@ func virtualColumnTypes(kind, name, vt string, opts CompileOpts) map[string]meta
 			for _, resource := range reg.Resources {
 				base := lowerFast(resource.Name)
 				switch accumVTKinds[vt] {
-				case "balances":
+				case "balances", "balances_before":
 					fields[base+"остаток"] = resource.Type
 				case "balances_turnovers":
 					fields[base+"начальный"] = resource.Type

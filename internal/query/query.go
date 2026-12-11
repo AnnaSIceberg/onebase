@@ -595,6 +595,8 @@ func sourceToTable(typeUpper, entityName string) string {
 var accumVTKinds = map[string]string{
 	"ОСТАТКИ":              "balances",
 	"BALANCES":             "balances",
+	"ОСТАТКИДО":            "balances_before",
+	"BALANCESBEFORE":       "balances_before",
 	"ОБОРОТЫ":              "turnovers",
 	"TURNOVERS":            "turnovers",
 	"ОСТАТКИИОБОРОТЫ":      "balances_turnovers",
@@ -2388,7 +2390,9 @@ func (tr *translator) buildAccumVT(vtKind, regName string, args [][]tok) (subq, 
 	}
 	switch vtKind {
 	case "balances":
-		return tr.genBalances(reg, args)
+		return tr.genBalances(reg, args, false)
+	case "balances_before":
+		return tr.genBalances(reg, args, true)
 	case "turnovers":
 		return tr.genTurnovers(reg, args)
 	case "balances_turnovers":
@@ -3006,7 +3010,7 @@ func (tr *translator) genAccountTurnovers(ar *metadata.AccountRegister, args [][
 	return sb.String(), alias, nil
 }
 
-func (tr *translator) genBalances(reg *metadata.Register, args [][]tok) (string, string, error) {
+func (tr *translator) genBalances(reg *metadata.Register, args [][]tok, before bool) (string, string, error) {
 	tableName := metadata.RegisterTableName(reg.Name)
 	alias := "остатки_" + lowerFast(reg.Name)
 
@@ -3020,7 +3024,7 @@ func (tr *translator) genBalances(reg *metadata.Register, args [][]tok) (string,
 		if !anyArgTokens(args) {
 			return tr.genBalancesFromTotals(reg), alias, nil
 		}
-		if sql, ok, err := tr.genBalancesFromTotalsAtMoment(reg, args[0]); err != nil {
+		if sql, ok, err := tr.genBalancesFromTotalsAtMoment(reg, args[0], before); err != nil {
 			return "", "", err
 		} else if ok {
 			return sql, alias, nil
@@ -3052,7 +3056,11 @@ func (tr *translator) genBalances(reg *metadata.Register, args [][]tok) (string,
 	var conds []string
 	if len(args) > 0 && len(args[0]) > 0 {
 		// момент времени документа — особое условие.
-		if mt := tr.firstArgMoment(args[0]); mt != nil {
+		if before {
+			if bound := tr.balancesBeforeCondition(args[0]); bound != "" {
+				conds = append(conds, bound)
+			}
+		} else if mt := tr.firstArgMoment(args[0]); mt != nil {
 			conds = append(conds, tr.momentTimeCondition(mt))
 		} else if s := tr.translateFilterTokens(args[0]); s != "" && s != "NULL" {
 			conds = append(conds, "period <= "+s)
@@ -3078,6 +3086,28 @@ func (tr *translator) genBalances(reg *metadata.Register, args [][]tok) (string,
 	}
 
 	return sb.String(), alias, nil
+}
+
+// balancesBeforeCondition compares absolute instants, including legacy local
+// SQLite periods, without rounding the last fractional second.
+func (tr *translator) balancesBeforeCondition(bound []tok) string {
+	d := dialectOrDefault(tr.opts.Dialect)
+	if mt := tr.firstArgMoment(bound); mt != nil {
+		t, _ := mt.PointInTime()
+		tr.args = append(tr.args, t)
+		return balancesBeforePeriod(d, d.Placeholder(len(tr.args)))
+	}
+	if value := tr.translateFilterTokens(bound); value != "" && value != "NULL" {
+		return balancesBeforePeriod(d, value)
+	}
+	return ""
+}
+
+func balancesBeforePeriod(d storage.Dialect, bound string) string {
+	if d.Name() == "sqlite" {
+		return "ob_utc_slice_period(period) < ob_utc_slice_period(" + bound + ")"
+	}
+	return "period < " + bound
 }
 
 // anyArgTokens сообщает, есть ли у виртуальной таблицы непустые аргументы
@@ -3136,7 +3166,7 @@ func (tr *translator) firstArgDate(args []tok) (time.Time, bool) {
 // (месяц-ключ и его начало) вычисляем в Go из значения момента/даты, поэтому в
 // SQL нет диалектных функций дат. ok=false — момент/дата не распознаны как
 // значение (вызывающий падает на обычный путь).
-func (tr *translator) genBalancesFromTotalsAtMoment(reg *metadata.Register, arg0 []tok) (string, bool, error) {
+func (tr *translator) genBalancesFromTotalsAtMoment(reg *metadata.Register, arg0 []tok, before bool) (string, bool, error) {
 	d := dialectOrDefault(tr.opts.Dialect)
 
 	emit := func(period time.Time, condSQL func() string) string {
@@ -3149,17 +3179,28 @@ func (tr *translator) genBalancesFromTotalsAtMoment(reg *metadata.Register, arg0
 		tr.args = append(tr.args, monthStartOf(period))
 		msPH := d.Placeholder(len(tr.args))
 		cond := condSQL()
-		return tr.buildTotalsMomentSQL(reg, mkPH, msPH, cond)
+		tailStart := "period >= " + msPH
+		if before && d.Name() == "sqlite" {
+			tailStart = "ob_utc_slice_period(period) >= ob_utc_slice_period(" + msPH + ")"
+		}
+		return tr.buildTotalsMomentSQL(reg, mkPH, tailStart, cond)
 	}
 
 	if mt := tr.firstArgMoment(arg0); mt != nil {
 		period, _ := mt.PointInTime()
+		if before {
+			return emit(period, func() string { return tr.balancesBeforeCondition(arg0) }), true, nil
+		}
 		return emit(period, func() string { return tr.momentTimeCondition(mt) }), true, nil
 	}
 	if dt, ok := tr.firstArgDate(arg0); ok {
 		return emit(dt, func() string {
 			tr.args = append(tr.args, dt)
-			return "period <= " + d.Placeholder(len(tr.args))
+			bound := d.Placeholder(len(tr.args))
+			if before {
+				return balancesBeforePeriod(d, bound)
+			}
+			return "period <= " + bound
 		}), true, nil
 	}
 	return "", false, nil
@@ -3168,7 +3209,7 @@ func (tr *translator) genBalancesFromTotalsAtMoment(reg *metadata.Register, arg0
 // buildTotalsMomentSQL собирает подзапрос «prior UNION ALL tail» и внешнюю
 // агрегацию. Внутренние ресурсы приводятся к алиасам r0, r1… (знаковый оборот),
 // внешний SELECT суммирует их в <ресурс>остаток — колонки как у genBalances.
-func (tr *translator) buildTotalsMomentSQL(reg *metadata.Register, mkPH, msPH, condSQL string) string {
+func (tr *translator) buildTotalsMomentSQL(reg *metadata.Register, mkPH, tailStart, condSQL string) string {
 	totals := metadata.RegisterTotalsTableName(reg.Name)
 	src := metadata.RegisterTableName(reg.Name)
 	dims := dimCols(reg.Dimensions)
@@ -3184,7 +3225,7 @@ func (tr *translator) buildTotalsMomentSQL(reg *metadata.Register, mkPH, msPH, c
 	prior := "SELECT " + strings.Join(priorCols, ", ") + " FROM " + totals +
 		" WHERE " + metadata.RegisterTotalsMonthCol + " < " + mkPH
 	tail := "SELECT " + strings.Join(tailCols, ", ") + " FROM " + src +
-		" WHERE period >= " + msPH + " AND " + condSQL
+		" WHERE " + tailStart + " AND " + condSQL
 	inner := prior + " UNION ALL " + tail
 
 	outerCols := append([]string{}, dimSelCols(reg.Dimensions)...)
