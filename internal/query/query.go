@@ -3534,10 +3534,11 @@ func (tr *translator) genInfoSlice(ir *metadata.InfoRegister, args [][]tok, dire
 	// reading physical columns (reference fields are stored as <name>_id).
 	resCols := dimSelCols(ir.Resources)
 
+	const slicePeriodNormalizer = "ob_utc_slice_period"
 	periodColumn := "period"
 	normalizePeriod := periodOp == "<" && d.Name() == "sqlite"
 	if normalizePeriod {
-		periodColumn = "ob_utc_datetime(period)"
+		periodColumn = slicePeriodNormalizer + "(period)"
 	}
 
 	var conds []string
@@ -3556,14 +3557,14 @@ func (tr *translator) genInfoSlice(ir *metadata.InfoRegister, args [][]tok, dire
 			tr.args = append(tr.args, value)
 			bound = d.Placeholder(len(tr.args))
 		} else if normalizePeriod && len(arg) == 1 && arg[0].kind == tParam && tr.paramValues[arg[0].val] != nil {
-			bound = tr.addSQLiteDateParam(arg[0].val, true)
+			bound = tr.addSQLiteDateParam(arg[0].val, slicePeriodNormalizer)
 			normalizedParam = true
 		} else {
 			bound = tr.translateFilterTokens(arg)
 		}
 		if bound != "" && bound != "NULL" {
 			if normalizePeriod && !normalizedParam {
-				bound = "ob_utc_datetime(" + bound + ")"
+				bound = slicePeriodNormalizer + "(" + bound + ")"
 			}
 			conds = append(conds, periodColumn+" "+periodOp+" "+bound)
 		}
@@ -4903,9 +4904,9 @@ func (tr *translator) dateBoundaryParamAt(idx int) bool {
 	return err == nil
 }
 
-func (tr *translator) addSQLiteDateParam(name string, normalize bool) string {
+func (tr *translator) addSQLiteDateParam(name, normalizer string) string {
 	layout := time.RFC3339
-	if normalize {
+	if normalizer != "" {
 		layout = time.RFC3339Nano
 	}
 	var value any
@@ -4921,8 +4922,8 @@ func (tr *translator) addSQLiteDateParam(name string, normalize bool) string {
 	}
 	tr.args = append(tr.args, value)
 	placeholder := dialectOrDefault(tr.opts.Dialect).Placeholder(len(tr.args))
-	if normalize {
-		return "ob_utc_datetime(" + placeholder + ")"
+	if normalizer != "" {
+		return normalizer + "(" + placeholder + ")"
 	}
 	return placeholder
 }
@@ -6695,7 +6696,11 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 					tr.emit("1")
 				}
 			} else if normalizeDate {
-				tr.emit(tr.addSQLiteDateParam(t.val, utcDate))
+				normalizer := ""
+				if utcDate {
+					normalizer = "ob_utc_datetime"
+				}
+				tr.emit(tr.addSQLiteDateParam(t.val, normalizer))
 			} else if tr.emptyRefParamAt(tr.pos - 1) {
 				tr.emit("NULL")
 			} else if tr.uuidParamComparedToStringField(tr.pos - 1) {
