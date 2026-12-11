@@ -3753,6 +3753,22 @@ function obImportListChunkRow(row, order) {
   return copy;
 }
 
+function obReloadListLayout(list) {
+  // The rendered address pins this list's effective sort. Reloading the
+  // tab's address can restore or overwrite another tab's preference.
+  var owner = list.closest('[data-ob-refresh-src]');
+  var src = owner && owner.getAttribute('data-ob-refresh-src');
+  if (src) {
+    var url = new URL(src, window.location.href);
+    if (url.origin === window.location.origin) {
+      url.hash = window.location.hash;
+      window.location.replace(url.href);
+      return;
+    }
+  }
+  window.location.reload();
+}
+
 // Table fragments use the same access checks, filters and format as the
 // first render. Keep the old first row anchored when adding earlier records.
 function obInitContinuousLists(root) {
@@ -3790,7 +3806,7 @@ function obInitContinuousLists(root) {
           var order = obListChunkCellOrder(body, part);
           if (!order) {
             next = '';
-            window.location.reload();
+            obReloadListLayout(viewport);
             return;
           }
           var batch = document.createDocumentFragment();
@@ -3881,7 +3897,7 @@ function obInitFeed(root) {
         var order = obListChunkCellOrder(c, items[0].parentElement);
         if (!order) {
           stop();
-          window.location.reload();
+          obReloadListLayout(c);
           return;
         }
         items.forEach(function (el) { c.appendChild(obImportListChunkRow(el, order)); });
