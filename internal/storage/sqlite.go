@@ -81,6 +81,28 @@ func init() {
 		}
 		return nil, nil
 	})
+	// A proven system period also has a legacy local representation. Apply
+	// the same parsing as the register UI. time.Local makes this function
+	// intentionally non-deterministic across changes to the application's zone.
+	sqlite.MustRegisterScalarFunction("ob_utc_register_period", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		if len(args) != 1 || args[0] == nil {
+			return nil, nil
+		}
+		var value string
+		switch v := args[0].(type) {
+		case string:
+			value = v
+		case []byte:
+			value = string(v)
+		default:
+			return nil, nil
+		}
+		parsed, ok := ParseRegPeriod(value)
+		if !ok {
+			return nil, nil
+		}
+		return parsed.UTC().Format("2006-01-02 15:04:05.000000000"), nil
+	})
 	sqlite.MustRegisterDeterministicScalarFunction("ob_lower", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
 		if len(args) != 1 || args[0] == nil {
 			return nil, nil

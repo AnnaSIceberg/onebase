@@ -21,6 +21,7 @@ import (
 	"github.com/ivantit66/onebase/internal/mailer"
 	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/msgstatus"
+	"github.com/ivantit66/onebase/internal/report"
 	"github.com/ivantit66/onebase/internal/runtime"
 	"github.com/ivantit66/onebase/internal/storage"
 )
@@ -1251,7 +1252,24 @@ func ResolveParamTemplateText(raw, typ string, res ConstantResolver) (string, er
 	return resolveParamTemplateTextAt(raw, typ, time.Now(), res)
 }
 
+// ResolveReportParamDefault preserves exact server-generated datetimes in
+// export links while keeping the legacy formats for editable inputs.
+func ResolveReportParamDefault(p report.Param, res ConstantResolver) (string, error) {
+	if p.DefaultOnRun && p.Type == "datetime" {
+		return resolveParamTemplateTextWithLayout(p.Default, time.RFC3339Nano, time.Now(), res)
+	}
+	return ResolveParamTemplateText(p.Default, p.Type, res)
+}
+
 func resolveParamTemplateTextAt(raw, typ string, now time.Time, res ConstantResolver) (string, error) {
+	layout := time.DateOnly
+	if strings.EqualFold(strings.TrimSpace(typ), "datetime") {
+		layout = "2006-01-02T15:04:05"
+	}
+	return resolveParamTemplateTextWithLayout(raw, layout, now, res)
+}
+
+func resolveParamTemplateTextWithLayout(raw, layout string, now time.Time, res ConstantResolver) (string, error) {
 	if strings.TrimSpace(raw) == "" {
 		return "", nil
 	}
@@ -1265,10 +1283,7 @@ func resolveParamTemplateTextAt(raw, typ string, now time.Time, res ConstantReso
 	case string:
 		return v, nil
 	case time.Time:
-		if strings.ToLower(strings.TrimSpace(typ)) == "datetime" {
-			return v.Format("2006-01-02T15:04:05"), nil
-		}
-		return v.Format("2006-01-02"), nil
+		return v.Format(layout), nil
 	default:
 		return fmt.Sprint(v), nil
 	}

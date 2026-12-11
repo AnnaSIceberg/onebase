@@ -4835,9 +4835,12 @@ func (tr *translator) sqliteRegisterDateBetweenColumn(idx int) bool {
 	if idx < 0 || idx >= len(tr.tokens) || tr.tokens[idx].kind != tIdent || !tr.registerFieldAt(idx) {
 		return false
 	}
-	if tr.dateFieldAt(idx) {
-		return true
-	}
+	return tr.dateFieldAt(idx) || tr.periodicInfoRegisterPeriodAt(idx)
+}
+
+// periodicInfoRegisterPeriodAt proves that period belongs to a physical
+// periodic information register, where old rows may use local wall time.
+func (tr *translator) periodicInfoRegisterPeriodAt(idx int) bool {
 	name := lowerFast(tr.tokens[idx].val)
 	if name != "период" && name != "period" {
 		return false
@@ -4863,6 +4866,13 @@ func (tr *translator) sqliteRegisterDateBetweenColumn(idx int) bool {
 		}
 	}
 	return false
+}
+
+func (tr *translator) sqliteUTCDateColumn(col string, idx int) string {
+	if tr.periodicInfoRegisterPeriodAt(idx) {
+		return "ob_utc_register_period(" + col + ")"
+	}
+	return "ob_utc_datetime(" + col + ")"
 }
 
 func (tr *translator) dateBoundaryParamAt(idx int) bool {
@@ -5218,7 +5228,7 @@ func isReferenceName(lower string) bool {
 func (tr *translator) emitOwnColumn(col, lower string) {
 	col = tr.qualifyOwn(col, lower)
 	if tr.sqliteUTCDateComparisonAt(tr.pos - 1) {
-		tr.emit("ob_utc_datetime(" + col + ")")
+		tr.emit(tr.sqliteUTCDateColumn(col, tr.pos-1))
 		return
 	}
 	if tr.needsNumberCast(lower) {
@@ -5337,7 +5347,7 @@ func (tr *translator) equalityOpAt(idx int) bool {
 func (tr *translator) emitQualifiedColumn(col, lower string) {
 	if len(tr.parts) >= 2 && tr.parts[len(tr.parts)-1] == "." {
 		if tr.sqliteUTCDateComparisonAt(tr.pos - 1) {
-			tr.emit("ob_utc_datetime(" + tr.takeQualifier() + col + ")")
+			tr.emit(tr.sqliteUTCDateColumn(tr.takeQualifier()+col, tr.pos-1))
 			return
 		}
 		if tr.needsNumberCast(lower) {
@@ -6837,7 +6847,7 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 						if prevDot {
 							col = tr.takeQualifier() + col
 						}
-						col = "ob_utc_datetime(" + col + ")"
+						col = tr.sqliteUTCDateColumn(col, tr.pos-1)
 					}
 					tr.emit(col)
 					continue
