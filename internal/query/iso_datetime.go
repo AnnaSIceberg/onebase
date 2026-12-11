@@ -14,13 +14,28 @@ func isISODateTimeCall(tokens []tok, at int) bool {
 	return name == "датаизiso" || name == "isodatetime"
 }
 
-func validateISODateTimeCalls(tokens []tok) error {
+func isUTCDateTimeCall(tokens []tok, at int) bool {
+	if at+1 >= len(tokens) || tokens[at].kind != tIdent || tokens[at+1].kind != tLParen {
+		return false
+	}
+	name := lowerFast(tokens[at].val)
+	return name == "моментвutc" || name == "utcdatetime"
+}
+
+func isDateTimeConversionCall(tokens []tok, at int) bool {
+	return isISODateTimeCall(tokens, at) || isUTCDateTimeCall(tokens, at)
+}
+
+func validateDateTimeConversionCalls(tokens []tok) error {
 	for i := range tokens {
-		if !isISODateTimeCall(tokens, i) {
+		if !isDateTimeConversionCall(tokens, i) {
 			continue
 		}
 		end := scalarCallEnd(tokens, i)
 		if end < i+3 || len(splitTopLevelArgs(tokens[i+2:end])) != 1 {
+			if isUTCDateTimeCall(tokens, i) {
+				return fmt.Errorf("МоментВUTC: ожидается один аргумент")
+			}
 			return fmt.Errorf("ДатаИзISO: ожидается один аргумент")
 		}
 	}
