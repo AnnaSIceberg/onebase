@@ -19,11 +19,14 @@ function slice(from, to) {
 }
 
 globalThis.window = {};
-globalThis.document = {querySelectorAll() { return globalThis.__bodies || []; }};
+globalThis.document = {querySelectorAll(selector) {
+  if (selector.startsWith('th[data-ob-tp-col=')) return globalThis.__plainHeaders?.[selector] || [];
+  return globalThis.__bodies || [];
+}};
 vm.runInThisContext(
   slice('function obGridParseOrder', '// Grids are stored in window._obGrids') +
   slice('function obManagedParseFieldMeta', 'function obManagedAdjacentTableBody') +
-  slice('function obManagedSetVTColumnHidden', '// Shared by the managed-form response renderer'),
+  slice('function obManagedHiddenColumnNames', '// Shared by the managed-form response renderer'),
   {filename: 'managed-column-hidden-when.js'});
 
 function gridState(columns, active) {
@@ -125,4 +128,34 @@ test('строка-заглушка пустой ValueTable не ломаетс�
   globalThis.__bodies = [tbody];
   assert.equal(obManagedSetVTColumnHidden('1.1', false), true);
   assert.equal(tbody.rows[0].cells[0].style.display, '');
+});
+
+test('простая табличная часть обновляет видимость шапки, строк и итогов', () => {
+  const hidden = {'data-tp-hidden-cols': '["Представление","Ид"]'};
+  const body = {
+    getAttribute(name) { return hidden[name]; },
+    setAttribute(name, value) { hidden[name] = value; },
+  };
+  const makeRow = () => ({cells: [0, 1, 2].map(() => ({colSpan: 1, style: {display: ''}}))});
+  const data = makeRow();
+  const totals = makeRow();
+  const table = {tBodies: [body], tHead: {}, rows: [data, totals]};
+  const header = {
+    cellIndex: 1,
+    style: {display: 'none'},
+    closest() { return table; },
+    getAttribute() { return 'Представление'; },
+  };
+  globalThis.__plainHeaders = {'th[data-ob-tp-col="1.1"]': [header]};
+
+  assert.equal(obManagedSetTPColumnHidden('1.1', false), true);
+  assert.equal(header.style.display, '');
+  assert.deepEqual(JSON.parse(hidden['data-tp-hidden-cols']), ['Ид']);
+  assert.equal(obManagedSetTPColumnHidden('1.1', true), true);
+  assert.equal(header.style.display, 'none');
+  assert.equal(data.cells[1].style.display, 'none');
+  assert.equal(totals.cells[1].style.display, 'none');
+  assert.equal(data.cells[2].style.display, '');
+  assert.deepEqual(JSON.parse(hidden['data-tp-hidden-cols']), ['Ид', 'Представление']);
+  assert.equal(obManagedSetTPColumnHidden('2', true), false);
 });

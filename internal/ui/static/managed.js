@@ -123,6 +123,31 @@ function obManagedHiddenColumnNames(tbody) {
   }
 }
 
+// Apply visibility to existing plain table cells and to rows rebuilt after the event.
+function obManagedSetTPColumnHidden(path, on) {
+  if (!document.querySelectorAll) return false;
+  var escaped = window.CSS && CSS.escape ? CSS.escape(path) : path;
+  var matched = false;
+  document.querySelectorAll('th[data-ob-tp-col="' + escaped + '"]').forEach(function(th) {
+    var field = th.getAttribute('data-ob-tp-col-field');
+    if (!field) return;
+    var table = th.closest('table');
+    var body = table.tBodies[0];
+    matched = true;
+    var hidden = obManagedHiddenColumnNames(body).filter(function(name) { return name !== field; });
+    if (on) hidden.push(field);
+    body.setAttribute('data-tp-hidden-cols', JSON.stringify(hidden));
+    var display = on ? 'none' : '';
+    th.style.display = display;
+    Array.prototype.forEach.call(table.rows, function(row) {
+      if (row.parentElement === table.tHead) return;
+      var cell = row.cells[th.cellIndex];
+      if (cell && cell.colSpan === 1) cell.style.display = display;
+    });
+  });
+  return matched;
+}
+
 // obManagedSetVTColumnHidden — hidden_when колонки ValueTable после события
 // формы. tbody несёт карту data-vt-cond «колонка=путь размещения»; ячейки
 // колонки в разметке есть всегда, меняется только их показ — значение
@@ -817,6 +842,7 @@ window.obManagedApplyHints = obManagedApplyHints;
     });
     var hidden = st.hidden || {};
     Object.keys(hidden).forEach(function (path) {
+      if (typeof obManagedSetTPColumnHidden === 'function' && obManagedSetTPColumnHidden(path, !!hidden[path])) return;
       // Колонка табличной части якоря в DOM не имеет: её видимость — свойство
       // описания таблицы.
       var inGrid = window.obManagedSetGridColumnHidden ? window.obManagedSetGridColumnHidden(path, !!hidden[path]) : false;
