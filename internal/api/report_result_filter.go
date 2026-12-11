@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/ivantit66/onebase/internal/access"
 	"github.com/ivantit66/onebase/internal/auth"
@@ -105,15 +106,23 @@ func (h *handler) runReportResultFilteredV2(w http.ResponseWriter, r *http.Reque
 }
 
 func reportPublicColumns(comp *reportpkg.Composition, columns []string, rows []map[string]any) []string {
-	if comp == nil || len(comp.GroupingKeys) == 0 {
+	if comp == nil || (len(comp.GroupingKeys) == 0 && len(comp.InternalFields) == 0) {
 		return columns
+	}
+	internal := func(column string) bool {
+		// Keep the legacy group-key and sort-column projection when keys
+		// are active. Explicit internal fields also apply without keys.
+		return (len(comp.GroupingKeys) > 0 && comp.IsGroupingKeyColumn(column)) ||
+			slices.ContainsFunc(comp.InternalFields, func(name string) bool {
+				return strings.EqualFold(name, column)
+			})
 	}
 	for _, row := range rows {
 		for key := range row {
-			if comp.IsGroupingKeyColumn(key) {
+			if internal(key) {
 				delete(row, key)
 			}
 		}
 	}
-	return slices.DeleteFunc(slices.Clone(columns), comp.IsGroupingKeyColumn)
+	return slices.DeleteFunc(slices.Clone(columns), internal)
 }

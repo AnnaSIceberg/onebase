@@ -5,11 +5,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/metadata"
 	reportpkg "github.com/ivantit66/onebase/internal/report"
+	"github.com/ivantit66/onebase/internal/report/compose"
 	"github.com/ivantit66/onebase/internal/storage"
 )
 
@@ -142,5 +144,128 @@ func TestReportResultFilterAPICompositionBeforeTotals(t *testing.T) {
 	}
 	if got.Data.Result.RowCount != 1 || got.Data.Result.Grand["Amount"] != "4" || got.Meta.Total != 1 {
 		t.Fatalf("unfiltered totals: %s", w.Body.String())
+	}
+}
+
+func TestReportV2PublicColumnsWithGroupingIdentities(t *testing.T) {
+	entity := &metadata.Entity{Name: "PublicColumnProbe", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+		{Name: "Label", Type: "string"}, {Name: "Rank", Type: "number"}, {Name: "Amount", Type: "number"},
+	}}
+	const statement = "SELECT Label, Rank, Amount, Rank AS SortRank, Ссылка AS GroupID, 'internal-value' AS ExtraKey FROM Catalog.PublicColumnProbe ORDER BY Rank"
+	const settings = "{\"filters\":[{\"field\":\"label\",\"op\":\"eq\",\"value\":\"Same label\"}]}"
+	rep := &reportpkg.Report{
+		Name: "PublicColumns", Query: statement,
+		Composition: &reportpkg.Composition{
+			Detail: true, DetailFields: []reportpkg.DetailField{{Field: "Label"}, {Field: "Rank"}, {Field: "Amount"}},
+			InternalFields: []string{"GROUPID", "ExtraKey", "SortRank"},
+		},
+		Variants: []reportpkg.ReportVariant{
+			{Name: "by-reference", Composition: &reportpkg.Composition{
+				Groupings: []string{"Label"}, GroupingKeys: map[string]string{"Label": "GroupID"},
+				// ExtraKey is hidden even though this variant does not group by it.
+				InternalFields: []string{"EXTRAKEY"}, GroupingOrder: map[string]reportpkg.GroupingOrderField{"Label": {Field: "SortRank"}},
+				Measures: []reportpkg.Measure{{Field: "Amount", Agg: "sum"}},
+			}},
+			{Name: "legacy-group-keys", Composition: &reportpkg.Composition{
+				Groupings: []string{"Label"}, GroupingKeys: map[string]string{"Label": "GroupID"},
+				GroupingOrder: map[string]reportpkg.GroupingOrderField{"Label": {Field: "SortRank"}},
+				Measures:      []reportpkg.Measure{{Field: "Amount", Agg: "sum"}},
+			}},
+			{Name: "legacy-sort", Composition: &reportpkg.Composition{
+				Groupings: []string{"Label"}, GroupingOrder: map[string]reportpkg.GroupingOrderField{"Label": {Field: "Rank"}},
+				Measures: []reportpkg.Measure{{Field: "Amount", Agg: "sum"}},
+			}},
+		},
+	}
+	h, ctx := newAPITestHandlerWithReports(t, []*metadata.Entity{entity}, []*reportpkg.Report{rep}, nil)
+	if err := h.store.EnsureServiceSchema(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []map[string]any{
+		{"Label": "Same label", "Rank": 2, "Amount": 7},
+		{"Label": "Same label", "Rank": 1, "Amount": 3},
+		{"Label": "Unselected", "Rank": 3, "Amount": 11},
+	} {
+		if err := h.store.Upsert(ctx, entity.Name, uuid.New(), row, entity); err != nil {
+			t.Fatal(err)
+		}
+	}
+	request := func(t *testing.T, q url.Values) []byte {
+		t.Helper()
+		w := httptest.NewRecorder()
+		h.runReportV2().ServeHTTP(w, reqWithEntity("GET", "/api/v2/report/PublicColumns?"+q.Encode(), nil, map[string]string{"name": rep.Name}, nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("REST: %d %s", w.Code, w.Body.String())
+		}
+		return w.Body.Bytes()
+	}
+	public := []string{"label", "rank", "amount"}
+	for _, tc := range []struct {
+		name, variant, settings string
+		wantColumns             []string
+		wantTotal               int
+	}{
+		{"main", "", "", public, 3},
+		{"main-filtered", "", settings, public, 2},
+		{"grouped-raw", "by-reference", "", public, 3},
+		{"grouped-raw-filtered", "by-reference", settings, public, 2},
+		{"legacy-order-only", "legacy-sort", "", []string{"label", "rank", "amount", "sortrank", "groupid", "extrakey"}, 3},
+		{"legacy-keys-and-order", "legacy-group-keys", "", []string{"label", "rank", "amount", "extrakey"}, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			q := url.Values{"variant": {tc.variant}}
+			if tc.settings != "" {
+				q.Set("__settings", tc.settings)
+			}
+			raw := request(t, q)
+			var got struct {
+				Data []map[string]any
+				Meta restV2Meta
+			}
+			if err := json.Unmarshal(raw, &got); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(got.Meta.Columns, tc.wantColumns) || got.Meta.Total != tc.wantTotal || len(got.Data) != tc.wantTotal {
+				t.Fatalf("row/meta contract: %s", raw)
+			}
+			for _, row := range got.Data {
+				if len(row) != len(tc.wantColumns) {
+					t.Fatalf("unexpected row fields: %v", row)
+				}
+				for _, column := range tc.wantColumns {
+					if _, ok := row[column]; !ok {
+						t.Fatalf("missing field %s in %v", column, row)
+					}
+				}
+			}
+		})
+	}
+	for _, source := range []string{"unfiltered", "filtered"} {
+		t.Run("composed-"+source, func(t *testing.T) {
+			q := url.Values{"variant": {"by-reference"}, "composition": {"1"}}
+			wantGroups := 3
+			if source == "filtered" {
+				q.Set("__settings", settings)
+				wantGroups = 2
+			}
+			raw := request(t, q)
+			var got struct {
+				Meta restV2Meta
+				Data struct {
+					Result compose.Result
+				}
+			}
+			if err := json.Unmarshal(raw, &got); err != nil {
+				t.Fatal(err)
+			}
+			groups := got.Data.Result.Groups
+			if !slices.Equal(got.Meta.Columns, public) || len(groups) != wantGroups {
+				t.Fatalf("composed contract or group identity lost: %s", raw)
+			}
+			if groups[0].Key != "Same label" || groups[1].Key != "Same label" ||
+				groups[0].Subtotals["Amount"] != "3" || groups[1].Subtotals["Amount"] != "7" {
+				t.Fatalf("equal labels merged or group ordering lost: %s", raw)
+			}
+		})
 	}
 }
