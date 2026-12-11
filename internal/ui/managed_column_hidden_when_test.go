@@ -125,6 +125,28 @@ func TestManagedTPColumnHiddenWhen_RenderAndFormEvent(t *testing.T) {
 	}
 }
 
+func TestManagedPlainTPColumnHiddenWhen_RenderAndFormEvent(t *testing.T) {
+	ent := columnHiddenWhenEntity(t, false)
+	ent.Forms[0].Elements[1].NoGrid = true
+	srv, _ := newSubmitTestServer(t, []*metadata.Entity{ent})
+
+	body := openNewColumnHiddenWhenForm(t, srv, ent)
+	for _, want := range []string{
+		`<th data-ob-tp-col="` + columnHiddenWhenPath + `" data-ob-tp-col-field="Представление" style="display:none;">`,
+		`data-tp-hidden-cols="[&#34;Представление&#34;,&#34;Ид&#34;]"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("plain table is missing %q", want)
+		}
+	}
+	if hidden := columnHiddenWhenEvent(t, srv, ent, "классификатор"); hidden[columnHiddenWhenPath] {
+		t.Fatalf("the event should reveal the column: %+v", hidden)
+	}
+	if hidden, ok := columnHiddenWhenEvent(t, srv, ent, "dadata")[columnHiddenWhenPath]; !ok || !hidden {
+		t.Fatalf("the event should hide the column: ok=%v hidden=%v", ok, hidden)
+	}
+}
+
 func TestManagedValueTableColumnHiddenWhen_RenderAndFormEvent(t *testing.T) {
 	ent := columnHiddenWhenEntity(t, true)
 	srv, _ := newSubmitTestServer(t, []*metadata.Entity{ent})

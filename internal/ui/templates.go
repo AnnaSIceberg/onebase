@@ -1817,7 +1817,7 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 		"managedTPHiddenColsJSON": func(plan []managedTPColumn) string {
 			names := make([]string, 0, len(plan))
 			for _, column := range plan {
-				if column.Hidden {
+				if column.Hidden || column.CondHidden {
 					names = append(names, column.Field.Name)
 				}
 			}
