@@ -683,10 +683,12 @@ func detectPeriodicity(tokens []tok) (string, bool) {
 }
 
 var infoVTKinds = map[string]string{
-	"СРЕЗПОСЛЕДНИХ": "last_slice",
-	"LASTSLICE":     "last_slice",
-	"СРЕЗПЕРВЫХ":    "first_slice",
-	"FIRSTSLICE":    "first_slice",
+	"СРЕЗПОСЛЕДНИХ":   "last_slice",
+	"LASTSLICE":       "last_slice",
+	"СРЕЗПОСЛЕДНИХДО": "last_slice_before",
+	"LASTSLICEBEFORE": "last_slice_before",
+	"СРЕЗПЕРВЫХ":      "first_slice",
+	"FIRSTSLICE":      "first_slice",
 }
 
 // --- keyword mapping ---
@@ -2404,6 +2406,11 @@ func (tr *translator) buildInfoVT(vtKind, regName string, args [][]tok) (subq, a
 	switch vtKind {
 	case "last_slice":
 		return tr.genLastSlice(ir, args)
+	case "last_slice_before":
+		if !ir.Periodic {
+			return "", "", fmt.Errorf("СрезПоследнихДо: регистр %s не периодический", ir.Name)
+		}
+		return tr.genInfoSlice(ir, args, "DESC", "срезпоследнихдо_", "<")
 	case "first_slice":
 		return tr.genFirstSlice(ir, args)
 	}
@@ -3516,7 +3523,7 @@ func attributeAggCols(attrs []metadata.Field, dialect storage.Dialect) []string 
 // direction: "DESC" → СрезПоследних (last); "ASC" → СрезПервых (first).
 // For non-periodic info registers, DISTINCT semantics are unnecessary —
 // we just SELECT FROM the table with WHERE filter.
-func (tr *translator) genInfoSlice(ir *metadata.InfoRegister, args [][]tok, direction string, aliasPrefix string) (string, string, error) {
+func (tr *translator) genInfoSlice(ir *metadata.InfoRegister, args [][]tok, direction, aliasPrefix, periodOp string) (string, string, error) {
 	d := dialectOrDefault(tr.opts.Dialect)
 	tableName := metadata.InfoRegTableName(ir.Name)
 	alias := aliasPrefix + lowerFast(ir.Name)
@@ -3527,22 +3534,38 @@ func (tr *translator) genInfoSlice(ir *metadata.InfoRegister, args [][]tok, dire
 	// reading physical columns (reference fields are stored as <name>_id).
 	resCols := dimSelCols(ir.Resources)
 
-	periodOp := "<="
-	if direction == "ASC" {
-		periodOp = ">="
+	periodColumn := "period"
+	normalizePeriod := periodOp == "<" && d.Name() == "sqlite"
+	if normalizePeriod {
+		periodColumn = "ob_utc_datetime(period)"
 	}
 
 	var conds []string
 	if ir.Periodic && len(args) > 0 && len(args[0]) > 0 {
 		// МоментВремени для info-регистра — берём только Period,
 		// recorder в info-таблицах не используется для исключения.
-		if mt := tr.firstArgMoment(args[0]); mt != nil {
-			d := dialectOrDefault(tr.opts.Dialect)
+		arg := args[0]
+		var bound string
+		normalizedParam := false
+		if mt := tr.firstArgMoment(arg); mt != nil {
 			p, _ := mt.PointInTime()
-			tr.args = append(tr.args, p)
-			conds = append(conds, "period "+periodOp+" "+d.Placeholder(len(tr.args)))
-		} else if s := tr.translateFilterTokens(args[0]); s != "" && s != "NULL" {
-			conds = append(conds, "period "+periodOp+" "+s)
+			var value any = p
+			if normalizePeriod {
+				value = p.UTC().Format(time.RFC3339Nano)
+			}
+			tr.args = append(tr.args, value)
+			bound = d.Placeholder(len(tr.args))
+		} else if normalizePeriod && len(arg) == 1 && arg[0].kind == tParam && tr.paramValues[arg[0].val] != nil {
+			bound = tr.addSQLiteDateParam(arg[0].val, true)
+			normalizedParam = true
+		} else {
+			bound = tr.translateFilterTokens(arg)
+		}
+		if bound != "" && bound != "NULL" {
+			if normalizePeriod && !normalizedParam {
+				bound = "ob_utc_datetime(" + bound + ")"
+			}
+			conds = append(conds, periodColumn+" "+periodOp+" "+bound)
 		}
 	}
 	filterIdx := 1
@@ -3566,7 +3589,7 @@ func (tr *translator) genInfoSlice(ir *metadata.InfoRegister, args [][]tok, dire
 		if err != nil {
 			return "", "", fmt.Errorf("row filter %s: %w", ir.Name, err)
 		}
-		order := []string{"period " + direction}
+		order := []string{periodColumn + " " + direction}
 		if filter == "" {
 			return d.LatestPerKey(selectCols, dims, order, tableName, "", where), alias, nil
 		}
@@ -3598,11 +3621,11 @@ func (tr *translator) genInfoSlice(ir *metadata.InfoRegister, args [][]tok, dire
 }
 
 func (tr *translator) genLastSlice(ir *metadata.InfoRegister, args [][]tok) (string, string, error) {
-	return tr.genInfoSlice(ir, args, "DESC", "срезпоследних_")
+	return tr.genInfoSlice(ir, args, "DESC", "срезпоследних_", "<=")
 }
 
 func (tr *translator) genFirstSlice(ir *metadata.InfoRegister, args [][]tok) (string, string, error) {
-	return tr.genInfoSlice(ir, args, "ASC", "срезпервых_")
+	return tr.genInfoSlice(ir, args, "ASC", "срезпервых_", ">=")
 }
 
 // --- reference dimension auto-join ---
