@@ -189,7 +189,7 @@ func Compile(src string, opts CompileOpts) (Result, error) {
 	if err := validateStartOfHourCalls(tokens); err != nil {
 		return Result{}, err
 	}
-	if err := validateISODateTimeCalls(tokens); err != nil {
+	if err := validateDateTimeConversionCalls(tokens); err != nil {
 		return Result{}, err
 	}
 	tokens, err = rewriteOptionalReferenceLabels(tokens, opts)
@@ -7479,9 +7479,11 @@ func scalarFuncRewrites(dialect string) map[string]funcRewrite {
 	}
 	switch dialect {
 	case "sqlite":
-		m["ключдаты"] = rw("ob_utc_datetime(", ")")
+		m["ключдаты"] = rw("ob_utc_date_key(", ")")
 		m["датаизiso"] = rw("ob_iso_datetime(", ")")
 		m["isodatetime"] = m["датаизiso"]
+		m["моментвutc"] = rw("ob_utc_moment(", ")")
+		m["utcdatetime"] = m["моментвutc"]
 		m["нрег"] = rw("ob_lower(", ")")
 		// Цел — усечение к нулю (как decimal.Truncate(0) в DSL). В SQLite
 		// CAST(x AS INTEGER) усекает к нулю.
@@ -7507,6 +7509,8 @@ func scalarFuncRewrites(dialect string) map[string]funcRewrite {
 		m["ключдаты"] = rw("CAST(", " AS TIMESTAMPTZ)")
 		m["датаизiso"] = postgresISODateTimeRewrite()
 		m["isodatetime"] = m["датаизiso"]
+		m["моментвutc"] = rw("CAST(", " AS TIMESTAMPTZ)")
+		m["utcdatetime"] = m["моментвutc"]
 		// Цел — усечение к нулю. В PG CAST(x AS INTEGER) округлял бы (half-even),
 		// поэтому берём TRUNC, которое усекает к нулю.
 		m["цел"] = rw("TRUNC(", ")")
@@ -7814,7 +7818,7 @@ func dateArgumentIsMoment(tokens []tok, colTypes map[string]metadata.FieldType, 
 	for len(tokens) >= 2 && tokens[0].kind == tLParen && tokens[len(tokens)-1].kind == tRParen {
 		tokens = tokens[1 : len(tokens)-1]
 	}
-	if isISODateTimeCall(tokens, 0) && scalarCallEnd(tokens, 0) == len(tokens)-1 {
+	if isDateTimeConversionCall(tokens, 0) && scalarCallEnd(tokens, 0) == len(tokens)-1 {
 		return true
 	}
 	if len(tokens) == 1 {
