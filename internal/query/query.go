@@ -7488,6 +7488,7 @@ func scalarFuncRewrites(dialect string) map[string]funcRewrite {
 	}
 	switch dialect {
 	case "sqlite":
+		m["ключдаты"] = rw("ob_utc_datetime(", ")")
 		m["датаизiso"] = rw("ob_iso_datetime(", ")")
 		m["isodatetime"] = m["датаизiso"]
 		m["нрег"] = rw("ob_lower(", ")")
@@ -7512,6 +7513,7 @@ func scalarFuncRewrites(dialect string) map[string]funcRewrite {
 		m["day"] = rw("CAST(strftime('%d',", ") AS INTEGER)")
 	default: // pg
 		m["нрег"] = rw("LOWER(", ")")
+		m["ключдаты"] = rw("CAST(", " AS TIMESTAMPTZ)")
 		m["датаизiso"] = postgresISODateTimeRewrite()
 		m["isodatetime"] = m["датаизiso"]
 		// Цел — усечение к нулю. В PG CAST(x AS INTEGER) округлял бы (half-even),
