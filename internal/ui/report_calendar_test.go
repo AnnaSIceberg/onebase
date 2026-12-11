@@ -125,7 +125,13 @@ func TestTabularReportCalendarHTTPAndExcel(t *testing.T) {
 	time.Local = time.UTC
 	t.Cleanup(func() { time.Local = previous })
 
-	rep, err := reportpkg.ParseBytes([]byte("name: CalendarTabular\ncalendar_timezone: Europe/Moscow\nresult_proc: Build\n"))
+	rep, err := reportpkg.ParseBytes([]byte(`name: CalendarTabular
+calendar_timezone: Europe/Moscow
+result_proc: Build
+params:
+  - {name: From, type: date}
+  - {name: Through, type: date, period_end_exclusive: true}
+`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,19 +145,22 @@ func TestTabularReportCalendarHTTPAndExcel(t *testing.T) {
 		s, user, _ := tabularFixture(t, db)
 		t.Cleanup(s.Close)
 		s.reg.Load(runtime.LoadOptions{Reports: []*reportpkg.Report{rep}, Programs: map[string]*ast.Program{rep.Name: program}})
-		view := tabularHTTP(s, user, "own-session", http.MethodGet, "/ui/report/"+rep.Name+"?__run=1", nil)
+		path := "/ui/report/" + rep.Name + "?__run=1&From=2026-11-04&Through=2026-11-04"
+		view := tabularHTTP(s, user, "own-session", http.MethodGet, path, nil)
 		if view.Code != http.StatusForbidden {
 			t.Fatalf("report without permission returned %d", view.Code)
 		}
 		user.Roles[0].Permissions.Reports[rep.Name] = []string{"run"}
-		view = tabularHTTP(s, user, "own-session", http.MethodGet, "/ui/report/"+rep.Name+"?__run=1", nil)
+		view = tabularHTTP(s, user, "own-session", http.MethodGet, path, nil)
 		target := view.Header().Get("Location")
 		if view.Code != http.StatusSeeOther || target == "" {
 			t.Fatalf("tabular report returned HTTP %d: %s", view.Code, view.Body.String())
 		}
 		result := tabularHTTP(s, user, "own-session", http.MethodGet, target, nil)
 		if result.Code != http.StatusOK || !strings.Contains(result.Body.String(), "05.11.2026 1:15:01") ||
-			!strings.Contains(result.Body.String(), "Допосле") {
+			!strings.Contains(result.Body.String(), "Допосле") ||
+			!strings.Contains(result.Body.String(), "CalendarTabular — 04.11.2026") ||
+			strings.Contains(result.Body.String(), "CalendarTabular — 04.11.2026 – 05.11.2026") {
 			t.Fatalf("unexpected report result: HTTP %d", result.Code)
 		}
 		download := tabularHTTP(s, user, "own-session", http.MethodGet, target+"/xlsx", nil)
