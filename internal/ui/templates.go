@@ -3449,7 +3449,7 @@ const tplList = `
 <table data-ob-list-table data-ob-ls-save="{{.ListSettingsURL}}/save" data-ob-ls-state="{{.ListSettingsJSON}}"{{if $fixed}} class="ob-list-fixed" style="width:{{listTableWidth $listCols (eq (str .Entity.Kind) "document") $.SearchAll $.LegacyEntityUI}}px"{{else if .ListWrapColumns}} class="ob-list-wrap-columns"{{end}}>
 {{if $fixed}}<colgroup>{{if eq (str .Entity.Kind) "document"}}<col style="width:36px">{{end}}{{range $listCols}}<col data-ob-ls-col="{{.Field.Name}}" style="width:{{listColumnWidth .}}px">{{end}}{{if $.SearchAll}}<col style="width:160px">{{end}}{{if $.LegacyEntityUI}}<col style="width:90px">{{end}}</colgroup>{{end}}
 <thead><tr>
-  {{if eq (str .Entity.Kind) "document"}}<th style="width:36px">✓</th>{{end}}
+  {{if eq (str .Entity.Kind) "document"}}<th data-ob-list-fixed-column="posted" style="width:36px">✓</th>{{end}}
   {{range $listCols}}
   <th class="ob-ls-th" data-ob-ls-field="{{.Field.Name}}" draggable="true">
     <a href="{{listURL $.Query "sort" .Field.Name "dir" (nextDir $params .Field.Name) "sort_snapshot" "" "sort_default" ""}}" draggable="false">
@@ -3457,8 +3457,8 @@ const tplList = `
     </a><span class="ob-ls-resize" data-ob-ls-resize title="{{t $.Lang "Ширина колонки"}}"></span>
   </th>
   {{end}}
-  {{if $.SearchAll}}<th>{{t $.Lang "Группа"}}</th>{{end}}
-  {{if and $.LegacyEntityUI (not $.Cfg.HideListRowActions)}}<th style="width:90px"></th>{{end}}
+  {{if $.SearchAll}}<th data-ob-list-fixed-column="group">{{t $.Lang "Группа"}}</th>{{end}}
+  {{if and $.LegacyEntityUI (not $.Cfg.HideListRowActions)}}<th data-ob-list-fixed-column="actions" style="width:90px"></th>{{end}}
 </tr></thead><tbody id="list-body"
   data-ob-row-base="/ui/{{lower (str $.Entity.Kind)}}/{{lower $.Entity.Name}}"
   data-ob-row-subsystem="{{$.CurrentSubsystem}}"
