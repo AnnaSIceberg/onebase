@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -161,7 +162,7 @@ func TestReportV2PublicColumnsWithGroupingIdentities(t *testing.T) {
 		},
 		Variants: []reportpkg.ReportVariant{
 			{Name: "by-reference", Composition: &reportpkg.Composition{
-				Groupings: []string{"Label"}, GroupingKeys: map[string]string{"Label": "GroupID"},
+				Detail: true, Groupings: []string{"Label"}, GroupingKeys: map[string]string{"Label": "GroupID"},
 				// ExtraKey is hidden even though this variant does not group by it.
 				InternalFields: []string{"EXTRAKEY"}, GroupingOrder: map[string]reportpkg.GroupingOrderField{"Label": {Field: "SortRank"}},
 				Measures: []reportpkg.Measure{{Field: "Amount", Agg: "sum"}},
@@ -240,6 +241,20 @@ func TestReportV2PublicColumnsWithGroupingIdentities(t *testing.T) {
 			}
 		})
 	}
+	assertPublicDetails := func(t *testing.T, details []compose.DetailRow) {
+		t.Helper()
+		for _, detail := range details {
+			// The composer can add display-cased aliases for requested fields.
+			for key := range detail.Values {
+				if !slices.Contains(public, strings.ToLower(key)) {
+					t.Fatalf("internal column in REST details: %s (%v)", key, detail.Values)
+				}
+			}
+			if _, ok := detail.Values["rank"]; !ok {
+				t.Fatalf("missing public rank in REST details: %v", detail.Values)
+			}
+		}
+	}
 	for _, source := range []string{"unfiltered", "filtered"} {
 		t.Run("composed-"+source, func(t *testing.T) {
 			q := url.Values{"variant": {"by-reference"}, "composition": {"1"}}
@@ -262,10 +277,32 @@ func TestReportV2PublicColumnsWithGroupingIdentities(t *testing.T) {
 			if !slices.Equal(got.Meta.Columns, public) || len(groups) != wantGroups {
 				t.Fatalf("composed contract or group identity lost: %s", raw)
 			}
+			for _, group := range groups {
+				if len(group.Details) != 1 {
+					t.Fatalf("missing group details: %s", raw)
+				}
+				assertPublicDetails(t, group.Details)
+			}
 			if groups[0].Key != "Same label" || groups[1].Key != "Same label" ||
 				groups[0].Subtotals["Amount"] != "3" || groups[1].Subtotals["Amount"] != "7" {
 				t.Fatalf("equal labels merged or group ordering lost: %s", raw)
 			}
 		})
 	}
+	t.Run("composed-main-details", func(t *testing.T) {
+		raw := request(t, url.Values{"composition": {"1"}})
+		var got struct {
+			Meta restV2Meta
+			Data struct {
+				Result compose.Result
+			}
+		}
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got.Meta.Columns, public) || len(got.Data.Result.Details) != 3 {
+			t.Fatalf("main detail contract: %s", raw)
+		}
+		assertPublicDetails(t, got.Data.Result.Details)
+	})
 }

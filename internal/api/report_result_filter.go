@@ -10,6 +10,7 @@ import (
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/query"
 	reportpkg "github.com/ivantit66/onebase/internal/report"
+	"github.com/ivantit66/onebase/internal/report/compose"
 	"github.com/ivantit66/onebase/internal/report/resultfilter"
 )
 
@@ -109,20 +110,55 @@ func reportPublicColumns(comp *reportpkg.Composition, columns []string, rows []m
 	if comp == nil || (len(comp.GroupingKeys) == 0 && len(comp.InternalFields) == 0) {
 		return columns
 	}
-	internal := func(column string) bool {
-		// Keep the legacy group-key and sort-column projection when keys
-		// are active. Explicit internal fields also apply without keys.
-		return (len(comp.GroupingKeys) > 0 && comp.IsGroupingKeyColumn(column)) ||
-			slices.ContainsFunc(comp.InternalFields, func(name string) bool {
-				return strings.EqualFold(name, column)
-			})
-	}
+
 	for _, row := range rows {
 		for key := range row {
-			if internal(key) {
+			if reportInternalColumn(comp, key) {
 				delete(row, key)
 			}
 		}
 	}
-	return slices.DeleteFunc(slices.Clone(columns), internal)
+	return slices.DeleteFunc(slices.Clone(columns), func(column string) bool {
+		return reportInternalColumn(comp, column)
+	})
+}
+
+func reportInternalColumn(comp *reportpkg.Composition, column string) bool {
+	// Keep the legacy group-key and sort-column projection when keys
+	// are active. Explicit internal fields also apply without keys.
+	return (len(comp.GroupingKeys) > 0 && comp.IsGroupingKeyColumn(column)) ||
+		slices.ContainsFunc(comp.InternalFields, func(name string) bool {
+			return strings.EqualFold(name, column)
+		})
+}
+
+func omitReportInternalDetails(comp *reportpkg.Composition, result *compose.Result) {
+	if len(comp.GroupingKeys) == 0 && len(comp.InternalFields) == 0 {
+		return
+	}
+	// The composer can retain auxiliary fields for sorting and styling.
+	// Strip them only at the API boundary, after the calculation.
+	omit := func(details []compose.DetailRow) {
+		for _, detail := range details {
+			for column := range detail.Values {
+				if reportInternalColumn(comp, column) {
+					delete(detail.Values, column)
+				}
+			}
+			for column := range detail.Styles {
+				if reportInternalColumn(comp, column) {
+					delete(detail.Styles, column)
+				}
+			}
+		}
+	}
+	var visit func([]*compose.Group)
+	visit = func(groups []*compose.Group) {
+		for _, group := range groups {
+			omit(group.Details)
+			visit(group.Children)
+		}
+	}
+	omit(result.Details)
+	visit(result.Groups)
 }
