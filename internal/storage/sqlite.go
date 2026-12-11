@@ -129,6 +129,24 @@ func init() {
 		}
 		return nil, nil
 	})
+	// Exclusive information-register slices also read old local periods.
+	// The interpretation of those values depends on the process time zone.
+	sqlite.MustRegisterScalarFunction("ob_utc_slice_period", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		var parsed time.Time
+		var ok bool
+		switch v := args[0].(type) {
+		case string:
+			parsed, ok = ParseRegPeriod(v)
+		case []byte:
+			parsed, ok = ParseRegPeriod(string(v))
+		case time.Time:
+			parsed, ok = v, true
+		}
+		if !ok {
+			return nil, nil
+		}
+		return parsed.UTC().Format("2006-01-02 15:04:05.000000000"), nil
+	})
 }
 
 // ConnectSQLiteReadOnly opens an existing database without creation, write probes,

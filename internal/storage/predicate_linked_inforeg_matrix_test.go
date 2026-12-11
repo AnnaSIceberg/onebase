@@ -85,6 +85,9 @@ func TestLinkedInfoRegisterPredicateSQLAndRowMatch(t *testing.T) {
 }
 
 func TestDatedLinkedInfoRegisterSelectsLatestBeforeFiltering(t *testing.T) {
+	local := time.Local
+	time.Local = time.FixedZone("MSK", 3*60*60)
+	t.Cleanup(func() { time.Local = local })
 	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
 		ctx := t.Context()
 		master := &metadata.Entity{Name: "DatedMaster", Kind: metadata.KindCatalog}
@@ -117,8 +120,10 @@ func TestDatedLinkedInfoRegisterSelectsLatestBeforeFiltering(t *testing.T) {
 			t.Fatal(err)
 		}
 		if db.Dialect().Name() == "sqlite" {
-			legacyFirst := first.In(time.FixedZone("MSK", 3*60*60)).Format(time.RFC3339)
-			_, err := db.Exec(ctx, "UPDATE "+metadata.InfoRegTableName(history.Name)+" SET period = ? WHERE direction = 'own'", legacyFirst)
+			legacyFirst := first.In(time.Local).Format("2006-01-02 15:04:05")
+			legacyTransfer := transfer.In(time.Local).Format("2006-01-02T15:04:05")
+			_, err := db.Exec(ctx, "UPDATE "+metadata.InfoRegTableName(history.Name)+
+				" SET period = CASE WHEN direction = 'own' THEN ? ELSE ? END", legacyFirst, legacyTransfer)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -155,6 +160,12 @@ func TestDatedLinkedInfoRegisterSelectsLatestBeforeFiltering(t *testing.T) {
 			row["period"] = c.date.In(time.FixedZone("MSK", 3*60*60)).Format(time.RFC3339Nano)
 			if allowed := storage.MatchPredicateWithRefs(row, rule, nil); allowed != c.allowed {
 				t.Errorf("%s on %s: permission for RFC3339 argument = %t, want %t", c.master, row["period"], allowed, c.allowed)
+			}
+			if db.Dialect().Name() == "sqlite" {
+				row["period"] = c.date.In(time.Local).Format("2006-01-02 15:04:05")
+				if allowed := storage.MatchPredicateWithRefs(row, rule, nil); allowed != c.allowed {
+					t.Errorf("%s on %s: permission for local period = %t, want %t", c.master, row["period"], allowed, c.allowed)
+				}
 			}
 			allowed, err := db.InfoRegExactMatchesRowFilter(ctx, source, dims, &c.date, rule)
 			if err != nil || allowed != c.allowed {
