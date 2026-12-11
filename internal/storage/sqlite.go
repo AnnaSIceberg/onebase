@@ -57,28 +57,44 @@ func init() {
 		}
 		return revision.String(), nil
 	})
-	// SQLite stores dates as text. A fixed-width UTC key preserves order and
-	// fractions. Keep the existing key for register predicates and include the
-	// explicit UTC offset for values consumed as dates by the query and UI.
-	for name, suffix := range map[string]string{"ob_utc_datetime": "", "ob_utc_moment": "+00:00"} {
-		sqlite.MustRegisterDeterministicScalarFunction(name, 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
-			var value string
-			switch v := args[0].(type) {
-			case string:
-				value = v
-			case []byte:
-				value = string(v)
-			default:
-				return nil, nil
-			}
-			for _, layout := range []string{sqliteTimeLayout, time.RFC3339Nano} {
-				if parsed, err := time.Parse(layout, value); err == nil {
-					return parsed.UTC().Format("2006-01-02 15:04:05.000000000") + suffix, nil
-				}
-			}
+	// Register predicates use a fixed-width, offset-free UTC key.
+	sqlite.MustRegisterDeterministicScalarFunction("ob_utc_datetime", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		var value string
+		switch v := args[0].(type) {
+		case string:
+			value = v
+		case []byte:
+			value = string(v)
+		default:
 			return nil, nil
-		})
-	}
+		}
+		for _, layout := range []string{sqliteTimeLayout, time.RFC3339Nano} {
+			if parsed, err := time.Parse(layout, value); err == nil {
+				return parsed.UTC().Format("2006-01-02 15:04:05.000000000"), nil
+			}
+		}
+		return nil, nil
+	})
+	// Legacy dates without an offset depend on time.Local. Query results
+	// carry an explicit UTC offset so they can be used as dates again.
+	sqlite.MustRegisterScalarFunction("ob_utc_moment", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		var value string
+		switch v := args[0].(type) {
+		case string:
+			value = v
+		case []byte:
+			value = string(v)
+		case time.Time:
+			return v.UTC().Format("2006-01-02 15:04:05.000000000+00:00"), nil
+		default:
+			return nil, nil
+		}
+		parsed, ok := ParseRegPeriod(value)
+		if !ok {
+			return nil, nil
+		}
+		return parsed.UTC().Format("2006-01-02 15:04:05.000000000+00:00"), nil
+	})
 	sqlite.MustRegisterDeterministicScalarFunction("ob_lower", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
 		if len(args) != 1 || args[0] == nil {
 			return nil, nil
