@@ -129,9 +129,9 @@ func init() {
 		}
 		return nil, nil
 	})
-	// Exclusive information-register slices also read old local periods.
+	// Physical register periods, including slices, can use old local values.
 	// The interpretation of those values depends on the process time zone.
-	sqlite.MustRegisterScalarFunction("ob_utc_slice_period", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+	sqlite.MustRegisterScalarFunction("ob_utc_register_period", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
 		var parsed time.Time
 		var ok bool
 		switch v := args[0].(type) {
