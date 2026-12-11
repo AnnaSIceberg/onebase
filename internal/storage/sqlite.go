@@ -18,6 +18,9 @@ import (
 	sqlite "modernc.org/sqlite"
 )
 
+// SQLiteRegisterPeriodFunction is shared by the register SQL and its SQLite registration.
+const SQLiteRegisterPeriodFunction = "ob_utc_slice_period"
+
 // init регистрирует Unicode-aware функцию ob_lower для SQLite. Встроенная
 // SQLite LOWER() приводит к нижнему регистру только ASCII, поэтому отборы и
 // поиск по кириллице получались регистрозависимыми. ob_lower использует
@@ -131,7 +134,7 @@ func init() {
 	})
 	// Physical register periods, including slices, can use old local values.
 	// The interpretation of those values depends on the process time zone.
-	sqlite.MustRegisterScalarFunction("ob_utc_register_period", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+	sqlite.MustRegisterScalarFunction(SQLiteRegisterPeriodFunction, 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
 		var parsed time.Time
 		var ok bool
 		switch v := args[0].(type) {

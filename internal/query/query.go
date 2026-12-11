@@ -3105,7 +3105,7 @@ func (tr *translator) balancesBeforeCondition(bound []tok) string {
 
 func balancesBeforePeriod(d storage.Dialect, bound string) string {
 	if d.Name() == "sqlite" {
-		return "ob_utc_register_period(period) < ob_utc_register_period(" + bound + ")"
+		return storage.SQLiteRegisterPeriodFunction + "(period) < " + storage.SQLiteRegisterPeriodFunction + "(" + bound + ")"
 	}
 	return "period < " + bound
 }
@@ -3181,7 +3181,7 @@ func (tr *translator) genBalancesFromTotalsAtMoment(reg *metadata.Register, arg0
 		cond := condSQL()
 		tailStart := "period >= " + msPH
 		if before && d.Name() == "sqlite" {
-			tailStart = "ob_utc_register_period(period) >= ob_utc_register_period(" + msPH + ")"
+			tailStart = storage.SQLiteRegisterPeriodFunction + "(period) >= " + storage.SQLiteRegisterPeriodFunction + "(" + msPH + ")"
 		}
 		return tr.buildTotalsMomentSQL(reg, mkPH, tailStart, cond)
 	}
@@ -3575,7 +3575,7 @@ func (tr *translator) genInfoSlice(ir *metadata.InfoRegister, args [][]tok, dire
 	// reading physical columns (reference fields are stored as <name>_id).
 	resCols := dimSelCols(ir.Resources)
 
-	const slicePeriodNormalizer = "ob_utc_register_period"
+	const slicePeriodNormalizer = storage.SQLiteRegisterPeriodFunction
 	periodColumn := "period"
 	normalizePeriod := periodOp == "<" && d.Name() == "sqlite"
 	if normalizePeriod {
@@ -4935,7 +4935,7 @@ func (tr *translator) periodicInfoRegisterPeriodAt(idx int) bool {
 
 func (tr *translator) sqliteUTCDateColumn(col string, idx int) string {
 	if tr.periodicInfoRegisterPeriodAt(idx) {
-		return "ob_utc_register_period(" + col + ")"
+		return storage.SQLiteRegisterPeriodFunction + "(" + col + ")"
 	}
 	return "ob_utc_datetime(" + col + ")"
 }

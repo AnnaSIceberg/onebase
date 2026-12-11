@@ -148,7 +148,7 @@ func (l *LinkedInfoRegister) latestScopeSQL(d Dialect, key, date, scope, alias s
 // SQLite stores entity and register dates in different text formats.
 func linkedAssignmentTime(d Dialect, expression string) string {
 	if d.Name() == "sqlite" {
-		return "ob_utc_slice_period(" + expression + ")"
+		return SQLiteRegisterPeriodFunction + "(" + expression + ")"
 	}
 	return expression
 }
