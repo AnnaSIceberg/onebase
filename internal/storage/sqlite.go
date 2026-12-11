@@ -88,7 +88,6 @@ func init() {
 		}
 		return revision.String(), nil
 	})
-<<<<<<< HEAD
 	// Register predicates use a fixed-width, offset-free UTC key.
 	sqlite.MustRegisterDeterministicScalarFunction("ob_utc_datetime", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
 		var value string
