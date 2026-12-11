@@ -429,7 +429,7 @@ func scalarProjectionExpressionType(expr []tok, fields map[string]metadata.Field
 ) metadata.FieldType {
 	start, end := trimProjectionParentheses(expr, 0, len(expr))
 	expr = expr[start:end]
-	if isISODateTimeCall(expr, 0) && scalarCallEnd(expr, 0) == len(expr)-1 {
+	if isDateTimeConversionCall(expr, 0) && scalarCallEnd(expr, 0) == len(expr)-1 {
 		return metadata.FieldTypeDate
 	}
 	if isStartOfHourCall(expr, 0) && scalarCallEnd(expr, 0) == len(expr)-1 {
