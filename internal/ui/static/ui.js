@@ -3729,6 +3729,52 @@ function listSubmit(url, msg) {
   }
 }
 
+// A preference saved in another tab can change the layout of the next page.
+function obListChunkCellOrder(body, part) {
+  var table = body.parentElement;
+  if (!table.hasAttribute('data-ob-list-table')) return [];
+  var chunkTable = part.parentElement;
+  if (!chunkTable.hasAttribute('data-ob-list-table')) return null;
+  function columnKeys(table) {
+    return Array.from(table.tHead.rows[0].cells, function (cell) {
+      var field = cell.getAttribute('data-ob-ls-field');
+      return field ? 'field:' + field : cell.getAttribute('data-ob-list-fixed-column');
+    });
+  }
+  var current = columnKeys(table);
+  var incoming = columnKeys(chunkTable);
+  if (current.length !== incoming.length) return null;
+  if (current.every(function (key, i) { return key === incoming[i]; })) return [];
+  var positions = new Map(incoming.map(function (key, i) { return [key, i]; }));
+  var order = current.map(function (key) { return positions.get(key); });
+  return order.every(function (i) { return i !== undefined; }) ? order : null;
+}
+
+function obImportListChunkRow(row, order) {
+  var copy = document.importNode(row, true);
+  if (order.length) {
+    var cells = Array.from(copy.cells);
+    order.forEach(function (index) { copy.appendChild(cells[index]); });
+  }
+  return copy;
+}
+
+function obReloadListLayout(list) {
+  // The rendered address pins this list's effective sort. Reloading the
+  // tab's address can restore or overwrite another tab's preference.
+  var owner = list.closest('[data-ob-refresh-src]');
+  var src = owner && owner.getAttribute('data-ob-refresh-src');
+  if (src) {
+    var url = new URL(src, window.location.href);
+    if (url.origin === window.location.origin) {
+      url.hash = window.location.hash;
+      window.location.replace(url.href);
+      return;
+    }
+  }
+  window.location.reload();
+}
+
 // Table fragments use the same access checks, filters and format as the
 // first render. Keep the old first row anchored when adding earlier records.
 function obInitContinuousLists(root) {
@@ -3763,6 +3809,12 @@ function obInitContinuousLists(root) {
           var chunk = doc.querySelector('[data-ob-stream]');
           var part = chunk && chunk.querySelector('[data-stream-rows], tbody');
           if (!part) { next = ''; return; }
+          var order = obListChunkCellOrder(body, part);
+          if (!order) {
+            next = '';
+            obReloadListLayout(viewport);
+            return;
+          }
           var batch = document.createDocumentFragment();
           var anchor = body.firstElementChild;
           var before = anchor ? anchor.getBoundingClientRect().top : 0;
@@ -3770,7 +3822,7 @@ function obInitContinuousLists(root) {
             var key = rowKey(row);
             if (key && rows.has(key)) return;
             if (key) rows.add(key);
-            batch.appendChild(document.importNode(row, true));
+            batch.appendChild(obImportListChunkRow(row, order));
           });
           if (up) {
             body.prepend(batch);
@@ -3848,7 +3900,13 @@ function obInitFeed(root) {
           stop();
           return;
         }
-        items.forEach(function (el) { c.appendChild(document.importNode(el, true)); });
+        var order = obListChunkCellOrder(c, items[0].parentElement);
+        if (!order) {
+          stop();
+          obReloadListLayout(c);
+          return;
+        }
+        items.forEach(function (el) { c.appendChild(obImportListChunkRow(el, order)); });
         var loaded = root.querySelector('#feed-loaded');
         if (loaded) loaded.textContent = c.children.length;
         n++;
