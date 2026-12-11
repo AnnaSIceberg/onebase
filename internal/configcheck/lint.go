@@ -543,7 +543,7 @@ func reportYAMLSchema() *yamlLintSchema {
 		// ключ разрешён: иначе линт ругался бы на работающую возможность.
 		"params": seq(with(obj(
 			"name", "type", "label", "options", "default", "period_end", "period_end_exclusive", "choice_show_deleted",
-			"choice_label_suffix", "form_hidden", "form_filter", "form_reference_choice", "save_in_preset",
+			"choice_label_suffix", "form_hidden", "default_on_run", "form_filter", "form_reference_choice", "save_in_preset",
 		), map[string]*yamlLintSchema{
 			"labels":        freeMap(),
 			"visible_when":  obj("param", "equals"),
