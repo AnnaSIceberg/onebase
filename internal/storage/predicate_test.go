@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -149,6 +150,26 @@ func TestPredicateValuesEqualDoesNotCoerceNumbersThroughBool(t *testing.T) {
 	instant := time.Date(2026, 8, 15, 9, 30, 0, 0, time.UTC)
 	if !valuesEqual(instant, instant.In(time.FixedZone("+03", 3*60*60))) {
 		t.Fatal("timestamps representing the same instant must compare equal across offsets")
+	}
+}
+
+func TestLargePostgresReferencePredicateUsesOneArgument(t *testing.T) {
+	values := make([]any, 80)
+	for i := range values {
+		values[i] = uuid.New()
+	}
+	values[10] = nil
+	for op, comparison := range map[string]string{"in": "= ANY", "not_in": "<> ALL"} {
+		p := &Predicate{Field: "id", Op: op, Values: values}
+		sql, args, next, err := PredicateSQL(PgDialect{}, nil, p, 3)
+		if err != nil || len(args) != 1 || next != 4 ||
+			!strings.Contains(sql, comparison+"($3::uuid[])") {
+			t.Fatalf("%s: SQL=%s args=%d next=%d error=%v", op, sql, len(args), next, err)
+		}
+		_, args, next, err = PredicateSQL(SQLiteDialect{}, nil, p, 3)
+		if err != nil || len(args) != len(values) || next != 3+len(values) {
+			t.Fatalf("%s: SQLite args=%d next=%d error=%v", op, len(args), next, err)
+		}
 	}
 }
 

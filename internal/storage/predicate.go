@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/metadata"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/shopspring/decimal"
 )
 
@@ -178,6 +179,17 @@ func predicateSQL(d Dialect, entity *metadata.Entity, p Predicate, nextArg int, 
 			}
 			return "1=1", nil, nextArg, nil
 		}
+		if d.Name() == "postgres" && field.RefEntity != "" && len(values) >= 64 {
+			// A repeated report join can exceed PostgreSQL's bind-parameter limit
+			// when each readable reference is bound separately.
+			if ids := predicateUUIDArray(values); ids != nil {
+				comparison := "= ANY"
+				if op == "not_in" {
+					comparison = "<> ALL"
+				}
+				return fmt.Sprintf("%s %s(%s::uuid[])", col, comparison, d.Placeholder(nextArg)), []any{ids}, nextArg + 1, nil
+			}
+		}
 		ph := make([]string, 0, len(values))
 		args := make([]any, 0, len(values))
 		for _, v := range values {
@@ -207,6 +219,22 @@ func predicateSQL(d Dialect, entity *metadata.Entity, p Predicate, nextArg int, 
 	default:
 		return "", nil, nextArg, fmt.Errorf("unknown row predicate op %q", p.Op)
 	}
+}
+
+func predicateUUIDArray(values []any) []pgtype.UUID {
+	ids := make([]pgtype.UUID, 0, len(values))
+	for _, value := range values {
+		if value == nil {
+			ids = append(ids, pgtype.UUID{})
+			continue
+		}
+		id, ok := parseAnyUUID(value)
+		if !ok {
+			return nil
+		}
+		ids = append(ids, pgtype.UUID{Bytes: id, Valid: true})
+	}
+	return ids
 }
 
 func referencePredicateSQL(d Dialect, entity *metadata.Entity, p Predicate, nextArg int, qualifier string) (string, []any, int, error) {
