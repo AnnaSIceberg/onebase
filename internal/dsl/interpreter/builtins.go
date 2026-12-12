@@ -640,6 +640,7 @@ func KnownBuiltinNames() map[string]struct{} {
 		"документы", "documents",
 		"регистрынакопления", "accumulationregisters",
 		"регистрысведений", "inforegisters",
+		"добавитьзаписьизхука", "appendrecordfromwritehook",
 		// исходящие WS-соединения приёмки (план 120B, internal/ui/dsl_websocket.go)
 		"вебсокет", "websocket",
 		// запуск регламентного задания по требованию (план 123, internal/ui/dsl_scheduled.go)
