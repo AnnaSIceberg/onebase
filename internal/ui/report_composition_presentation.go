@@ -15,10 +15,9 @@ import (
 // Presentation belongs to one request, never to persisted report metadata or
 // a user's saved grouping names. SQL and grouping identity keep their names.
 type reportCompositionPresentation struct {
-	groupLabels      []string
-	measureLabels    map[string]string
-	grandLabel       string
-	calendarLocation *time.Location
+	groupLabels   []string
+	measureLabels map[string]string
+	grandLabel    string
 	// dateTimeGroups — группировки, чья колонка запроса — вызов функции периода
 	// (НачалоЧаса, НачалоДня…): в 1С это значение типа дата-время, и подпись
 	// группы несёт время и в полночь — «01.09.2026 0:00:00».
@@ -33,13 +32,6 @@ var periodCalls = map[string]bool{
 	"началомесяца": true, "startofmonth": true, "началогода": true, "startofyear": true,
 }
 
-func (p reportCompositionPresentation) location() *time.Location {
-	if p.calendarLocation != nil {
-		return p.calendarLocation
-	}
-	return time.Local
-}
-
 // groupLabel — подпись группы: группа по функции периода — дата-время 1С
 // («01.09.2026 0:00:00», час без ведущего нуля), остальные — как дата
 // детальной записи.
@@ -50,7 +42,7 @@ func (p reportCompositionPresentation) groupLabel(field string, v any) string {
 	if format := p.formats[strings.ToLower(field)]; format != "" && v != nil {
 		value := v
 		if t, ok := detailMoment(v); ok {
-			value = t.In(p.location())
+			value = t.In(time.Local)
 		}
 		if text, err := interpreter.FormatValue(value, format); err == nil {
 			return text
@@ -58,11 +50,11 @@ func (p reportCompositionPresentation) groupLabel(field string, v any) string {
 	}
 	if p.dateTimeGroups[strings.ToLower(field)] {
 		if t, ok := detailMoment(v); ok && !t.IsZero() {
-			t = t.In(p.location())
+			t = t.In(time.Local)
 			return fmt.Sprintf("%s %d:%02d:%02d", t.Format("02.01.2006"), t.Hour(), t.Minute(), t.Second())
 		}
 	}
-	return fmtDetailValInLocation(v, p.location())
+	return groupLabel(v)
 }
 
 func (p reportCompositionPresentation) groupHeader(spec *report.Composition) string {
@@ -95,7 +87,7 @@ func (p reportCompositionPresentation) grandTitle() string {
 }
 
 func (s *Server) compositionPresentation(rep *report.Report, spec *report.Composition, compiled *query.Result, lang string) reportCompositionPresentation {
-	p := reportCompositionPresentation{grandLabel: s.tr(lang, "Итого"), calendarLocation: rep.CalendarLocation()}
+	p := reportCompositionPresentation{grandLabel: s.tr(lang, "Итого")}
 	for field, format := range spec.Formats {
 		if p.formats == nil {
 			p.formats = map[string]string{}
