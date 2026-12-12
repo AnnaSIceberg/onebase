@@ -161,7 +161,7 @@ func (s *Server) constantResolver(ctx context.Context) scheduler.ConstantResolve
 // подстановками ({{today}} и прочие) — той же грамматикой, что у виджетов и
 // регламентных заданий. Пусто, если умолчание не задано.
 func reportParamDefault(p reportpkg.Param, res scheduler.ConstantResolver) (string, error) {
-	return scheduler.ResolveParamTemplateText(p.Default, p.Type, res)
+	return scheduler.ResolveParamTemplateTextInLocation(p.Default, p.Type, res, p.CalendarLocation())
 }
 
 // reportParamDefaults — значения параметров для ПЕРВОГО показа формы, пока

@@ -30,6 +30,14 @@ const (
 	ParamParseAPI
 )
 
+// CalendarLocation is also used to evaluate a parameter's date defaults.
+func (p Param) CalendarLocation() *time.Location {
+	if p.calendarLocation != nil {
+		return p.calendarLocation
+	}
+	return time.Local
+}
+
 // ParseParamValue разбирает значение параметра отчёта по его типу.
 // Ошибку возвращает только для значений, которые тип обязан отвергнуть;
 // вызывающий решает, отвечать 400 или откатиться к исходной строке.
@@ -57,7 +65,7 @@ func ParseParamValue(raw string, p Param, mode ParamParseMode) (any, error) {
 		// datetime-local без секунд, а ссылка со старым значением может нести
 		// одну дату, и ломать её из-за нового типа незачем.
 		for _, layout := range []string{"2006-01-02T15:04:05", "2006-01-02T15:04", "2006-01-02"} {
-			if t, err := time.ParseInLocation(layout, raw, time.Local); err == nil {
+			if t, err := time.ParseInLocation(layout, raw, p.CalendarLocation()); err == nil {
 				if p.PeriodEnd && layout == "2006-01-02" {
 					return time.Date(t.Year(), t.Month(), t.Day(), 23, 59, 59, 0, t.Location()), nil
 				}
@@ -66,12 +74,15 @@ func ParseParamValue(raw string, p Param, mode ParamParseMode) (any, error) {
 		}
 		return nil, errors.New("expected datetime YYYY-MM-DDTHH:MM[:SS]")
 	case "date":
-		t, err := time.ParseInLocation("2006-01-02", raw, time.Local)
+		t, err := time.ParseInLocation("2006-01-02", raw, p.CalendarLocation())
 		if err != nil {
 			return nil, errors.New("expected date YYYY-MM-DD")
 		}
+		if p.PeriodEndExclusive {
+			return t.AddDate(0, 0, 1), nil
+		}
 		if p.PeriodEnd {
-			return time.Date(t.Year(), t.Month(), t.Day(), 23, 59, 59, 0, time.Local), nil
+			return time.Date(t.Year(), t.Month(), t.Day(), 23, 59, 59, 0, t.Location()), nil
 		}
 		return t, nil
 	case "bool":
