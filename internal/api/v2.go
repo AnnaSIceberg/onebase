@@ -742,7 +742,7 @@ func reportParamsFromQuery(q url.Values, definitions []reportpkg.Param, res sche
 			// необязательной датой приходит пустым, потому что «Срок < NULL» не
 			// выбирает ничего. Явно переданное пустое значение — выбор клиента,
 			// его умолчание не перебивает.
-			d, derr := scheduler.ResolveParamTemplateText(p.Default, p.Type, res)
+			d, derr := scheduler.ResolveParamTemplateTextInLocation(p.Default, p.Type, res, p.CalendarLocation())
 			if derr != nil {
 				return nil, derr
 			}

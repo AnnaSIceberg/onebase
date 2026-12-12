@@ -5,6 +5,8 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
+	_ "time/tzdata" // IANA zones also work in packaged Windows builds.
 
 	"github.com/google/uuid"
 	"gopkg.in/yaml.v3"
@@ -51,7 +53,8 @@ type Param struct {
 	// как КонецПериода(…, День) в 1С. Нужен параметру «По»: документы и движения
 	// хранят время суток, и «Дата <= &По» с полночью теряло всё, что было в этот
 	// день после 00:00.
-	PeriodEnd bool `yaml:"period_end"`
+	PeriodEnd        bool `yaml:"period_end"`
+	calendarLocation *time.Location
 	// VisibleWhen controls presentation only. Hidden values remain independent
 	// and are still submitted/validated; the server query chooses its own bounds.
 	VisibleWhen *ParamVisibility `yaml:"visible_when,omitempty"`
@@ -93,6 +96,9 @@ const DefaultTabularViewCells = 100_000
 const MaxTabularViewCells = 250_000
 
 type Report struct {
+	// CalendarTimezone is the IANA zone for calendar parameters and tabular report dates.
+	CalendarTimezone string `yaml:"calendar_timezone,omitempty"`
+	calendarLocation *time.Location
 	FormPeriod       *FormPeriod       `yaml:"form_period,omitempty"`
 	FormHideVariants bool              `yaml:"form_hide_variants,omitempty"`
 	FormActions      *FormActions      `yaml:"form_actions,omitempty"`
@@ -481,6 +487,17 @@ func ParseBytes(data []byte) (*Report, error) {
 	if r.TabularViewCells != 0 && (r.TabularViewCells < DefaultTabularViewCells || r.TabularViewCells > MaxTabularViewCells) {
 		return nil, fmt.Errorf("tabular_view_cells: expected %d to %d", DefaultTabularViewCells, MaxTabularViewCells)
 	}
+	if r.CalendarTimezone != "" {
+		location, err := time.LoadLocation(r.CalendarTimezone)
+		if err != nil || r.CalendarTimezone == "Local" {
+			return nil, fmt.Errorf("calendar_timezone: invalid explicit IANA time zone %q", r.CalendarTimezone)
+		}
+		r.calendarLocation = location
+	}
+	for i := range r.Params {
+		p := &r.Params[i]
+		p.calendarLocation = r.calendarLocation
+	}
 	for _, variant := range r.Variants {
 		for name := range variant.ParamDefaults {
 			if !slices.ContainsFunc(r.Params, func(param Param) bool { return param.Name == name && param.Context == nil }) {
@@ -489,6 +506,14 @@ func ParseBytes(data []byte) (*Report, error) {
 		}
 	}
 	return &r, nil
+}
+
+// CalendarLocation returns the location used by tabular report scripts.
+func (r *Report) CalendarLocation() *time.Location {
+	if r.calendarLocation != nil {
+		return r.calendarLocation
+	}
+	return time.Local
 }
 
 func (r *Report) HasSavedParams() bool {
