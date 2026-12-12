@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"bytes"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -15,6 +17,7 @@ import (
 	"github.com/ivantit66/onebase/internal/report"
 	"github.com/ivantit66/onebase/internal/runtime"
 	"github.com/ivantit66/onebase/internal/storage"
+	"github.com/xuri/excelize/v2"
 )
 
 func TestReportSnapshotRejectsChangedMandatoryScope(t *testing.T) {
@@ -106,6 +109,62 @@ func testReportSnapshotRejectsChangedScope(t *testing.T, reportSpecific bool) {
 		code, body := request(http.MethodGet, refreshed)
 		if code != http.StatusOK || strings.Contains(body, "VISIBLE") || !strings.Contains(body, "HIDDEN") {
 			t.Fatalf("unexpected rows in the regenerated report: HTTP %d", code)
+		}
+	})
+}
+
+func TestReportExportUsesCapturedMandatoryScope(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		f := newTableCardFixture(t, db)
+		role := f.user.Roles[0]
+		f.s.reg.SetMandatoryRowAccess(&auth.MandatoryRowAccess{
+			Rules: role.Permissions.RowAccess, ExceptRoles: []string{role.Name},
+		})
+		role.Permissions.RowAccess = auth.RowAccess{}
+		rep := &report.Report{Name: "ScopedRows", Query: "ВЫБРАТЬ Номер КАК Номер ИЗ Документ.Ордер",
+			MandatoryReadEnforceRoles: []string{role.Name}}
+		role.Permissions.Reports = map[string][]string{rep.Name: {"run"}}
+		f.s.reg.Load(runtime.LoadOptions{Entities: []*metadata.Entity{f.card, f.orders}, Reports: []*report.Report{rep}})
+
+		f.saveBranches(t, "A")
+		r := httptest.NewRequest(http.MethodGet, "/ui/report/ScopedRows/export/excel", nil)
+		ctx := reportMandatoryReadContext(auth.ContextWithUser(r.Context(), f.user), rep)
+		ctx, snapshot, err := f.s.captureReportScope(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Commit the new assignment between the scope read and report compilation.
+		f.saveBranches(t, "B")
+		file, err := f.s.buildReportExportFile(ctx, r, rep, "excel", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file.ScopeSnapshot = &snapshot
+		jobs := f.s.exportJobStore()
+		job := jobs.create(f.user.Login, "report", rep.Name, "excel")
+		jobs.markDone(job.ID, file)
+
+		path := "/ui/export-jobs/" + job.ID + "/download"
+		if res := tabularHTTP(f.s, f.user, "same-session", http.MethodGet, path, nil); res.Code != http.StatusNotFound {
+			t.Fatalf("changed assignment: HTTP %d, want 404", res.Code)
+		}
+		f.saveBranches(t, "A")
+		res := tabularHTTP(f.s, f.user, "same-session", http.MethodGet, path, nil)
+		if res.Code != http.StatusOK {
+			t.Fatalf("restored assignment: HTTP %d, want 200", res.Code)
+		}
+		book, err := excelize.OpenReader(bytes.NewReader(res.Body.Bytes()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer book.Close()
+		rows, err := book.GetRows(book.GetSheetName(0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != 2 || len(rows[1]) != 1 || rows[1][0] != "VISIBLE" {
+			t.Fatalf("workbook must contain only the original assignment's order: %v", rows)
 		}
 	})
 }

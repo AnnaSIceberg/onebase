@@ -127,7 +127,7 @@ func serviceAccount(ctx context.Context, u *auth.User, src *auth.UserCardSource,
 	if dc.Resolver == nil {
 		return false, fmt.Errorf("service_flag requires a runtime resolver")
 	}
-	result, err := dc.Resolver.ReadUserCardSource(ctx, desc, u.ID)
+	result, err := readUserCardSource(ctx, dc.Resolver, desc, u.ID)
 	if err != nil {
 		return false, rowSourceError{cause: err}
 	}

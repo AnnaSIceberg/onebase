@@ -364,7 +364,7 @@ func prepareCardPolicy(ctx context.Context, p auth.RowPolicy, u *auth.User, meta
 			if dc.Resolver == nil {
 				return p, false, fmt.Errorf("user_card requires a runtime resolver")
 			}
-			result, err = dc.Resolver.ReadUserCardSource(ctx, desc, u.ID)
+			result, err = readUserCardSource(ctx, dc.Resolver, desc, u.ID)
 			if err != nil {
 				slog.Error("row access source read failed", "error", err)
 				return p, false, rowSourceError{cause: err}

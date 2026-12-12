@@ -420,7 +420,7 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 	var snapshot [32]byte
 	if rep.ResultProc != "" {
 		var err error
-		snapshot, err = access.MandatoryRowSnapshot(opCtx, auth.UserFromContext(opCtx), s.reg, s.store)
+		opCtx, snapshot, err = s.captureReportScope(opCtx)
 		if err != nil {
 			opStatus = "error"
 			s.writeTabularReportError(w, r, err)

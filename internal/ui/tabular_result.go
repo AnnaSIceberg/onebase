@@ -570,6 +570,12 @@ type reportDSLQueryReads struct {
 	withoutMandatoryScope map[string]bool
 }
 
+func (s *Server) captureReportScope(ctx context.Context) (context.Context, [32]byte, error) {
+	ctx = access.WithUserCardSnapshot(ctx, s.store)
+	snapshot, err := access.MandatoryRowSnapshot(ctx, auth.UserFromContext(ctx), s.reg, s.store)
+	return ctx, snapshot, err
+}
+
 func reportMandatoryReadContext(ctx context.Context, rep *reportpkg.Report) context.Context {
 	if rep.External {
 		ctx = access.WithMandatoryReadEnforcement(ctx, nil)

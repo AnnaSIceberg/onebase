@@ -39,7 +39,7 @@ func QueryRowFiltersWithContext(ctx context.Context, u *auth.User, entities []*m
 		return nil, nil
 	}
 	if dc.Resolver != nil && (mandatoryRowAccess(dc.Lookup).AppliesTo(u) || mandatoryReadEnforced(ctx, u)) {
-		dc.Resolver = &queryUserCardResolver{upstream: dc.Resolver, values: make(map[queryUserCardKey]storage.UserCardValue)}
+		dc.Resolver = &cachedUserCardResolver{upstream: dc.Resolver, values: make(map[userCardCacheKey]storage.UserCardValue)}
 	}
 	out := map[query.SourceRef]*storage.Predicate{}
 	add := func(kind, name string, meta *metadata.Entity) error {
@@ -148,32 +148,3 @@ func DeniedReadSource(u *auth.User, sources []query.SourceRef) string {
 
 // Scope lookups are reused during one query compilation. Each request sees
 // fresh card data, including a revocation made since the previous request.
-type queryUserCardKey struct {
-	user, account, field                                               string
-	card                                                               *metadata.Entity
-	part                                                               *metadata.TablePart
-	columnPath, catalogMatch                                           string
-	fallbackToReference, allowEmpty, uniqueProjectedValue, completeSet bool
-	latest                                                             *metadata.InfoRegister
-}
-
-type queryUserCardResolver struct {
-	upstream UserCardResolver
-	values   map[queryUserCardKey]storage.UserCardValue
-}
-
-func (r *queryUserCardResolver) ReadUserCardSource(ctx context.Context, desc storage.UserCardDescriptor, user string) (storage.UserCardValue, error) {
-	key := queryUserCardKey{
-		user: user, card: desc.Catalog, account: desc.AccountField.Name, field: desc.Field.Name, part: desc.TablePart,
-		columnPath: desc.ColumnPath(), catalogMatch: desc.CatalogMatchKey(), fallbackToReference: desc.FallbackToReference, allowEmpty: desc.AllowEmpty, uniqueProjectedValue: desc.UniqueProjectedValue, completeSet: desc.CompleteSet,
-		latest: desc.LatestInfoRegister,
-	}
-	if got, ok := r.values[key]; ok {
-		return got, nil
-	}
-	got, err := r.upstream.ReadUserCardSource(ctx, desc, user)
-	if err == nil {
-		r.values[key] = got
-	}
-	return got, err
-}

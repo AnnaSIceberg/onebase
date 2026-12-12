@@ -308,14 +308,13 @@ func (s *Server) runReportExportJob(r *http.Request, jobID string, rep *reportpk
 
 	var snapshot *[32]byte
 	if !rep.External && len(rep.MandatoryReadEnforceRoles) != 0 {
-		scopedCtx := reportMandatoryReadContext(ctx, rep)
-		value, err := access.MandatoryRowSnapshot(scopedCtx, auth.UserFromContext(scopedCtx), s.reg, s.store)
+		scopedCtx, value, err := s.captureReportScope(reportMandatoryReadContext(ctx, rep))
 		if err != nil {
 			opStatus = reportExportOpStatus(ctx, err)
 			s.exportJobStore().markError(jobID, s.reportExportErrorText(r, err))
 			return
 		}
-		snapshot = &value
+		ctx, snapshot = scopedCtx, &value
 	}
 	file, err := s.buildReportExportFile(ctx, r, rep, format, stats)
 	if err != nil {
