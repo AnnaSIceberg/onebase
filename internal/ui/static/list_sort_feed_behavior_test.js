@@ -5,7 +5,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, 'ui.js'), 'utf8');
-const start = source.indexOf('function obInitFeed(');
+const start = source.indexOf('function obListChunkCellOrder(');
 const end = source.indexOf('\nobReady(', start);
 assert.ok(start >= 0 && end > start, 'production feed initializer is missing');
 
@@ -21,7 +21,13 @@ test('feed keeps its rendered URL for every page even when another tab changes l
     addEventListener: (_name, handler) => { click = handler; },
     getBoundingClientRect: () => ({top: 10000})
   };
-  const container = {isConnected: true, children: [], appendChild(item) { this.children.push(item); }};
+  const container = {
+    isConnected: true,
+    // This feed is a non-configurable list, so its columns are stable.
+    parentElement: {hasAttribute: () => false},
+    children: [],
+    appendChild(item) { this.children.push(item); }
+  };
   const root = {querySelector: (sel) => sel === '#feed-more' ? more : sel === '#list-body' ? container : null};
   const requests = [];
   const location = new URL('https://onebase.test/ui/catalog/client?limit=2&lm=feed');
