@@ -70,3 +70,23 @@ test('делегат управляемой формы тоже берёт от�
   const branch = slice(managed, "if (btn.hasAttribute('data-ob-ref-picker')) {", "if (btn.hasAttribute('data-ob-ref-current')) {");
   assert.match(branch, /obOpenRefPickerOnce\(e, pickSel\)/);
 });
+
+test('выбор из открытого окна не меняет поле, которое было заблокировано ответом формы', () => {
+  const block = slice(ui, '  function selectItem(item) {', '  var pickerRequests = Object.create(null);');
+  const select = new Function('window', 'sel', 'closePicker', 'obChoiceSelectIsLive', block + '\nreturn selectItem;');
+  for (const disabledFieldset of [false, true]) {
+    const field = {
+      value: 'Старый филиал',
+      disabled: !disabledFieldset,
+      hasAttribute() { return false; },
+      closest(selector) { return selector === 'fieldset[disabled]' && disabledFieldset ? {} : null; },
+      dispatchEvent() { assert.fail('Изменение заблокированного поля отправлено'); },
+    };
+    const window = {_rpTarget: field};
+    let closed = false;
+    const selectItem = select(window, field, () => { closed = true; }, () => true);
+    assert.equal(selectItem({getAttribute: () => 'Новый филиал'}), false);
+    assert.equal(field.value, 'Старый филиал');
+    assert.equal(closed, true);
+  }
+});
