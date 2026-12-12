@@ -39,12 +39,16 @@ var freezeRows=%d,freezeCols=%d,headerStart=%d,table=document.querySelector('.sh
 var ownViewport=headerStart>0,firstHeader=ownViewport?headerStart-1:0;
 if(table&&(freezeRows>0||freezeCols>0)){
 var columns=Array.from(table.querySelectorAll('colgroup>col')),fixed=[],scheduled=0;
-rows.forEach(function(row,i){Array.from(row.cells).forEach(function(c){
+rows.forEach(function(row,i){var scrollableSpillEnd=-1;Array.from(row.cells).forEach(function(c){
  var col=Number(c.dataset.sheetCol),top=i>=firstHeader&&i<freezeRows&&i+c.rowSpan<=freezeRows;
- var left=col<freezeCols&&(col+c.colSpan<=freezeCols||(ownViewport&&i<firstHeader&&c.colSpan>1));
+ var left=col>scrollableSpillEnd&&col<freezeCols&&(col+c.colSpan<=freezeCols||(ownViewport&&i<firstHeader&&c.colSpan>1));
  if(left&&c.classList.contains('sheet-flow-spill')){
-  var flow=c.querySelector('[data-sheet-flow-end]');
-  left=!flow||Number(flow.dataset.sheetFlowEnd)<freezeCols;
+  var flow=c.querySelector('[data-sheet-flow-end]'),end=flow?Number(flow.dataset.sheetFlowEnd):-1;
+  if(end>=freezeCols){
+   // The covered cells are empty. They must scroll with the overflowing text.
+   scrollableSpillEnd=end;
+   left=false;
+  }
  }
  if(!top&&!left)return;
  fixed.push({cell:c,row:i,col:col,top:top,left:left,fill:getComputedStyle(c).backgroundColor,spill:c.classList.contains('sheet-flow-spill')});
