@@ -95,7 +95,7 @@ func (e *excelComposeSink) rowWithDetail(label string, detail *compose.DetailRow
 		}
 		value := detailFieldValue(e.spec, detail, d.Field)
 		if _, ok := detailMoment(value); ok {
-			r[off+i] = fmtDetailVal(value)
+			r[off+i] = fmtDetailValInLocation(value, e.presentation.location())
 		} else if v := value; v != nil {
 			r[off+i] = v
 		}

@@ -97,3 +97,65 @@ func TestISODateTimeRequiresOneArgument(t *testing.T) {
 		require.ErrorContains(t, err, "ДатаИзISO")
 	}
 }
+
+func TestUTCDateTimeNormalizesStoredMoments(t *testing.T) {
+	loc, err := time.LoadLocation("Europe/Moscow")
+	require.NoError(t, err)
+	oldLocal := time.Local
+	time.Local = loc
+	t.Cleanup(func() { time.Local = oldLocal })
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		ctx := t.Context()
+		ent := &metadata.Entity{Name: "МоментыЗвонков", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+			{Name: "Момент", Type: metadata.FieldTypeDate},
+		}}
+		require.NoError(t, db.Migrate(ctx, []*metadata.Entity{ent}))
+		for _, raw := range []string{
+			"2026-11-04T08:20:00Z",
+			"2026-11-04T11:20:00.001+03:00",
+			"2026-11-04T11:20:00+03:00",
+			"2026-11-04 11:20:00.999+03:00",
+			"2026-11-04 11:10:00",
+			"2026-11-04T11:10:00",
+		} {
+			_, err := db.Exec(ctx, "INSERT INTO моментызвонков (id, момент) VALUES ("+
+				db.Dialect().Placeholder(1)+", '"+raw+"')", uuid.New())
+			require.NoError(t, err)
+		}
+		opts := query.CompileOpts{Dialect: db.Dialect(), Entities: []*metadata.Entity{ent},
+			Params: map[string]any{
+				"Начало":    time.Date(2026, 11, 4, 8, 0, 0, 0, time.UTC),
+				"Ожидаемый": time.Date(2026, 11, 4, 8, 10, 0, 0, time.UTC),
+			}}
+		compiled, err := query.Compile(
+			"ВЫБРАТЬ ВЫБОР КОГДА П.Первый = UTCDateTime(&Ожидаемый) ТОГДА 1 ИНАЧЕ 0 КОНЕЦ КАК ПервыйСовпал, "+
+				"РАЗНОСТЬДАТ(&Начало, МоментВUTC("+
+				"ВЫБОР КОГДА П.Первый ЕСТЬ NULL ТОГДА &Начало ИНАЧЕ П.Первый КОНЕЦ), СЕКУНДА) КАК Секунды "+
+				"ИЗ (ВЫБРАТЬ МИНИМУМ(UTCDateTime(Момент)) КАК Первый ИЗ Справочник.МоментыЗвонков) КАК П",
+			opts)
+		require.NoError(t, err)
+		rows, _, err := query.Run(ctx, db, &compiled)
+		require.NoError(t, err, compiled.SQL)
+		require.Len(t, rows, 1)
+		require.Equal(t, 1, intValue(t, rows[0]["первыйсовпал"]))
+		require.Equal(t, 600, intValue(t, rows[0]["секунды"]))
+		legacy, err := query.Compile(
+			"ВЫБРАТЬ РАЗНОСТЬДАТ(&Начало, МоментВUTC(Момент), СЕКУНДА) КАК Секунды "+
+				"ИЗ Справочник.МоментыЗвонков УПОРЯДОЧИТЬ ПО Секунды", opts)
+		require.NoError(t, err)
+		values, _, err := query.Run(ctx, db, &legacy)
+		require.NoError(t, err, legacy.SQL)
+		require.Len(t, values, 6)
+		for i, value := range values {
+			want := 1200
+			if i < 2 {
+				want = 600
+			}
+			require.Equal(t, want, intValue(t, value["секунды"]))
+		}
+		for _, src := range []string{"ВЫБРАТЬ МоментВUTC()", "ВЫБРАТЬ UTCDateTime(1, 2)"} {
+			_, err := query.Compile(src, opts)
+			require.ErrorContains(t, err, "МоментВUTC")
+		}
+	})
+}

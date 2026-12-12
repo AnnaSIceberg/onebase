@@ -21,6 +21,7 @@ import (
 	"github.com/ivantit66/onebase/internal/mailer"
 	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/msgstatus"
+	"github.com/ivantit66/onebase/internal/report"
 	"github.com/ivantit66/onebase/internal/runtime"
 	"github.com/ivantit66/onebase/internal/storage"
 )
@@ -1248,10 +1249,34 @@ func ResolveParamTemplates(params map[string]any, res ConstantResolver) (map[str
 // функция отбрасывала время безусловно, и `{{now | minus_hours:6}}` отличался
 // от `{{now}}` только при переходе через полночь (#1204).
 func ResolveParamTemplateText(raw, typ string, res ConstantResolver) (string, error) {
-	return resolveParamTemplateTextAt(raw, typ, time.Now(), res)
+	return ResolveParamTemplateTextInLocation(raw, typ, res, time.Local)
+}
+
+// ResolveParamTemplateTextInLocation uses an explicitly selected calendar for
+// evaluating defaults such as {{today}} around midnight.
+func ResolveParamTemplateTextInLocation(raw, typ string, res ConstantResolver, loc *time.Location) (string, error) {
+	return resolveParamTemplateTextAt(raw, typ, time.Now().In(loc), res)
+}
+
+// ResolveReportParamDefault evaluates date defaults in the report's calendar
+// and preserves the exact time of a run for subsequent exports.
+func ResolveReportParamDefault(p report.Param, res ConstantResolver) (string, error) {
+	now := time.Now().In(p.CalendarLocation())
+	if p.DefaultOnRun && p.Type == "datetime" {
+		return resolveParamTemplateTextWithLayout(p.Default, time.RFC3339Nano, now, res)
+	}
+	return resolveParamTemplateTextAt(p.Default, p.Type, now, res)
 }
 
 func resolveParamTemplateTextAt(raw, typ string, now time.Time, res ConstantResolver) (string, error) {
+	layout := time.DateOnly
+	if strings.EqualFold(strings.TrimSpace(typ), "datetime") {
+		layout = "2006-01-02T15:04:05"
+	}
+	return resolveParamTemplateTextWithLayout(raw, layout, now, res)
+}
+
+func resolveParamTemplateTextWithLayout(raw, layout string, now time.Time, res ConstantResolver) (string, error) {
 	if strings.TrimSpace(raw) == "" {
 		return "", nil
 	}
@@ -1265,10 +1290,7 @@ func resolveParamTemplateTextAt(raw, typ string, now time.Time, res ConstantReso
 	case string:
 		return v, nil
 	case time.Time:
-		if strings.ToLower(strings.TrimSpace(typ)) == "datetime" {
-			return v.Format("2006-01-02T15:04:05"), nil
-		}
-		return v.Format("2006-01-02"), nil
+		return v.Format(layout), nil
 	default:
 		return fmt.Sprint(v), nil
 	}

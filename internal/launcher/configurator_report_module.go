@@ -51,6 +51,7 @@ func (h *handler) configuratorSaveReport(w http.ResponseWriter, r *http.Request)
 		ChoiceLabelSuffix string                     `yaml:"choice_label_suffix,omitempty"`
 		VisibleWhen       *report.ParamVisibility    `yaml:"visible_when,omitempty"`
 		FormHidden        bool                       `yaml:"form_hidden,omitempty"`
+		DefaultOnRun      bool                       `yaml:"default_on_run,omitempty"`
 		FormFilter        bool                       `yaml:"form_filter,omitempty"`
 		DefaultPredefined string                     `yaml:"default_predefined,omitempty"`
 		DefaultIfUserCard *report.UserCardDefault    `yaml:"default_if_user_card,omitempty"`
@@ -157,6 +158,7 @@ func (h *handler) configuratorSaveReport(w http.ResponseWriter, r *http.Request)
 			params[i].ChoiceLabelSuffix = previous.ChoiceLabelSuffix
 			params[i].VisibleWhen = previous.VisibleWhen
 			params[i].FormHidden = previous.FormHidden
+			params[i].DefaultOnRun = previous.DefaultOnRun
 			params[i].FormFilter = previous.FormFilter
 			params[i].DefaultIfUserCard = previous.DefaultIfUserCard
 			params[i].SaveInPreset = previous.SaveInPreset

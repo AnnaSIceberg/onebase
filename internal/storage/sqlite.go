@@ -9,7 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/fsmode"
@@ -18,12 +20,44 @@ import (
 	sqlite "modernc.org/sqlite"
 )
 
+// SQLiteRegisterPeriodFunction is shared by the register SQL and its SQLite registration.
+const SQLiteRegisterPeriodFunction = "ob_utc_slice_period"
+
 // init регистрирует Unicode-aware функцию ob_lower для SQLite. Встроенная
 // SQLite LOWER() приводит к нижнему регистру только ASCII, поэтому отборы и
 // поиск по кириллице получались регистрозависимыми. ob_lower использует
 // strings.ToLower (полная таблица Unicode) и применяется в LowerLike SQLite-
 // диалекта. Регистрация глобальна и действует на все коннекты, открытые позже.
 func init() {
+	var calendarZones sync.Map
+	sqlite.MustRegisterScalarFunction("ob_calendar_date", 2, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		var moment time.Time
+		var ok bool
+		switch value := args[0].(type) {
+		case time.Time:
+			moment, ok = value, true
+		case string:
+			moment, ok = ParseRegPeriod(value)
+		case []byte:
+			moment, ok = ParseRegPeriod(string(value))
+		}
+		if !ok {
+			return nil, nil
+		}
+		zone, ok := args[1].(string)
+		if !ok {
+			return nil, nil
+		}
+		location, ok := calendarZones.Load(zone)
+		if !ok {
+			loaded, err := time.LoadLocation(zone)
+			if err != nil {
+				return nil, err
+			}
+			location, _ = calendarZones.LoadOrStore(zone, loaded)
+		}
+		return moment.In(location.(*time.Location)).Format(time.DateOnly), nil
+	})
 	sqlite.MustRegisterDeterministicScalarFunction("ob_phone_digits_last10", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
 		value, ok := args[0].(string)
 		if !ok {
@@ -81,6 +115,26 @@ func init() {
 		}
 		return nil, nil
 	})
+	// Legacy dates without an offset depend on time.Local. Query results
+	// carry an explicit UTC offset so they can be used as dates again.
+	sqlite.MustRegisterScalarFunction("ob_utc_moment", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		var value string
+		switch v := args[0].(type) {
+		case string:
+			value = v
+		case []byte:
+			value = string(v)
+		case time.Time:
+			return v.UTC().Format("2006-01-02 15:04:05.000000000+00:00"), nil
+		default:
+			return nil, nil
+		}
+		parsed, ok := ParseRegPeriod(value)
+		if !ok {
+			return nil, nil
+		}
+		return parsed.UTC().Format("2006-01-02 15:04:05.000000000+00:00"), nil
+	})
 	sqlite.MustRegisterDeterministicScalarFunction("ob_lower", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
 		if len(args) != 1 || args[0] == nil {
 			return nil, nil
@@ -128,6 +182,24 @@ func init() {
 			}
 		}
 		return nil, nil
+	})
+	// Physical register periods, including slices, can use old local values.
+	// The interpretation of those values depends on the process time zone.
+	sqlite.MustRegisterScalarFunction(SQLiteRegisterPeriodFunction, 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		var parsed time.Time
+		var ok bool
+		switch v := args[0].(type) {
+		case string:
+			parsed, ok = ParseRegPeriod(v)
+		case []byte:
+			parsed, ok = ParseRegPeriod(string(v))
+		case time.Time:
+			parsed, ok = v, true
+		}
+		if !ok {
+			return nil, nil
+		}
+		return parsed.UTC().Format("2006-01-02 15:04:05.000000000"), nil
 	})
 }
 
