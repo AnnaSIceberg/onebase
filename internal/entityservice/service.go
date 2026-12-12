@@ -90,6 +90,9 @@ type Service struct {
 	// Справочники и т.п. в нём не будут работать).
 	BuildVars func(ctx context.Context, mc *runtime.MovementsCollector, msgs *[]string) (map[string]any, *interpreter.TxState)
 
+	// InstallOnWriteVars supplies operations available only in the object save hook.
+	InstallOnWriteVars func(context.Context, *metadata.Entity, *runtime.Object, map[string]any)
+
 	// MakeThis оборачивает (ctx, ctxSrc, obj, entity) в this для интерпретатора так, чтобы
 	// внутри DSL-хука работали методы табличных частей: this.Товары.Добавить(),
 	// this.Товары.Количество(), `Для Каждого Стр Из this.Товары`. Реализация
@@ -747,7 +750,7 @@ func (s *Service) Save(ctx context.Context, req SaveRequest) (SaveResult, error)
 			SetPeriodFromFields(writeMovements, req.Entity, obj.Fields)
 		}
 		writeCtx := context.WithValue(txCtx, writeHookReadSourcesKey{}, req.Entity.WriteHookReadSources)
-		if err := s.runSaveHook(writeCtx, req.Entity, obj, writeProc, writeMovements, &msgs, lockCollector, serverAssigned); err != nil {
+		if err := s.runSaveHook(writeCtx, req.Entity, obj, writeProc, writeMovements, &msgs, lockCollector, serverAssigned, true); err != nil {
 			return err
 		}
 		writeFields := cleanSaveValues(req.Entity, obj, inherited)
@@ -775,7 +778,7 @@ func (s *Service) Save(ctx context.Context, req SaveRequest) (SaveResult, error)
 				return err
 			}
 			SetPeriodFromFields(mc, req.Entity, intermediate)
-			if err := s.runSaveHook(txCtx, req.Entity, obj, s.Reg.GetProcedure(req.Entity.Name, "OnPost"), mc, &msgs, lockCollector, nil); err != nil {
+			if err := s.runSaveHook(txCtx, req.Entity, obj, s.Reg.GetProcedure(req.Entity.Name, "OnPost"), mc, &msgs, lockCollector, nil, false); err != nil {
 				return err
 			}
 			writeFields = cleanSaveValues(req.Entity, obj, inherited)
@@ -959,7 +962,7 @@ func (s *Service) Save(ctx context.Context, req SaveRequest) (SaveResult, error)
 // runSaveHook owns one timeout/DSL transaction execution while keeping the
 // storage transaction and lock scope shared by both phases of a posting save.
 func (s *Service) runSaveHook(ctx context.Context, entity *metadata.Entity, obj *runtime.Object,
-	proc *ast.ProcedureDecl, mc *runtime.MovementsCollector, msgs *[]string, locks *runtime.LockCollector, serverAssigned map[string]bool) error {
+	proc *ast.ProcedureDecl, mc *runtime.MovementsCollector, msgs *[]string, locks *runtime.LockCollector, serverAssigned map[string]bool, onWrite bool) error {
 	if proc != nil {
 		hookCtx, cancel := s.hookExecutionContext(runtime.ContextWithLockCollector(ctx, locks))
 		defer cancel()
@@ -970,6 +973,9 @@ func (s *Service) runSaveHook(ctx context.Context, entity *metadata.Entity, obj 
 		}
 		if vars == nil {
 			vars = map[string]any{}
+		}
+		if onWrite && s.InstallOnWriteVars != nil {
+			s.InstallOnWriteVars(hookCtx, entity, obj, vars)
 		}
 		finishAssignmentQuery := InstallServerAssignedFieldQuery(vars, serverAssigned)
 		defer finishAssignmentQuery()
