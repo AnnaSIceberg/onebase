@@ -168,6 +168,9 @@ func (h *handler) createObjectV2(kind metadata.Kind) http.HandlerFunc {
 		if !requireRESTPerm(w, r, kind, entityName, "write") {
 			return
 		}
+		if h.refuseRESTCreate(w, r, entity) {
+			return
+		}
 		limitRESTBody(w, r)
 		body, err := decodeBodyForEntity(r, entity)
 		if err != nil {

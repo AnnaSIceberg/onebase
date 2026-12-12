@@ -231,6 +231,20 @@ func validateRESTBody(body *createUpdateBody, entity *metadata.Entity) error {
 	return nil
 }
 
+// refuseRESTCreate applies only to catalogs whose metadata also opts into REST.
+func (h *handler) refuseRESTCreate(w http.ResponseWriter, r *http.Request, entity *metadata.Entity) bool {
+	block := entity.InteractiveCreateBlock
+	if block == nil || !block.IncludeREST {
+		return false
+	}
+	reason := entityservice.InteractiveCreateBlockMessage(r.Context(), h.store, entity)
+	if reason == "" {
+		return false
+	}
+	writeError(w, http.StatusForbidden, reason, "", 0)
+	return true
+}
+
 func (h *handler) createObject(kind metadata.Kind) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		entity, entityName, ok := h.entityFromRoute(w, r, kind)
@@ -238,6 +252,9 @@ func (h *handler) createObject(kind metadata.Kind) http.HandlerFunc {
 			return
 		}
 		if !requireRESTPerm(w, r, kind, entityName, "write") {
+			return
+		}
+		if h.refuseRESTCreate(w, r, entity) {
 			return
 		}
 		limitRESTBody(w, r)
