@@ -6966,7 +6966,14 @@ function openRefPicker(selOrId) {
     rpReveal();
   }
   function selectItem(item) {
-    if (!window._rpTarget) return false;
+    if (window._rpTarget !== sel) return false;
+    // A managed-form response can lock the field while its picker is open.
+    // In that state only the existing read-only mirror is submitted.
+    if (!obChoiceSelectIsLive(sel) || sel.disabled || sel.readOnly || sel.hasAttribute('readonly') ||
+        sel.closest('fieldset[disabled]')) {
+      closePicker();
+      return false;
+    }
     if (item.getAttribute('data-ob-ref-disabled') === '1') return false;
     var id = item.getAttribute('data-id') || '';
     var label = item.getAttribute('data-label') || item.textContent || id;
