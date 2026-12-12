@@ -1,6 +1,8 @@
 package scheduler
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -24,5 +26,30 @@ func TestRunOnlyDateTimeDefaultRoundTrip(t *testing.T) {
 	param.DefaultOnRun = false
 	if raw, err := ResolveReportParamDefault(param, resolve); err != nil || raw != "2026-12-11T18:19:01" {
 		t.Fatalf("ordinary form default = %q, err = %v", raw, err)
+	}
+}
+
+func TestRunOnlyDateTimeDefaultUsesReportCalendar(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "calendar.yaml")
+	const data = "name: calendar\ncalendar_timezone: Europe/Moscow\nparams:\n" +
+		"  - {name: Срез, type: datetime, default: '{{now}}', form_hidden: true, default_on_run: true}\n"
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := report.LoadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := ResolveReportParamDefault(rep.Params[0], nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := time.Parse(time.RFC3339Nano, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, offset := parsed.Zone()
+	if offset != 3*60*60 {
+		t.Fatalf("precise default %q should use Moscow offset, got %d", raw, offset)
 	}
 }
