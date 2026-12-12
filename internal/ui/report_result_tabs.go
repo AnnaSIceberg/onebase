@@ -12,7 +12,11 @@ func reportPeriodCaption(rep *report.Report, params map[string]any) string {
 	var values []any
 	for _, param := range rep.Params {
 		if param.Context == nil && (param.Type == "date" || param.Type == "datetime" || (param.Type == "string" && param.Enhanced.DateOnly)) {
-			values = append(values, params[param.Name])
+			value := params[param.Name]
+			if date, ok := value.(time.Time); ok && param.Type == "date" && param.PeriodEndExclusive {
+				value = date.AddDate(0, 0, -1)
+			}
+			values = append(values, value)
 		}
 	}
 	return displayedReportPeriod(values...)

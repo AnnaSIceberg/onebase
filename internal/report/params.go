@@ -61,6 +61,11 @@ func ParseParamValue(raw string, p Param, mode ParamParseMode) (any, error) {
 	}
 	switch typ {
 	case "datetime":
+		if p.DefaultOnRun {
+			if t, err := time.Parse(time.RFC3339Nano, raw); err == nil {
+				return t, nil
+			}
+		}
 		// Три формата — те же, что у параметров обработок: браузер отдаёт
 		// datetime-local без секунд, а ссылка со старым значением может нести
 		// одну дату, и ломать её из-за нового типа незачем.
@@ -77,6 +82,9 @@ func ParseParamValue(raw string, p Param, mode ParamParseMode) (any, error) {
 		t, err := time.ParseInLocation("2006-01-02", raw, p.CalendarLocation())
 		if err != nil {
 			return nil, errors.New("expected date YYYY-MM-DD")
+		}
+		if p.PeriodEndExclusive {
+			return t.AddDate(0, 0, 1), nil
 		}
 		if p.PeriodEnd {
 			return time.Date(t.Year(), t.Month(), t.Day(), 23, 59, 59, 0, t.Location()), nil

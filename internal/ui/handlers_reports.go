@@ -161,7 +161,7 @@ func (s *Server) constantResolver(ctx context.Context) scheduler.ConstantResolve
 // подстановками ({{today}} и прочие) — той же грамматикой, что у виджетов и
 // регламентных заданий. Пусто, если умолчание не задано.
 func reportParamDefault(p reportpkg.Param, res scheduler.ConstantResolver) (string, error) {
-	return scheduler.ResolveParamTemplateTextInLocation(p.Default, p.Type, res, p.CalendarLocation())
+	return scheduler.ResolveReportParamDefault(p, res)
 }
 
 // reportParamDefaults — значения параметров для ПЕРВОГО показа формы, пока
@@ -171,7 +171,7 @@ func reportParamDefault(p reportpkg.Param, res scheduler.ConstantResolver) (stri
 func reportParamDefaults(params []reportpkg.Param, res scheduler.ConstantResolver) (map[string]any, error) {
 	values := make(map[string]any, len(params))
 	for _, p := range params {
-		if p.Context != nil {
+		if p.Context != nil || p.DefaultOnRun {
 			continue
 		}
 		val, err := reportParamDefault(p, res)
@@ -853,7 +853,7 @@ func (s *Server) buildReportParams(ctx context.Context, lang string, params []re
 	out := make([]reportParamUI, 0, len(params))
 	choiceGroups := make(map[string]int)
 	for _, p := range params {
-		if p.Context != nil {
+		if p.Context != nil || p.DefaultOnRun {
 			continue
 		}
 		if p.FormHidden {

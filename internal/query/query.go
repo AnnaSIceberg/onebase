@@ -189,6 +189,9 @@ func Compile(src string, opts CompileOpts) (Result, error) {
 	if err := validateStartOfHourCalls(tokens); err != nil {
 		return Result{}, err
 	}
+	if err := validateCalendarDateCalls(tokens); err != nil {
+		return Result{}, err
+	}
 	if err := validateDateTimeConversionCalls(tokens); err != nil {
 		return Result{}, err
 	}
@@ -595,6 +598,8 @@ func sourceToTable(typeUpper, entityName string) string {
 var accumVTKinds = map[string]string{
 	"ОСТАТКИ":              "balances",
 	"BALANCES":             "balances",
+	"ОСТАТКИДО":            "balances_before",
+	"BALANCESBEFORE":       "balances_before",
 	"ОБОРОТЫ":              "turnovers",
 	"TURNOVERS":            "turnovers",
 	"ОСТАТКИИОБОРОТЫ":      "balances_turnovers",
@@ -683,10 +688,12 @@ func detectPeriodicity(tokens []tok) (string, bool) {
 }
 
 var infoVTKinds = map[string]string{
-	"СРЕЗПОСЛЕДНИХ": "last_slice",
-	"LASTSLICE":     "last_slice",
-	"СРЕЗПЕРВЫХ":    "first_slice",
-	"FIRSTSLICE":    "first_slice",
+	"СРЕЗПОСЛЕДНИХ":   "last_slice",
+	"LASTSLICE":       "last_slice",
+	"СРЕЗПОСЛЕДНИХДО": "last_slice_before",
+	"LASTSLICEBEFORE": "last_slice_before",
+	"СРЕЗПЕРВЫХ":      "first_slice",
+	"FIRSTSLICE":      "first_slice",
 }
 
 // --- keyword mapping ---
@@ -2386,7 +2393,9 @@ func (tr *translator) buildAccumVT(vtKind, regName string, args [][]tok) (subq, 
 	}
 	switch vtKind {
 	case "balances":
-		return tr.genBalances(reg, args)
+		return tr.genBalances(reg, args, false)
+	case "balances_before":
+		return tr.genBalances(reg, args, true)
 	case "turnovers":
 		return tr.genTurnovers(reg, args)
 	case "balances_turnovers":
@@ -2404,6 +2413,11 @@ func (tr *translator) buildInfoVT(vtKind, regName string, args [][]tok) (subq, a
 	switch vtKind {
 	case "last_slice":
 		return tr.genLastSlice(ir, args)
+	case "last_slice_before":
+		if !ir.Periodic {
+			return "", "", fmt.Errorf("СрезПоследнихДо: регистр %s не периодический", ir.Name)
+		}
+		return tr.genInfoSlice(ir, args, "DESC", "срезпоследнихдо_", "<")
 	case "first_slice":
 		return tr.genFirstSlice(ir, args)
 	}
@@ -2999,7 +3013,7 @@ func (tr *translator) genAccountTurnovers(ar *metadata.AccountRegister, args [][
 	return sb.String(), alias, nil
 }
 
-func (tr *translator) genBalances(reg *metadata.Register, args [][]tok) (string, string, error) {
+func (tr *translator) genBalances(reg *metadata.Register, args [][]tok, before bool) (string, string, error) {
 	tableName := metadata.RegisterTableName(reg.Name)
 	alias := "остатки_" + lowerFast(reg.Name)
 
@@ -3013,7 +3027,7 @@ func (tr *translator) genBalances(reg *metadata.Register, args [][]tok) (string,
 		if !anyArgTokens(args) {
 			return tr.genBalancesFromTotals(reg), alias, nil
 		}
-		if sql, ok, err := tr.genBalancesFromTotalsAtMoment(reg, args[0]); err != nil {
+		if sql, ok, err := tr.genBalancesFromTotalsAtMoment(reg, args[0], before); err != nil {
 			return "", "", err
 		} else if ok {
 			return sql, alias, nil
@@ -3045,7 +3059,11 @@ func (tr *translator) genBalances(reg *metadata.Register, args [][]tok) (string,
 	var conds []string
 	if len(args) > 0 && len(args[0]) > 0 {
 		// момент времени документа — особое условие.
-		if mt := tr.firstArgMoment(args[0]); mt != nil {
+		if before {
+			if bound := tr.balancesBeforeCondition(args[0]); bound != "" {
+				conds = append(conds, bound)
+			}
+		} else if mt := tr.firstArgMoment(args[0]); mt != nil {
 			conds = append(conds, tr.momentTimeCondition(mt))
 		} else if s := tr.translateFilterTokens(args[0]); s != "" && s != "NULL" {
 			conds = append(conds, "period <= "+s)
@@ -3071,6 +3089,28 @@ func (tr *translator) genBalances(reg *metadata.Register, args [][]tok) (string,
 	}
 
 	return sb.String(), alias, nil
+}
+
+// balancesBeforeCondition compares absolute instants, including legacy local
+// SQLite periods, without rounding the last fractional second.
+func (tr *translator) balancesBeforeCondition(bound []tok) string {
+	d := dialectOrDefault(tr.opts.Dialect)
+	if mt := tr.firstArgMoment(bound); mt != nil {
+		t, _ := mt.PointInTime()
+		tr.args = append(tr.args, t)
+		return balancesBeforePeriod(d, d.Placeholder(len(tr.args)))
+	}
+	if value := tr.translateFilterTokens(bound); value != "" && value != "NULL" {
+		return balancesBeforePeriod(d, value)
+	}
+	return ""
+}
+
+func balancesBeforePeriod(d storage.Dialect, bound string) string {
+	if d.Name() == "sqlite" {
+		return storage.SQLiteRegisterPeriodFunction + "(period) < " + storage.SQLiteRegisterPeriodFunction + "(" + bound + ")"
+	}
+	return "period < " + bound
 }
 
 // anyArgTokens сообщает, есть ли у виртуальной таблицы непустые аргументы
@@ -3129,7 +3169,7 @@ func (tr *translator) firstArgDate(args []tok) (time.Time, bool) {
 // (месяц-ключ и его начало) вычисляем в Go из значения момента/даты, поэтому в
 // SQL нет диалектных функций дат. ok=false — момент/дата не распознаны как
 // значение (вызывающий падает на обычный путь).
-func (tr *translator) genBalancesFromTotalsAtMoment(reg *metadata.Register, arg0 []tok) (string, bool, error) {
+func (tr *translator) genBalancesFromTotalsAtMoment(reg *metadata.Register, arg0 []tok, before bool) (string, bool, error) {
 	d := dialectOrDefault(tr.opts.Dialect)
 
 	emit := func(period time.Time, condSQL func() string) string {
@@ -3142,17 +3182,28 @@ func (tr *translator) genBalancesFromTotalsAtMoment(reg *metadata.Register, arg0
 		tr.args = append(tr.args, monthStartOf(period))
 		msPH := d.Placeholder(len(tr.args))
 		cond := condSQL()
-		return tr.buildTotalsMomentSQL(reg, mkPH, msPH, cond)
+		tailStart := "period >= " + msPH
+		if before && d.Name() == "sqlite" {
+			tailStart = storage.SQLiteRegisterPeriodFunction + "(period) >= " + storage.SQLiteRegisterPeriodFunction + "(" + msPH + ")"
+		}
+		return tr.buildTotalsMomentSQL(reg, mkPH, tailStart, cond)
 	}
 
 	if mt := tr.firstArgMoment(arg0); mt != nil {
 		period, _ := mt.PointInTime()
+		if before {
+			return emit(period, func() string { return tr.balancesBeforeCondition(arg0) }), true, nil
+		}
 		return emit(period, func() string { return tr.momentTimeCondition(mt) }), true, nil
 	}
 	if dt, ok := tr.firstArgDate(arg0); ok {
 		return emit(dt, func() string {
 			tr.args = append(tr.args, dt)
-			return "period <= " + d.Placeholder(len(tr.args))
+			bound := d.Placeholder(len(tr.args))
+			if before {
+				return balancesBeforePeriod(d, bound)
+			}
+			return "period <= " + bound
 		}), true, nil
 	}
 	return "", false, nil
@@ -3161,7 +3212,7 @@ func (tr *translator) genBalancesFromTotalsAtMoment(reg *metadata.Register, arg0
 // buildTotalsMomentSQL собирает подзапрос «prior UNION ALL tail» и внешнюю
 // агрегацию. Внутренние ресурсы приводятся к алиасам r0, r1… (знаковый оборот),
 // внешний SELECT суммирует их в <ресурс>остаток — колонки как у genBalances.
-func (tr *translator) buildTotalsMomentSQL(reg *metadata.Register, mkPH, msPH, condSQL string) string {
+func (tr *translator) buildTotalsMomentSQL(reg *metadata.Register, mkPH, tailStart, condSQL string) string {
 	totals := metadata.RegisterTotalsTableName(reg.Name)
 	src := metadata.RegisterTableName(reg.Name)
 	dims := dimCols(reg.Dimensions)
@@ -3177,7 +3228,7 @@ func (tr *translator) buildTotalsMomentSQL(reg *metadata.Register, mkPH, msPH, c
 	prior := "SELECT " + strings.Join(priorCols, ", ") + " FROM " + totals +
 		" WHERE " + metadata.RegisterTotalsMonthCol + " < " + mkPH
 	tail := "SELECT " + strings.Join(tailCols, ", ") + " FROM " + src +
-		" WHERE period >= " + msPH + " AND " + condSQL
+		" WHERE " + tailStart + " AND " + condSQL
 	inner := prior + " UNION ALL " + tail
 
 	outerCols := append([]string{}, dimSelCols(reg.Dimensions)...)
@@ -3516,7 +3567,7 @@ func attributeAggCols(attrs []metadata.Field, dialect storage.Dialect) []string 
 // direction: "DESC" → СрезПоследних (last); "ASC" → СрезПервых (first).
 // For non-periodic info registers, DISTINCT semantics are unnecessary —
 // we just SELECT FROM the table with WHERE filter.
-func (tr *translator) genInfoSlice(ir *metadata.InfoRegister, args [][]tok, direction string, aliasPrefix string) (string, string, error) {
+func (tr *translator) genInfoSlice(ir *metadata.InfoRegister, args [][]tok, direction, aliasPrefix, periodOp string) (string, string, error) {
 	d := dialectOrDefault(tr.opts.Dialect)
 	tableName := metadata.InfoRegTableName(ir.Name)
 	alias := aliasPrefix + lowerFast(ir.Name)
@@ -3527,22 +3578,39 @@ func (tr *translator) genInfoSlice(ir *metadata.InfoRegister, args [][]tok, dire
 	// reading physical columns (reference fields are stored as <name>_id).
 	resCols := dimSelCols(ir.Resources)
 
-	periodOp := "<="
-	if direction == "ASC" {
-		periodOp = ">="
+	const slicePeriodNormalizer = storage.SQLiteRegisterPeriodFunction
+	periodColumn := "period"
+	normalizePeriod := periodOp == "<" && d.Name() == "sqlite"
+	if normalizePeriod {
+		periodColumn = slicePeriodNormalizer + "(period)"
 	}
 
 	var conds []string
 	if ir.Periodic && len(args) > 0 && len(args[0]) > 0 {
 		// МоментВремени для info-регистра — берём только Period,
 		// recorder в info-таблицах не используется для исключения.
-		if mt := tr.firstArgMoment(args[0]); mt != nil {
-			d := dialectOrDefault(tr.opts.Dialect)
+		arg := args[0]
+		var bound string
+		normalizedParam := false
+		if mt := tr.firstArgMoment(arg); mt != nil {
 			p, _ := mt.PointInTime()
-			tr.args = append(tr.args, p)
-			conds = append(conds, "period "+periodOp+" "+d.Placeholder(len(tr.args)))
-		} else if s := tr.translateFilterTokens(args[0]); s != "" && s != "NULL" {
-			conds = append(conds, "period "+periodOp+" "+s)
+			var value any = p
+			if normalizePeriod {
+				value = p.UTC().Format(time.RFC3339Nano)
+			}
+			tr.args = append(tr.args, value)
+			bound = d.Placeholder(len(tr.args))
+		} else if normalizePeriod && len(arg) == 1 && arg[0].kind == tParam && tr.paramValues[arg[0].val] != nil {
+			bound = tr.addSQLiteDateParam(arg[0].val, slicePeriodNormalizer)
+			normalizedParam = true
+		} else {
+			bound = tr.translateFilterTokens(arg)
+		}
+		if bound != "" && bound != "NULL" {
+			if normalizePeriod && !normalizedParam {
+				bound = slicePeriodNormalizer + "(" + bound + ")"
+			}
+			conds = append(conds, periodColumn+" "+periodOp+" "+bound)
 		}
 	}
 	filterIdx := 1
@@ -3566,7 +3634,7 @@ func (tr *translator) genInfoSlice(ir *metadata.InfoRegister, args [][]tok, dire
 		if err != nil {
 			return "", "", fmt.Errorf("row filter %s: %w", ir.Name, err)
 		}
-		order := []string{"period " + direction}
+		order := []string{periodColumn + " " + direction}
 		if filter == "" {
 			return d.LatestPerKey(selectCols, dims, order, tableName, "", where), alias, nil
 		}
@@ -3598,11 +3666,11 @@ func (tr *translator) genInfoSlice(ir *metadata.InfoRegister, args [][]tok, dire
 }
 
 func (tr *translator) genLastSlice(ir *metadata.InfoRegister, args [][]tok) (string, string, error) {
-	return tr.genInfoSlice(ir, args, "DESC", "срезпоследних_")
+	return tr.genInfoSlice(ir, args, "DESC", "срезпоследних_", "<=")
 }
 
 func (tr *translator) genFirstSlice(ir *metadata.InfoRegister, args [][]tok) (string, string, error) {
-	return tr.genInfoSlice(ir, args, "ASC", "срезпервых_")
+	return tr.genInfoSlice(ir, args, "ASC", "срезпервых_", ">=")
 }
 
 // --- reference dimension auto-join ---
@@ -4835,9 +4903,12 @@ func (tr *translator) sqliteRegisterDateBetweenColumn(idx int) bool {
 	if idx < 0 || idx >= len(tr.tokens) || tr.tokens[idx].kind != tIdent || !tr.registerFieldAt(idx) {
 		return false
 	}
-	if tr.dateFieldAt(idx) {
-		return true
-	}
+	return tr.dateFieldAt(idx) || tr.periodicInfoRegisterPeriodAt(idx)
+}
+
+// periodicInfoRegisterPeriodAt proves that period belongs to a physical
+// periodic information register, where old rows may use local wall time.
+func (tr *translator) periodicInfoRegisterPeriodAt(idx int) bool {
 	name := lowerFast(tr.tokens[idx].val)
 	if name != "период" && name != "period" {
 		return false
@@ -4865,6 +4936,13 @@ func (tr *translator) sqliteRegisterDateBetweenColumn(idx int) bool {
 	return false
 }
 
+func (tr *translator) sqliteUTCDateColumn(col string, idx int) string {
+	if tr.periodicInfoRegisterPeriodAt(idx) {
+		return storage.SQLiteRegisterPeriodFunction + "(" + col + ")"
+	}
+	return "ob_utc_datetime(" + col + ")"
+}
+
 func (tr *translator) dateBoundaryParamAt(idx int) bool {
 	if tr.timeParamAt(idx) {
 		return true
@@ -4880,9 +4958,9 @@ func (tr *translator) dateBoundaryParamAt(idx int) bool {
 	return err == nil
 }
 
-func (tr *translator) addSQLiteDateParam(name string, normalize bool) string {
+func (tr *translator) addSQLiteDateParam(name, normalizer string) string {
 	layout := time.RFC3339
-	if normalize {
+	if normalizer != "" {
 		layout = time.RFC3339Nano
 	}
 	var value any
@@ -4898,8 +4976,8 @@ func (tr *translator) addSQLiteDateParam(name string, normalize bool) string {
 	}
 	tr.args = append(tr.args, value)
 	placeholder := dialectOrDefault(tr.opts.Dialect).Placeholder(len(tr.args))
-	if normalize {
-		return "ob_utc_datetime(" + placeholder + ")"
+	if normalizer != "" {
+		return normalizer + "(" + placeholder + ")"
 	}
 	return placeholder
 }
@@ -5218,7 +5296,7 @@ func isReferenceName(lower string) bool {
 func (tr *translator) emitOwnColumn(col, lower string) {
 	col = tr.qualifyOwn(col, lower)
 	if tr.sqliteUTCDateComparisonAt(tr.pos - 1) {
-		tr.emit("ob_utc_datetime(" + col + ")")
+		tr.emit(tr.sqliteUTCDateColumn(col, tr.pos-1))
 		return
 	}
 	if tr.needsNumberCast(lower) {
@@ -5337,7 +5415,7 @@ func (tr *translator) equalityOpAt(idx int) bool {
 func (tr *translator) emitQualifiedColumn(col, lower string) {
 	if len(tr.parts) >= 2 && tr.parts[len(tr.parts)-1] == "." {
 		if tr.sqliteUTCDateComparisonAt(tr.pos - 1) {
-			tr.emit("ob_utc_datetime(" + tr.takeQualifier() + col + ")")
+			tr.emit(tr.sqliteUTCDateColumn(tr.takeQualifier()+col, tr.pos-1))
 			return
 		}
 		if tr.needsNumberCast(lower) {
@@ -6672,7 +6750,11 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 					tr.emit("1")
 				}
 			} else if normalizeDate {
-				tr.emit(tr.addSQLiteDateParam(t.val, utcDate))
+				normalizer := ""
+				if utcDate {
+					normalizer = "ob_utc_datetime"
+				}
+				tr.emit(tr.addSQLiteDateParam(t.val, normalizer))
 			} else if tr.emptyRefParamAt(tr.pos - 1) {
 				tr.emit("NULL")
 			} else if tr.uuidParamComparedToStringField(tr.pos - 1) {
@@ -6837,7 +6919,7 @@ func translate(tokens []tok, opts CompileOpts) (Result, error) {
 						if prevDot {
 							col = tr.takeQualifier() + col
 						}
-						col = "ob_utc_datetime(" + col + ")"
+						col = tr.sqliteUTCDateColumn(col, tr.pos-1)
 					}
 					tr.emit(col)
 					continue
@@ -7485,6 +7567,7 @@ func scalarFuncRewrites(dialect string) map[string]funcRewrite {
 	}
 	switch dialect {
 	case "sqlite":
+		m["ключдаты"] = rw("ob_utc_datetime(", ")")
 		m["датаизiso"] = rw("ob_iso_datetime(", ")")
 		m["isodatetime"] = m["датаизiso"]
 		m["моментвutc"] = rw("ob_utc_moment(", ")")
@@ -7511,6 +7594,7 @@ func scalarFuncRewrites(dialect string) map[string]funcRewrite {
 		m["day"] = rw("CAST(strftime('%d',", ") AS INTEGER)")
 	default: // pg
 		m["нрег"] = rw("LOWER(", ")")
+		m["ключдаты"] = rw("CAST(", " AS TIMESTAMPTZ)")
 		m["датаизiso"] = postgresISODateTimeRewrite()
 		m["isodatetime"] = m["датаизiso"]
 		m["моментвutc"] = rw("CAST(", " AS TIMESTAMPTZ)")
@@ -7560,6 +7644,15 @@ func rewriteScalarFuncs(tokens []tok, dialect string, scopedColTypes map[int]map
 		}
 		if t.kind == tIdent && i+1 < len(tokens) && tokens[i+1].kind == tLParen {
 			key := lowerFast(t.val)
+			if key == "календарнаядата" {
+				end := scalarCallEnd(tokens, i)
+				// Compile has already checked the two arguments.
+				args := splitTopLevelArgs(tokens[i+2 : end])
+				moment := rewriteScalarFuncs(args[0], dialect, scopedColTypes, qualifiedColTypes, sourceCtx, tokenOffset+i+2, params)
+				out = append(out, calendarDateSQL(dialect, moment, args[1][0])...)
+				i = end
+				continue
+			}
 			rw, ok := rewrites[key]
 			agg, isAgg := sqlAgg(t.val)
 			numberAggregate := dialect == "sqlite" && isAgg && (agg == "MIN" || agg == "MAX")

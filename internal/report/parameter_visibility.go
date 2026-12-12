@@ -43,6 +43,9 @@ func ParamVisible(params []Param, param Param, values map[string]any) bool {
 func ValidateParamVisibility(rep *Report) error {
 	byName := map[string][]Param{}
 	for _, p := range rep.Params {
+		if p.DefaultOnRun && (!p.FormHidden || strings.TrimSpace(p.Default) == "" || p.Context != nil) {
+			return fmt.Errorf("parameter %s: default_on_run requires form_hidden and a default without a context binding", p.Name)
+		}
 		byName[p.Name] = append(byName[p.Name], p)
 	}
 	if rep.FormActions != nil {
