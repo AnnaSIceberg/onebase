@@ -4938,7 +4938,7 @@ func (tr *translator) periodicInfoRegisterPeriodAt(idx int) bool {
 
 func (tr *translator) sqliteUTCDateColumn(col string, idx int) string {
 	if tr.periodicInfoRegisterPeriodAt(idx) {
-		return "ob_utc_register_period(" + col + ")"
+		return storage.SQLiteRegisterPeriodFunction + "(" + col + ")"
 	}
 	return "ob_utc_datetime(" + col + ")"
 }
