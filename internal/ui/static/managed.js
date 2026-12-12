@@ -5553,11 +5553,20 @@ function obGridColumnWidths(columns) {
         // строки и в базе не хранится. Без редактора и в сером — иначе правка
         // выглядела бы сохраняемой, а сохранять нечего.
         col.virtual = true;
-        col.focusable = false;
+        col.cellButton = c.cellButton;
+        col.focusable = !!c.cellButton;
         col.cssClass = "ob-virtual";
-        col.formatter = function(row, cell, value) {
-          if (value == null || value === "") return "";
-          return obManagedEscapeHTML(value);
+        var renderVirtualValue = function(value) {
+          return value == null || value === "" ? "" : obManagedEscapeHTML(value);
+        };
+        col.formatter = c.cellButton ? (function(label) {
+          var title = obManagedEscapeHTML(label);
+          return function(row, cell, value) {
+            return renderVirtualValue(value) + ' <button type="button" class="btn btn-sm" data-ob-virtual-cell-button aria-label="' +
+              title + '" title="' + title + '">…</button>';
+          };
+        })(c.cellButtonLabel || c.name) : function(row, cell, value) {
+          return renderVirtualValue(value);
         };
         columns.push(col);
         continue;
@@ -6702,6 +6711,23 @@ function obGridColumnWidths(columns) {
           };
           run(0);
         }, 250);
+      });
+    }
+
+    if (!gridState.readOnly && columns.some(function(column) { return column.cellButton; })) {
+      grid.onClick.subscribe(function(e, args) {
+        if (!e.target.closest("[data-ob-virtual-cell-button]") || gridState.readOnly || !window.obFire) return;
+        var col = grid.getColumns()[args.cell];
+        var item = dataView.getItem(args.row);
+        if (!col || !col.cellButton || !item) return;
+        var params = gridCellEventParams(tpName, {row: args.row, item: item}, [], dataView);
+        delete params._tp_col;
+        delete params._tp_col_index;
+        e.preventDefault();
+        var activated = gridState.flushRowActivation && gridState.flushRowActivation();
+        Promise.resolve(activated).then(function() {
+          if (document.contains(div) && !gridState.readOnly) return window.obFire(col.cellButton, "Нажатие", params);
+        });
       });
     }
 

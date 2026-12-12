@@ -38,6 +38,8 @@ type managedTPColumnJSON struct {
 	SelectElement   string `json:"selectElement,omitempty"`
 	SelectAction    bool   `json:"selectAction,omitempty"`
 	OpenLabel       string `json:"openLabel,omitempty"`
+	CellButton      string `json:"cellButton,omitempty"`
+	CellButtonLabel string `json:"cellButtonLabel,omitempty"`
 	// RefMarked — ключ choice_show_deleted реквизита: "1"/"0", пусто — правило по месту.
 	RefMarked   string `json:"refMarked,omitempty"`
 	AllowCreate bool   `json:"allowCreate,omitempty"`
@@ -1240,7 +1242,7 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 			}
 			var out []*metadata.FormElement
 			for _, ch := range el.Children {
-				if ch != nil && ch.Kind == metadata.FormElementButton && !metadata.FormHeaderPlaced(ch) {
+				if ch != nil && ch.Kind == metadata.FormElementButton && !metadata.FormHeaderPlaced(ch) && virtualTPButtonColumn(el, ch) == "" {
 					out = append(out, ch)
 				}
 			}
@@ -1627,7 +1629,7 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 			}
 			return template.JS(b) //nolint:gosec // G203: JSON сформирован encoding/json
 		},
-		"managedTPColumnsJSON": func(ctx map[string]any, plan []managedTPColumn, virtual []metadata.FormVirtualColumn, lang string, refWriteAccess any, tpName string, refFilters any) template.JS {
+		"managedTPColumnsJSON": func(ctx map[string]any, plan []managedTPColumn, virtual []metadata.FormVirtualColumn, table *metadata.FormElement, tableReadOnly bool, lang string, refWriteAccess any, tpName string, refFilters any) template.JS {
 			filters, _ := refFilters.(map[string]string)
 			fields := make([]metadata.Field, 0, len(plan))
 			for _, column := range plan {
@@ -1676,18 +1678,37 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 			// Виртуальные колонки идут ПОСЛЕ реквизитов: порядок хранимых колонок
 			// менять нельзя, по нему пользователи ориентируются и его же ожидает
 			// перенос данных из буфера.
+			hidden, _ := ctx["ElHidden"].(map[string]bool)
 			for _, vc := range virtual {
 				if strings.TrimSpace(vc.Name) == "" || metadata.IsReservedFormVirtualColumnName(vc.Name) {
 					continue
 				}
-				cols = append(cols, managedTPColumnJSON{
+				column := managedTPColumnJSON{
 					ID:      vc.Name,
 					Name:    vc.ColumnTitle(lang),
 					Type:    string(metadata.FieldTypeString),
 					Virtual: true,
 					Width:   vc.Width,
 					Index:   -1, // не реквизит ТЧ: индекса в метаданных нет
-				})
+				}
+				if !tableReadOnly && table != nil {
+					for _, button := range table.Children {
+						if virtualTPButtonColumn(table, button) != vc.Name ||
+							hidden[elementStatePath(ctx, button)] || tpColumnReadOnly(ctx, button) {
+							continue
+						}
+						column.CellButton = button.Name
+						column.CellButtonLabel = button.TitleMap[lang]
+						if column.CellButtonLabel == "" {
+							column.CellButtonLabel = button.TitleMap["ru"]
+						}
+						if column.CellButtonLabel == "" {
+							column.CellButtonLabel = vc.ColumnTitle(lang)
+						}
+						break
+					}
+				}
+				cols = append(cols, column)
 			}
 			b, err := json.Marshal(cols)
 			if err != nil {
