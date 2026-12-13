@@ -66,10 +66,15 @@ func (s *Server) runReportResultRows(ctx context.Context, res *query.Result, set
 	if err != nil {
 		return nil, nil, false, err
 	}
-	return s.runReportResultPlan(ctx, &ordered, plan, maxRows)
+	return s.runReportResultPlan(ctx, &ordered, plan, maxRows, rep)
 }
 
-func (s *Server) runReportResultPlan(ctx context.Context, res *query.Result, plan *resultfilter.Plan, maxRows int) ([]map[string]any, []string, bool, error) {
+func (s *Server) runReportResultPlan(ctx context.Context, res *query.Result, plan *resultfilter.Plan, maxRows int, rep *reportpkg.Report) ([]map[string]any, []string, bool, error) {
+	ctx, close, err := rep.BeginFixedQueryRead(ctx, s.store)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	defer close()
 	if plan.Empty() {
 		return query.RunLimit(ctx, s.store, res, maxRows)
 	}

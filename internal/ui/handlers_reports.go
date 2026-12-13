@@ -497,7 +497,7 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 		http.Error(w, s.errText(r, err), http.StatusBadRequest)
 		return
 	}
-	rows, cols, truncated, err := s.runReportResultPlan(opCtx, &ordered, filterPlan, s.cfg.Limits.ReportMaxRows)
+	rows, cols, truncated, err := s.runReportResultPlan(opCtx, &ordered, filterPlan, s.cfg.Limits.ReportMaxRows, rep)
 	opTruncated = truncated
 	opRows = len(rows)
 	queryWarning := ""
@@ -1007,7 +1007,7 @@ func (s *Server) reportExportRows(ctx context.Context, r *http.Request, rep *rep
 	if err != nil {
 		return nil, nil, newReportExportError(http.StatusBadRequest, "report sort", err)
 	}
-	data, cols, truncated, err := s.runReportResultPlan(ctx, &ordered, filterPlan, s.cfg.Limits.ExportMaxRows)
+	data, cols, truncated, err := s.runReportResultPlan(ctx, &ordered, filterPlan, s.cfg.Limits.ExportMaxRows, rep)
 	if stats != nil {
 		stats.rows = len(data)
 		stats.truncated = truncated

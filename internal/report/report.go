@@ -112,9 +112,11 @@ type Report struct {
 	Title            string            `yaml:"title"`
 	Titles           map[string]string `yaml:"titles"`
 	Params           []Param           `yaml:"params"`
-	Query            string            `yaml:"query"`
-	ChartProc        string            `yaml:"chart_proc"`
-	ResultProc       string            `yaml:"result_proc,omitempty"`
+	// PostgresDisableJIT applies only while reading the built-in report's fixed query.
+	PostgresDisableJIT bool   `yaml:"postgres_disable_jit,omitempty"`
+	Query              string `yaml:"query"`
+	ChartProc          string `yaml:"chart_proc"`
+	ResultProc         string `yaml:"result_proc,omitempty"`
 	// TabularViewCells opts a built-in report into a larger interactive sheet.
 	TabularViewCells int `yaml:"tabular_view_cells,omitempty"`
 	// MandatoryReadExceptRoles applies only in this built-in report.

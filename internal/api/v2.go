@@ -468,6 +468,13 @@ func (h *handler) runReportV2() http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, err.Error(), "", 0)
 			return
 		}
+		queryCtx, closeQuery, err := rep.BeginFixedQueryRead(r.Context(), h.store)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error(), "", 0)
+			return
+		}
+		defer closeQuery()
+		r = r.WithContext(queryCtx)
 		if !filterPlan.Empty() {
 			h.runReportResultFilteredV2(w, r, rep, &compiled, maskPlan, variant, filterPlan, page, limit)
 			return
