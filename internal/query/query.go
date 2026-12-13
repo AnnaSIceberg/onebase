@@ -7487,6 +7487,7 @@ func scalarFuncRewrites(dialect string) map[string]funcRewrite {
 	case "sqlite":
 		m["датаизiso"] = rw("ob_iso_datetime(", ")")
 		m["isodatetime"] = m["датаизiso"]
+		m["ключдаты"] = rw("ob_utc_datetime(", ")")
 		m["моментвutc"] = rw("ob_utc_moment(", ")")
 		m["utcdatetime"] = m["моментвutc"]
 		m["нрег"] = rw("ob_lower(", ")")
@@ -7513,6 +7514,7 @@ func scalarFuncRewrites(dialect string) map[string]funcRewrite {
 		m["нрег"] = rw("LOWER(", ")")
 		m["датаизiso"] = postgresISODateTimeRewrite()
 		m["isodatetime"] = m["датаизiso"]
+		m["ключдаты"] = rw("CAST(", " AS TIMESTAMPTZ)")
 		m["моментвutc"] = rw("CAST(", " AS TIMESTAMPTZ)")
 		m["utcdatetime"] = m["моментвutc"]
 		// Цел — усечение к нулю. В PG CAST(x AS INTEGER) округлял бы (half-even),

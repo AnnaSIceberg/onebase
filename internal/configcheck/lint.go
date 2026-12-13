@@ -542,7 +542,7 @@ func reportYAMLSchema() *yamlLintSchema {
 		// модель знает — параметр без значения получает умолчание, — поэтому
 		// ключ разрешён: иначе линт ругался бы на работающую возможность.
 		"params": seq(with(obj(
-			"name", "type", "label", "options", "default", "period_end", "choice_show_deleted",
+			"name", "type", "label", "options", "default", "period_end", "period_end_exclusive", "choice_show_deleted",
 			"choice_label_suffix", "form_hidden", "form_filter", "form_reference_choice", "save_in_preset",
 		), map[string]*yamlLintSchema{
 			"labels":        freeMap(),

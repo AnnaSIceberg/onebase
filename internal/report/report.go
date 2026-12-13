@@ -53,8 +53,10 @@ type Param struct {
 	// как КонецПериода(…, День) в 1С. Нужен параметру «По»: документы и движения
 	// хранят время суток, и «Дата <= &По» с полночью теряло всё, что было в этот
 	// день после 00:00.
-	PeriodEnd        bool `yaml:"period_end"`
-	calendarLocation *time.Location
+	PeriodEnd bool `yaml:"period_end"`
+	// PeriodEndExclusive resolves a date to midnight starting the following day.
+	PeriodEndExclusive bool `yaml:"period_end_exclusive,omitempty"`
+	calendarLocation   *time.Location
 	// VisibleWhen controls presentation only. Hidden values remain independent
 	// and are still submitted/validated; the server query chooses its own bounds.
 	VisibleWhen *ParamVisibility `yaml:"visible_when,omitempty"`
@@ -496,6 +498,9 @@ func ParseBytes(data []byte) (*Report, error) {
 	}
 	for i := range r.Params {
 		p := &r.Params[i]
+		if p.PeriodEndExclusive && (p.Type != "date" || p.PeriodEnd || p.Context != nil) {
+			return nil, fmt.Errorf("parameter %q: period_end_exclusive requires an editable date without period_end", p.Name)
+		}
 		p.calendarLocation = r.calendarLocation
 	}
 	for _, variant := range r.Variants {
