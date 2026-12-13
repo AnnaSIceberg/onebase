@@ -563,6 +563,9 @@ func (h *handler) composeReportV2(rows []map[string]any, spec *reportpkg.Composi
 		return "cross", restV2ReportComposition{Kind: "cross", Result: cr}, err
 	}
 	res, err := compose.Compose(rows, *spec, ev)
+	if err == nil {
+		omitReportInternalDetails(spec, res)
+	}
 	return "tree", restV2ReportComposition{Kind: "tree", Result: res}, err
 }
 
