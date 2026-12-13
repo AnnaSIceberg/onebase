@@ -1,6 +1,7 @@
 package report
 
 import (
+	"context"
 	"strings"
 
 	"github.com/ivantit66/onebase/internal/access"
@@ -66,6 +67,35 @@ func (r *Report) deniedScopedQuerySource(user *auth.User, sources []query.Source
 		}
 	}
 	return ""
+}
+
+// FixedQueryCatalogContext lets a trusted base query read related catalog labels.
+// Only the query compilation receives the context. Catalog read permission, role
+// row policy and field masking still apply.
+func (r *Report) FixedQueryCatalogContext(ctx context.Context, variant string) context.Context {
+	user := auth.UserFromContext(ctx)
+	if r.External || r.WithVariantRenderer(variant).ResultProc != "" || strings.TrimSpace(r.Query) == "" ||
+		len(r.FixedQueryCatalogScopeExceptions) == 0 || user == nil || user.IsAdmin || !user.Has("report", r.Name, "run") {
+		return ctx
+	}
+	for _, item := range r.Variants {
+		if variant != "" && item.Name == variant && strings.TrimSpace(item.Query) != "" {
+			return ctx
+		}
+	}
+	sources := make(map[string]bool)
+	for role, catalogs := range r.FixedQueryCatalogScopeExceptions {
+		if !user.HasAnyRole([]string{role}) {
+			continue
+		}
+		for _, name := range catalogs {
+			name = strings.TrimSpace(name)
+			if name != "" && user.Has("catalog", name, "read") {
+				sources["catalog:"+strings.ToLower(name)] = true
+			}
+		}
+	}
+	return access.WithQuerySourceMandatoryScopeExceptions(ctx, sources)
 }
 
 // InternalQueryFields returns the protected fields admitted to the built-in
