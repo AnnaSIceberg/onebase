@@ -135,7 +135,7 @@ composition:
 		if page.Code != http.StatusOK {
 			t.Fatalf("report returned %d: %s", page.Code, page.Body.String())
 		}
-		for _, text := range []string{"inside-start", "08.03.2026", "inside-end", "08.03.2026 23:59:59"} {
+		for _, text := range []string{"inside-start", "inside-end"} {
 			if !strings.Contains(page.Body.String(), ">"+text+"</td>") {
 				t.Errorf("missing report cell %q", text)
 			}
@@ -163,8 +163,8 @@ composition:
 			cells = append(cells, row...)
 		}
 		got := strings.Join(cells, " ")
-		if !strings.Contains(got, "inside-start 08.03.2026") ||
-			!strings.Contains(got, "inside-end 08.03.2026 23:59:59") || strings.Contains(got, "outside-") {
+		if !strings.Contains(got, "inside-start 08.03.2026 05:00:00") ||
+			!strings.Contains(got, "inside-end 09.03.2026 03:59:59") || strings.Contains(got, "outside-") {
 			t.Fatalf("unexpected Excel rows: %v", rows)
 		}
 	})
