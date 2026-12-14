@@ -8,4 +8,6 @@ func init() {
 	// A real form event or the matching object hook supplies the signed origin.
 	builtins["формасоздалатекущийобъект"] = deny
 	builtins["managedformcreatedrecord"] = deny
+	// Only the matching object hook can defer a form reply until commit.
+	builtins["сообщитьвответепослезаписи"] = deny
 }
