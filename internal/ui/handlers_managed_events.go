@@ -201,6 +201,7 @@ func (s *Server) saveManagedObject(r *http.Request, entity *metadata.Entity, for
 		return nil, 0, &managedCloseSaveError{status: http.StatusBadRequest, kind: managedSaveValidation, message: err.Error()}
 	}
 
+	r = r.WithContext(s.withManagedFormWriteOrigin(r.Context(), r, entity, form, obj.ID))
 	var hookMessages []string
 	var hookErr error
 	var expectedVersion *int64
@@ -295,8 +296,7 @@ func (s *Server) saveManagedObject(r *http.Request, entity *metadata.Entity, for
 		},
 	}
 	callMerge.bind(&request, nil, false)
-	writeCtx := s.withManagedFormWriteOrigin(r.Context(), r, entity, form, obj.ID)
-	result, err := s.entitySvc.Save(writeCtx, request)
+	result, err := s.entitySvc.Save(r.Context(), request)
 	if err != nil {
 		switch {
 		case errors.Is(err, storage.ErrInfoRegOwnershipConflict):

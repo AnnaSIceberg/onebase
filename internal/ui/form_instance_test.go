@@ -245,7 +245,11 @@ func TestManagedFormInstanceThroughHTTP(t *testing.T) {
 }
 
 func TestManagedFormWriteOriginUsesSignedCreatingInstance(t *testing.T) {
-	srv, entity := setupManagedEventsServer(t, "", nil, nil)
+	srv, entity := setupManagedEventsServer(t, `
+Процедура ПодготовитьЗапись()
+    Объект.Наименование = ?(ФормаСоздалаТекущийОбъект(), "Исходная форма", "Новая форма");
+КонецПроцедуры
+`, map[metadata.FormEventType]string{metadata.FormEventBeforeWrite: "ПодготовитьЗапись"}, nil)
 	form := entity.Forms[0]
 	form.InstanceContext = true
 	saved := uuid.New()
@@ -254,7 +258,7 @@ func TestManagedFormWriteOriginUsesSignedCreatingInstance(t *testing.T) {
 		r := httptest.NewRequest(http.MethodPost, "/form-event", nil)
 		r.AddCookie(&http.Cookie{Name: "onebase_session", Value: session})
 		r.Header.Set(managedFormInstanceHeader, token)
-		return r.WithContext(auth.ContextWithUser(r.Context(), &auth.User{ID: "test-user", Login: "test-user"}))
+		return r.WithContext(auth.ContextWithUser(r.Context(), &auth.User{ID: "test-user", Login: "test-user", IsAdmin: true}))
 	}
 	initial := request("first", "")
 	schema := entityFormCloseSchema(entity, form)
@@ -289,7 +293,7 @@ func TestManagedFormWriteOriginUsesSignedCreatingInstance(t *testing.T) {
 	posted := httptest.NewRequest(http.MethodPost, "/catalog", strings.NewReader(values.Encode()))
 	posted.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	posted.AddCookie(&http.Cookie{Name: "onebase_session", Value: "first"})
-	posted = posted.WithContext(auth.ContextWithUser(posted.Context(), &auth.User{ID: "test-user", Login: "test-user"}))
+	posted = posted.WithContext(auth.ContextWithUser(posted.Context(), &auth.User{ID: "test-user", Login: "test-user", IsAdmin: true}))
 	if err := posted.ParseForm(); err != nil {
 		t.Fatal(err)
 	}
@@ -297,6 +301,31 @@ func TestManagedFormWriteOriginUsesSignedCreatingInstance(t *testing.T) {
 	got, err := writeFromCreatingForm(ctx, entity.Name, saved)(nil, "", 0)
 	if err != nil || got != true {
 		t.Fatalf("valid native save lost the creation origin: %v, %v", got, err)
+	}
+
+	if err := srv.store.Upsert(t.Context(), entity.Name, saved, map[string]any{"Наименование": "Перед записью"}, entity); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct{ token, want string }{
+		{created, "Исходная форма"},
+		{normal, "Новая форма"},
+	} {
+		fields := url.Values{entityFormServiceFieldNames(entity, form)[formOpenInstanceField]: {step.token}}
+		req := httptest.NewRequest(http.MethodPost, "/catalog", strings.NewReader(fields.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.AddCookie(&http.Cookie{Name: "onebase_session", Value: "first"})
+		req = req.WithContext(auth.ContextWithUser(req.Context(), &auth.User{ID: "test-user", Login: "test-user", IsAdmin: true}))
+		if err := req.ParseForm(); err != nil {
+			t.Fatal(err)
+		}
+		obj := &runtime.Object{Type: entity.Name, Kind: entity.Kind, ID: saved, Fields: map[string]any{"Наименование": "Из браузера"}}
+		if _, _, err := srv.saveManagedObject(req, entity, form, obj, false, "save", false, nil); err != nil {
+			t.Fatalf("save failed: %v", err)
+		}
+		stored, err := srv.store.GetByID(req.Context(), entity.Name, saved, entity)
+		if err != nil || stored["Наименование"] != step.want {
+			t.Fatalf("BeforeWrite got %q, want %q (load error: %v)", stored["Наименование"], step.want, err)
+		}
 	}
 
 }

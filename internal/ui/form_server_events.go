@@ -263,6 +263,8 @@ func (s *Server) runFormWriteHook(ctx context.Context, entity *metadata.Entity, 
 	thisObj.writeBlocked = true
 	vars["Объект"] = thisObj
 	vars["ЭтотОбъект"] = thisObj
+	origin := writeFromCreatingForm(executionCtx, entity.Name, obj.ID)
+	vars["ФормаСоздалаТекущийОбъект"], vars["ManagedFormCreatedRecord"] = origin, origin
 	closingPlainSave, _ := ctx.Value(formClosingPlainSaveKey{}).(bool)
 	vars["СохранениеПриЗакрытии"], vars["SavingOnClose"] = closingPlainSave, closingPlainSave
 
