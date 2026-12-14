@@ -2747,7 +2747,7 @@ window.obManagedApplyHints = obManagedApplyHints;
 	var savedURL = '';
     if (data.savedId && !DOC_ID) {
       DOC_ID = String(data.savedId);
-      if (form && data.formInstance) form.setAttribute('data-ob-form-instance', data.formInstance);
+      if (form && data.formInstance) obSetManagedFormInstance(form, data.formInstance);
 	  var idName = serviceField('_id');
 	  var idInput = form && form.querySelector('[name="' + idName + '"]');
       if (idInput) idInput.value = DOC_ID;
@@ -2763,7 +2763,7 @@ window.obManagedApplyHints = obManagedApplyHints;
       var renewedInstance = data.formInstance.split('.');
       if (renewedInstance.length === 3 && renewedInstance[0] === currentInstance[0] &&
           Number(renewedInstance[1]) > Number(currentInstance[1])) {
-        form.setAttribute('data-ob-form-instance', data.formInstance);
+        obSetManagedFormInstance(form, data.formInstance);
         obKeepFormInstance(form, false);
       }
     }
@@ -7036,6 +7036,12 @@ function obReloadCurrentManagedForm(form, target) {
 
 // The token stays in this history entry. A separately opened card gets the
 // token from its own server render. The server validates every submitted token.
+function obSetManagedFormInstance(form, token) {
+  form.setAttribute('data-ob-form-instance', token);
+  var openingInstance = form.querySelector('[data-ob-form-opening-instance]');
+  if (openingInstance) openingInstance.value = token;
+}
+
 function obKeepFormInstance(form, reload) {
   if (!form || !window.history || !window.history.replaceState) return;
   var scope = form.getAttribute('data-ob-retain-instance');
@@ -7051,7 +7057,7 @@ function obKeepFormInstance(form, reload) {
       var pieces = previous.token.split('.');
       if (pieces.length === 3 && Number(pieces[1]) * 1000 > Date.now()) {
         token = previous.token;
-        form.setAttribute('data-ob-form-instance', token);
+        obSetManagedFormInstance(form, token);
       }
     }
     window.history.replaceState(Object.assign({}, state, {obFormInstance: {scope: scope, path: formURL, token: token}}), '');

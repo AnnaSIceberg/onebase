@@ -573,6 +573,8 @@ func (s *Server) runOnWriteCtx(ctx context.Context, obj *runtime.Object, mc *run
 	var msgs []string
 	vars, txState := s.buildDSLVarsWithMessagesTx(ctx, mc, &msgs)
 	s.installWriteHookAppend(ctx, s.reg.GetEntity(obj.Type), obj, vars)
+	origin := writeFromCreatingForm(ctx, obj.Type, obj.ID)
+	vars["ФормаСоздалаТекущийОбъект"], vars["ManagedFormCreatedRecord"] = origin, origin
 	defer rollbackDSLExecution(txState)
 	var xdtoState *entityHookXDTOState
 	if len(source) > 0 {

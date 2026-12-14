@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -41,7 +42,7 @@ func (s *Server) issueManagedFormInstance(r *http.Request, data map[string]any) 
 		}
 		entity, _ := data["Entity"].(*metadata.Entity)
 		nonce, _, _ := strings.Cut(token, ".")
-		if s.bindFormOpenContext(r, entity, scope, nonce, s.concealNow()) {
+		if s.bindFormOpenContext(r, entity, scope, nonce, s.concealNow()) || entity != nil && form.InstanceContext {
 			data["FormOpeningInstanceField"] = entityFormServiceFieldNames(entity, form)[formOpenInstanceField]
 		}
 	}
@@ -170,6 +171,36 @@ func (s *Server) managedFormCreatedRecordBuiltin(r *http.Request, form *metadata
 		}
 		_, _, createdHere := s.managedFormInstanceOriginAt(r, scope, schema(), time.Now())
 		return createdHere, nil
+	}
+}
+
+type managedFormWriteOriginKey struct{}
+
+type managedFormWriteOrigin struct {
+	entity string
+	id     uuid.UUID
+}
+
+// Keep the signed origin scoped to this record, including during nested writes.
+func (s *Server) withManagedFormWriteOrigin(ctx context.Context, r *http.Request, entity *metadata.Entity, form *metadata.FormModule, id uuid.UUID) context.Context {
+	if form == nil || !form.InstanceContext || id == uuid.Nil {
+		return ctx
+	}
+	request := requestWithFormOpeningInstance(r, entity, form)
+	_, _, createdHere := s.managedFormInstanceOriginAt(request, id.String(), entityFormCloseSchema(entity, form), time.Now())
+	if !createdHere {
+		return ctx
+	}
+	return context.WithValue(ctx, managedFormWriteOriginKey{}, managedFormWriteOrigin{entity: entity.Name, id: id})
+}
+
+func writeFromCreatingForm(ctx context.Context, entity string, id uuid.UUID) interpreter.BuiltinFunc {
+	return func(args []any, _ string, _ int) (any, error) {
+		if len(args) != 0 {
+			return nil, fmt.Errorf("ФормаСоздалаТекущийОбъект: аргументы не ожидаются")
+		}
+		origin, ok := ctx.Value(managedFormWriteOriginKey{}).(managedFormWriteOrigin)
+		return ok && origin.entity == entity && origin.id == id, nil
 	}
 }
 

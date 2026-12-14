@@ -295,7 +295,8 @@ func (s *Server) saveManagedObject(r *http.Request, entity *metadata.Entity, for
 		},
 	}
 	callMerge.bind(&request, nil, false)
-	result, err := s.entitySvc.Save(r.Context(), request)
+	writeCtx := s.withManagedFormWriteOrigin(r.Context(), r, entity, form, obj.ID)
+	result, err := s.entitySvc.Save(writeCtx, request)
 	if err != nil {
 		switch {
 		case errors.Is(err, storage.ErrInfoRegOwnershipConflict):
@@ -958,6 +959,9 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 	// случайный uuid, поэтому проверка obj.ID != uuid.Nil была бы всегда истинной
 	// и гоняла бы лишний запрос в БД на каждое событие.
 	existingFormID := strings.TrimSpace(r.FormValue("_id"))
+	if existingFormID != "" {
+		dslCtx = s.withManagedFormWriteOrigin(dslCtx, r, entity, form, obj.ID)
+	}
 	var submittedVersion *int64
 	if rawVersion := strings.TrimSpace(r.FormValue("_version")); rawVersion != "" {
 		if parsedVersion, parseErr := strconv.ParseInt(rawVersion, 10, 64); parseErr == nil {

@@ -243,3 +243,60 @@ func TestManagedFormInstanceThroughHTTP(t *testing.T) {
 	}
 	checkSaved(closed, id2, second)
 }
+
+func TestManagedFormWriteOriginUsesSignedCreatingInstance(t *testing.T) {
+	srv, entity := setupManagedEventsServer(t, "", nil, nil)
+	form := entity.Forms[0]
+	form.InstanceContext = true
+	saved := uuid.New()
+	another := uuid.New()
+	request := func(session, token string) *http.Request {
+		r := httptest.NewRequest(http.MethodPost, "/form-event", nil)
+		r.AddCookie(&http.Cookie{Name: "onebase_session", Value: session})
+		r.Header.Set(managedFormInstanceHeader, token)
+		return r.WithContext(auth.ContextWithUser(r.Context(), &auth.User{ID: "test-user", Login: "test-user"}))
+	}
+	initial := request("first", "")
+	schema := entityFormCloseSchema(entity, form)
+	normal := srv.newManagedFormInstance(initial, schema, saved.String(), time.Now())
+	nonce, expiry := srv.validManagedFormInstance(request("first", normal), saved.String(), schema)
+	if nonce == "" {
+		t.Fatal("missing initial form instance")
+	}
+	created := srv.signManagedFormInstanceWithOrigin(initial, schema, saved.String(), nonce, expiry, true)
+	for _, test := range []struct {
+		name, session, token, target string
+		record, hookRecord           uuid.UUID
+		created                      bool
+	}{
+		{"creating form", "first", created, entity.Name, saved, saved, true},
+		{"reopened form", "first", normal, entity.Name, saved, saved, false},
+		{"another session", "second", created, entity.Name, saved, saved, false},
+		{"another record", "first", created, entity.Name, another, another, false},
+		{"nested write", "first", created, entity.Name, saved, another, false},
+		{"another catalog", "first", created, "another", saved, saved, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r := request(test.session, test.token)
+			ctx := srv.withManagedFormWriteOrigin(r.Context(), r, entity, form, test.record)
+			got, err := writeFromCreatingForm(ctx, test.target, test.hookRecord)(nil, "", 0)
+			if err != nil || got != test.created {
+				t.Fatalf("creating form = %v, error %v, want %v", got, err, test.created)
+			}
+		})
+	}
+	values := url.Values{entityFormServiceFieldNames(entity, form)[formOpenInstanceField]: {created}}
+	posted := httptest.NewRequest(http.MethodPost, "/catalog", strings.NewReader(values.Encode()))
+	posted.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	posted.AddCookie(&http.Cookie{Name: "onebase_session", Value: "first"})
+	posted = posted.WithContext(auth.ContextWithUser(posted.Context(), &auth.User{ID: "test-user", Login: "test-user"}))
+	if err := posted.ParseForm(); err != nil {
+		t.Fatal(err)
+	}
+	ctx := srv.withManagedFormWriteOrigin(posted.Context(), posted, entity, form, saved)
+	got, err := writeFromCreatingForm(ctx, entity.Name, saved)(nil, "", 0)
+	if err != nil || got != true {
+		t.Fatalf("valid native save lost the creation origin: %v, %v", got, err)
+	}
+
+}

@@ -32,13 +32,17 @@ func (s *Server) newEntityService(hooks *webhook.Dispatcher) *entityservice.Serv
 		store = s.store
 	}
 	return &entityservice.Service{
-		Store:              store,
-		Reg:                s.reg,
-		Interp:             s.interp,
-		PrepareHook:        s.enrichHeaderRefs,
-		EnrichTPRows:       s.enrichTPRowsWithRefs,
-		BuildVars:          s.buildDSLVarsWithMessagesTx,
-		InstallOnWriteVars: s.installWriteHookAppend,
+		Store:        store,
+		Reg:          s.reg,
+		Interp:       s.interp,
+		PrepareHook:  s.enrichHeaderRefs,
+		EnrichTPRows: s.enrichTPRowsWithRefs,
+		BuildVars:    s.buildDSLVarsWithMessagesTx,
+		InstallOnWriteVars: func(ctx context.Context, entity *metadata.Entity, obj *runtime.Object, vars map[string]any) {
+			s.installWriteHookAppend(ctx, entity, obj, vars)
+			origin := writeFromCreatingForm(ctx, entity.Name, obj.ID)
+			vars["ФормаСоздалаТекущийОбъект"], vars["ManagedFormCreatedRecord"] = origin, origin
+		},
 		MakeThis: func(ctx context.Context, ctxSrc interpreter.CtxSource, obj *runtime.Object, e *metadata.Entity) interpreter.This {
 			this := s.newFormObjectThisLive(ctx, ctxSrc, obj, e, nil, false)
 			this.xdtoState = hookXDTOStateFromContext(ctx, obj)
