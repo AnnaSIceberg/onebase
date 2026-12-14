@@ -266,8 +266,10 @@ func LoadFile(path string, kind Kind) (*Entity, error) {
 	}
 	e.WriteHookReadSources = raw.WriteHookReadSources
 	if rule := raw.WriteHookInfoRegAppend; rule != nil {
-		if kind != KindDocument || strings.TrimSpace(rule.Register) == "" || strings.TrimSpace(rule.Reference) == "" {
-			return nil, fmt.Errorf("%s: write_hook_inforeg_append requires a document, register and reference", path)
+		documentField := kind == KindDocument && rule.Source == ""
+		catalogSelf := kind == KindCatalog && rule.Source == "self"
+		if (!documentField && !catalogSelf) || strings.TrimSpace(rule.Register) == "" || strings.TrimSpace(rule.Reference) == "" {
+			return nil, fmt.Errorf("%s: write_hook_inforeg_append requires a register and a document reference or catalog source: self", path)
 		}
 		e.WriteHookInfoRegAppend = rule
 	}

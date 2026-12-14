@@ -378,7 +378,8 @@ func allSchemas() map[string]map[string]any {
 					"required":             []string{"register", "reference"},
 					"properties": map[string]any{
 						"register":  stringSchema("Независимый регистр для вставки события в ПриЗаписи"),
-						"reference": stringSchema("Одноимённая ссылка в документе и измерении регистра"),
+						"reference": stringSchema("Измерение регистра. Без source имя поля ссылки документа"),
+						"source":    stringSchema("self для связи с записываемым элементом справочника"),
 					},
 				},
 

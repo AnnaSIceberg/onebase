@@ -12,12 +12,12 @@ const (
 	KindDocument Kind = "document"
 )
 
-// WriteHookInfoRegAppend binds a single independent register to a reference
-// field of the document being saved. The register must have a dimension of
-// the same name and reference type.
+// WriteHookInfoRegAppend binds an independent register to a dimension that
+// references the saved catalog item (source: self) or a field of the document.
 type WriteHookInfoRegAppend struct {
 	Register  string `yaml:"register"`
 	Reference string `yaml:"reference"`
+	Source    string `yaml:"source,omitempty"`
 }
 
 type FieldType string

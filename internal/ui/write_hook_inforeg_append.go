@@ -23,7 +23,7 @@ func (s *Server) installWriteHookAppend(ctx context.Context, entity *metadata.En
 	rule := entity.WriteHookInfoRegAppend
 	used := false
 	appendRecord := interpreter.BuiltinFunc(func(args []any, _ string, _ int) (any, error) {
-		if len(args) != 1 || used || !storage.HasTx(ctx) || ctx.Err() != nil {
+		if len(args) != 1 || (used && rule.Source != "self") || !storage.HasTx(ctx) || ctx.Err() != nil {
 			return nil, fmt.Errorf("ДобавитьЗаписьИзХука: требуется один менеджер записи и активная транзакция ПриЗаписи")
 		}
 		record, ok := args[0].(*infoRegRecord)
@@ -46,30 +46,39 @@ func (s *Server) appendWriteHookRecord(ctx context.Context, entity *metadata.Ent
 		return interpreter.ErrRowAccessDenied
 	}
 	var target *metadata.Entity
-	for _, field := range entity.Fields {
-		if strings.EqualFold(field.Name, rule.Reference) && field.RefEntity != "" {
-			target = s.reg.GetEntity(field.RefEntity)
-			break
+	link := obj.ID
+	if rule.Source == "self" {
+		target = entity
+	} else {
+		for _, field := range entity.Fields {
+			if strings.EqualFold(field.Name, rule.Reference) && field.RefEntity != "" {
+				target = s.reg.GetEntity(field.RefEntity)
+				break
+			}
 		}
+		if _, id, ok := uuidFromValue(obj.Get(rule.Reference)); ok {
+			link = id
+		} else {
+			link = uuid.Nil
+		}
+	}
+	if target == nil || link == uuid.Nil {
+		return interpreter.ErrRowAccessDenied
 	}
 	if err := infoRegCheckPeriod(record.ir, record.period); err != nil {
 		return err
 	}
 	dims, resources := record.split()
-	var link uuid.UUID
+	bound := false
 	for _, field := range record.ir.Dimensions {
-		if target == nil || !strings.EqualFold(field.Name, rule.Reference) || !strings.EqualFold(field.RefEntity, target.Name) {
+		if !strings.EqualFold(field.Name, rule.Reference) || !strings.EqualFold(field.RefEntity, target.Name) {
 			continue
 		}
-		_, id, valid := uuidFromValue(obj.Get(rule.Reference))
-		_, requested, requestedValid := uuidFromValue(dims[field.Name])
-		if !valid || id == uuid.Nil || !requestedValid || requested != id {
-			return interpreter.ErrRowAccessDenied
-		}
-		link = id
+		_, requested, valid := uuidFromValue(dims[field.Name])
+		bound = valid && requested == link
 		break
 	}
-	if link == uuid.Nil {
+	if !bound {
 		return interpreter.ErrRowAccessDenied
 	}
 	row, err := s.store.GetByID(ctx, target.Name, link, target)

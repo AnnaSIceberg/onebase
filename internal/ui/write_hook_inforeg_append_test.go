@@ -99,3 +99,78 @@ func TestWriteHookInfoRegAppend(t *testing.T) {
 		}
 	})
 }
+
+func TestWriteHookInfoRegAppendCatalogSelf(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		ctx := context.Background()
+		ref := metadata.Field{Name: "Master", Type: "reference:Master", RefEntity: "Master"}
+		other := ref
+		other.Name = "Other"
+		master := &metadata.Entity{Name: "Master", Kind: metadata.KindCatalog,
+			Fields: []metadata.Field{{Name: "Owner", Type: metadata.FieldTypeString},
+				{Name: "Mode", Type: metadata.FieldTypeString}, other},
+			WriteHookInfoRegAppend: &metadata.WriteHookInfoRegAppend{Register: "Rates", Reference: ref.Name, Source: "self"},
+		}
+		ir := &metadata.InfoRegister{Name: "Rates", Dimensions: []metadata.Field{ref, {Name: "Direction", Type: metadata.FieldTypeString}},
+			Resources: []metadata.Field{{Name: "Rate", Type: metadata.FieldTypeString}}}
+		entities := []*metadata.Entity{master}
+		s := newSubmitTestServerOn(t, db, entities)
+		s.entitySvc = s.newEntityService(nil)
+		if err := db.MigrateInfoRegisters(ctx, []*metadata.InfoRegister{ir}); err != nil {
+			t.Fatal(err)
+		}
+		s.reg.Load(runtime.LoadOptions{Entities: entities, InfoRegs: []*metadata.InfoRegister{ir}, Programs: map[string]*ast.Program{
+			master.Name: mustParse(t, `Процедура OnWrite() Экспорт
+    R = РегистрыСведений.Rates.СоздатьМенеджерЗаписи();
+    R.Master = this.Ссылка;
+    R.Direction = "HD";
+    R.Rate = "35";
+    Если this.Mode = "foreign" Тогда R.Master = this.Other; КонецЕсли;
+    Если this.Mode = "ordinary" Тогда R.Записать(); Возврат; КонецЕсли;
+    ДобавитьЗаписьИзХука(R);
+    R.Direction = "OB";
+    ДобавитьЗаписьИзХука(R);
+    Если this.Mode = "rollback" Тогда ВызватьИсключение("rollback requested"); КонецЕсли;
+КонецПроцедуры`),
+		}})
+		ownID, otherID := uuid.New(), uuid.New()
+		if err := db.Upsert(ctx, master.Name, otherID, map[string]any{"Наименование": "other", "Owner": "u"}, master); err != nil {
+			t.Fatal(err)
+		}
+		actor := auth.ContextWithUser(ctx, dslRLSTestUser("u", master.Name, "read", "write", "create"))
+		for _, test := range []struct {
+			mode  string
+			id    uuid.UUID
+			isNew bool
+			want  string
+		}{
+			{"initial", ownID, true, ""},
+			{"collision", ownID, false, "ключ записи уже существует"},
+			{"foreign", uuid.New(), true, "доступ"},
+			{"ordinary", uuid.New(), true, "доступ"},
+			{"rollback", uuid.New(), true, "rollback requested"},
+		} {
+			result, err := s.entitySvc.Save(actor, entityservice.SaveRequest{
+				Entity: master, ID: test.id, IsNew: test.isNew,
+				Fields: map[string]any{"Наименование": "test", "Owner": "u", "Mode": test.mode, "Other": otherID.String()},
+			})
+			if err != nil || (test.want == "" && result.DSLError != "") || !strings.Contains(strings.ToLower(result.DSLError), test.want) {
+				t.Fatalf("%s: DSL error %q, want %q, storage error %v", test.mode, result.DSLError, test.want, err)
+			}
+		}
+		masters, err := db.List(ctx, master.Name, master, storage.ListParams{})
+		if err != nil || len(masters) != 2 {
+			t.Fatalf("want only the original and the successful master, got %v, %v", masters, err)
+		}
+		rows, err := db.InfoRegList(ctx, ir, storage.RegFilter{})
+		if err != nil || len(rows) != 2 {
+			t.Fatalf("expected two initial rates, got %v, %v", rows, err)
+		}
+		for _, row := range rows {
+			_, refID, ok := uuidFromValue(row["Master"])
+			if !ok || refID != ownID || fmt.Sprint(row["Rate"]) != "35" {
+				t.Fatalf("unexpected rate: %v", row)
+			}
+		}
+	})
+}
