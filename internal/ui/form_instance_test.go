@@ -134,6 +134,27 @@ func TestManagedFormInstanceThroughHTTP(t *testing.T) {
 		if got := anyString(after.Values["Наименование"]); got != expectedID {
 			t.Fatalf("saved form lost its original identity: %q, want %q", got, expectedID)
 		}
+		schema := func() string { return entityFormCloseSchema(ent, form) }
+		serverOpened := srv.newManagedFormInstance(request("GET", "/"+saved.SavedID, "session-1", "", nil),
+			schema(), saved.SavedID, time.Now())
+		for _, tc := range []struct {
+			name, token, scope, session string
+			want                        bool
+		}{
+			{"created in this form", saved.FormInstance, saved.SavedID, "session-1", true},
+			{"opened after save", serverOpened, saved.SavedID, "session-1", false},
+			{"before save", previousToken, "", "session-1", false},
+			{"different record", saved.FormInstance, uuid.NewString(), "session-1", false},
+			{"different session", saved.FormInstance, saved.SavedID, "session-2", false},
+			{"no context", "", saved.SavedID, "session-1", false},
+		} {
+			r := request("POST", "/form-event", tc.session, tc.token, nil)
+			fn := srv.managedFormCreatedRecordBuiltin(r, form, tc.scope, schema)
+			got, err := fn(nil, "", 0)
+			if err != nil || got != tc.want {
+				t.Fatalf("%s: got %v, %v; want %t", tc.name, got, err, tc.want)
+			}
+		}
 		old := postEvent(metadata.FormEventAfterOpen, "История", "session-1", previousToken, saved.SavedID, saved.Version)
 		if anyString(old.Values["Наименование"]) != "" {
 			t.Fatal("new-record context was accepted for a saved document")

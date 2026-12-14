@@ -1429,6 +1429,8 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 	vars["__form_procs__"] = formProcs
 	instanceSchema := func() string { return entityFormCloseSchema(entity, form) }
 	instanceFn := s.managedFormInstanceBuiltin(r, form, existingFormID, instanceSchema)
+	createdRecordFn := s.managedFormCreatedRecordBuiltin(r, form, existingFormID, instanceSchema)
+	vars["ФормаСоздалаТекущийОбъект"], vars["ManagedFormCreatedRecord"] = createdRecordFn, createdRecordFn
 	vars["ИдЭкземпляраФормы"], vars["ManagedFormInstanceID"] = instanceFn, instanceFn
 	if closeInv == nil {
 		s.bindKPIHistoryEdit(r, entity, form, existingFormID, eventName, instanceSchema, vars)
