@@ -2274,7 +2274,11 @@ window.obManagedApplyHints = obManagedApplyHints;
 	if (closePending || closeRecoveryBlocksFormEvents() ||
         (closeHandoffPending && (!beforePostOwner || beforePostOwner !== beforePostState)) ||
         (beforePostState && beforePostOwner !== beforePostState)) {
-	  flash(closeMessage('closePending', 'Сначала завершите или восстановите проверку закрытия формы.'), 'err');
+      // A broadcast can reach the same form that is already closing.
+      // It is not a user command, so the existing fence needs no alert.
+      if (eventName !== 'ОбработкаОповещения' || !extraParams || !extraParams._notify_id) {
+        flash(closeMessage('closePending', 'Сначала завершите или восстановите проверку закрытия формы.'), 'err');
+      }
 	  return Promise.resolve();
 	}
 	var capturedExtra = null;
