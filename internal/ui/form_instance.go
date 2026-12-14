@@ -56,8 +56,19 @@ func (s *Server) newManagedFormInstance(r *http.Request, schema, scope string, n
 }
 
 func (s *Server) signManagedFormInstance(r *http.Request, schema, scope, nonce, expiry string) string {
+	return s.signManagedFormInstanceWithOrigin(r, schema, scope, nonce, expiry, false)
+}
+
+func managedFormInstanceProof(payload string, createdHere bool) string {
+	if createdHere {
+		return "created\x00" + payload
+	}
+	return payload
+}
+
+func (s *Server) signManagedFormInstanceWithOrigin(r *http.Request, schema, scope, nonce, expiry string, createdHere bool) string {
 	payload := nonce + "." + expiry
-	signature := s.managedFormInstanceSignature(r, schema, scope, payload)
+	signature := s.managedFormInstanceSignature(r, schema, scope, managedFormInstanceProof(payload, createdHere))
 	if signature == "" {
 		return ""
 	}
@@ -88,21 +99,33 @@ func (s *Server) validManagedFormInstance(r *http.Request, scope, schema string)
 }
 
 func (s *Server) validManagedFormInstanceAt(r *http.Request, scope, schema string, now time.Time) (nonce, expiry string) {
+	nonce, expiry, _ = s.managedFormInstanceOriginAt(r, scope, schema, now)
+	return nonce, expiry
+}
+
+func (s *Server) managedFormInstanceOriginAt(r *http.Request, scope, schema string, now time.Time) (nonce, expiry string, createdHere bool) {
 	tokens := r.Header.Values(managedFormInstanceHeader)
 	if len(tokens) != 1 || len(tokens[0]) > 128 {
-		return "", ""
+		return "", "", false
 	}
 	nonce, rest, ok := strings.Cut(tokens[0], ".")
 	expiry, proof, hasProof := strings.Cut(rest, ".")
 	expires, err := strconv.ParseInt(expiry, 10, 64)
 	if !ok || !hasProof || err != nil || !now.Before(time.Unix(expires, 0)) {
-		return "", ""
+		return "", "", false
 	}
-	want := s.managedFormInstanceSignature(r, schema, scope, nonce+"."+expiry)
-	if want == "" || !hmac.Equal([]byte(want), []byte(proof)) {
-		return "", ""
+	payload := nonce + "." + expiry
+	want := s.managedFormInstanceSignature(r, schema, scope, payload)
+	if want != "" && hmac.Equal([]byte(want), []byte(proof)) {
+		return nonce, expiry, false
 	}
-	return nonce, expiry
+	if scope != "" {
+		want = s.managedFormInstanceSignature(r, schema, scope, managedFormInstanceProof(payload, true))
+		if want != "" && hmac.Equal([]byte(want), []byte(proof)) {
+			return nonce, expiry, true
+		}
+	}
+	return "", "", false
 }
 
 // Only opted-in forms renew a normal, unexpired instance on an accepted idle tick.
@@ -111,7 +134,7 @@ func (s *Server) renewManagedFormInstance(r *http.Request, form *metadata.FormMo
 		return ""
 	}
 	formSchema := schema()
-	nonce, expiry := s.validManagedFormInstanceAt(r, scope, formSchema, now)
+	nonce, expiry, createdHere := s.managedFormInstanceOriginAt(r, scope, formSchema, now)
 	// The saved-phone opening context is a separate, time-limited authorization.
 	if nonce == "" || strings.HasPrefix(nonce, savedPhoneOpeningInstancePrefix) {
 		return ""
@@ -120,7 +143,7 @@ func (s *Server) renewManagedFormInstance(r *http.Request, form *metadata.FormMo
 	if time.Unix(expires, 0).Sub(now) > managedFormInstanceTTL/2 {
 		return ""
 	}
-	return s.signManagedFormInstance(r, formSchema, scope, nonce, strconv.FormatInt(now.Add(managedFormInstanceTTL).Unix(), 10))
+	return s.signManagedFormInstanceWithOrigin(r, formSchema, scope, nonce, strconv.FormatInt(now.Add(managedFormInstanceTTL).Unix(), 10), createdHere)
 }
 
 func (s *Server) managedFormInstanceBuiltin(r *http.Request, form *metadata.FormModule, scope string, schema func() string) interpreter.BuiltinFunc {
@@ -137,6 +160,19 @@ func (s *Server) managedFormInstanceBuiltin(r *http.Request, form *metadata.Form
 	}
 }
 
+func (s *Server) managedFormCreatedRecordBuiltin(r *http.Request, form *metadata.FormModule, scope string, schema func() string) interpreter.BuiltinFunc {
+	return func(args []any, _ string, _ int) (any, error) {
+		if len(args) != 0 {
+			return nil, fmt.Errorf("ФормаСоздалаТекущийОбъект: аргументы не ожидаются")
+		}
+		if form == nil || !form.InstanceContext || scope == "" || r.Header.Get(managedFormInstanceHeader) == "" {
+			return false, nil
+		}
+		_, _, createdHere := s.managedFormInstanceOriginAt(r, scope, schema(), time.Now())
+		return createdHere, nil
+	}
+}
+
 // Only a confirmed insert can move a new form's existing identity to that row.
 func (s *Server) rebindManagedFormInstance(r *http.Request, form *metadata.FormModule, savedID string, schema func() string) string {
 	if form == nil || !form.InstanceContext || savedID == "" || r.Header.Get(managedFormInstanceHeader) == "" {
@@ -150,5 +186,5 @@ func (s *Server) rebindManagedFormInstance(r *http.Request, form *metadata.FormM
 	if nonce == "" {
 		return ""
 	}
-	return s.signManagedFormInstance(r, formSchema, savedID, nonce, expiry)
+	return s.signManagedFormInstanceWithOrigin(r, formSchema, savedID, nonce, expiry, true)
 }
