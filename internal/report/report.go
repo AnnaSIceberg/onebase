@@ -107,6 +107,7 @@ type Report struct {
 	calendarLocation *time.Location
 	FormPeriod       *FormPeriod       `yaml:"form_period,omitempty"`
 	FormHideVariants bool              `yaml:"form_hide_variants,omitempty"`
+	FormInlineSheets  bool              `yaml:"form_inline_sheets,omitempty"`
 	FormActions      *FormActions      `yaml:"form_actions,omitempty"`
 	Name             string            `yaml:"name"`
 	Title            string            `yaml:"title"`

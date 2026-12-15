@@ -213,6 +213,19 @@
       }
     });
     installSettingsTab();
+    document.querySelectorAll('[data-ob-report-sheets]').forEach(function (viewer) {
+      var frame = viewer.querySelector('[data-ob-inline-tabular]');
+      var buttons = viewer.querySelectorAll('[data-ob-report-sheet]');
+      buttons.forEach(function (button) {
+        button.addEventListener('click', function () {
+          var source = button.dataset.obReportSheet;
+          if (frame.getAttribute('src') === source) return;
+          frame.src = source;
+          frame.title = button.textContent;
+          buttons.forEach(function (item) { item.setAttribute('aria-pressed', String(item === button)); });
+        });
+      });
+    });
   }
 
   var variantDefault = 'data-ob-report-variant-defaults';

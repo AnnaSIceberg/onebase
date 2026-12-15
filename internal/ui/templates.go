@@ -2117,6 +2117,19 @@ const tplHead = `
   .ob-report-fill .ob-report-result-actions .btn{padding:2px 7px;font-size:12px;line-height:18px}
 }
 </style>{{end}}
+{{if and .TabularReportLinks .Report.FormInlineSheets}}<style>
+@media screen {
+  body:has(.ob-report-inline-sheets){height:100vh;min-height:0;overflow:hidden}
+  .app-body:has(>.ob-report-inline-sheets){display:flex;flex:1;min-height:0;overflow:hidden}
+  .ob-report-inline-sheets{display:flex;flex:1;flex-direction:column;min-width:0;min-height:0;overflow:auto}
+  .ob-report-inline-sheets #ob-report-main-pane:not([hidden]){display:flex;flex:1 0 auto;flex-direction:column;min-width:0}
+  .ob-report-inline-sheets>*,.ob-report-inline-sheets #ob-report-main-pane>*{flex-shrink:0}
+  .ob-report-sheet-view{display:flex;flex:1 0 auto;flex-direction:column;min-width:0;min-height:0;padding:8px}
+  .ob-report-sheet-view iframe{display:block;width:100%;flex:1 0 300px;min-height:300px;border:0}
+}
+.ob-report-sheet-buttons{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px}
+.ob-report-sheet-buttons [aria-pressed=true]{background:#1a4a80;color:white}
+</style>{{end}}
 {{with .FormColorContrastFactor}}<style id="ob-form-color-contrast" data-factor="{{.}}">
 #main-form{--ob-form-standard-border:var(--ob-contrast-standard-border,#e2e8f0)}
 [style*="--ob-form-panel-background:"]{background:var(--ob-contrast-panel-background,var(--ob-form-panel-background))!important}
@@ -4231,8 +4244,9 @@ const tplReport = `
 {{end}}
 {{define "page-report"}}
 {{template "head" .}}{{template "nav" .}}
-{{$fillResult := and .ReportResultFill (or .TabularReportURL .Cols .ComposedHTML)}}
-<main{{if or .CompactReport $fillResult}} class="{{if .CompactReport}}ob-report-compact{{if eq .ReportDensity "dense"}} ob-report-dense{{end}}{{end}}{{if $fillResult}} ob-report-fill{{end}}"{{end}}>
+{{$inlineSheets := and .TabularReportLinks .Report.FormInlineSheets}}
+{{$fillResult := and (not $inlineSheets) .ReportResultFill (or .TabularReportURL .Cols .ComposedHTML)}}
+<main{{if or .CompactReport $fillResult $inlineSheets}} class="{{if .CompactReport}}ob-report-compact{{if eq .ReportDensity "dense"}} ob-report-dense{{end}}{{end}}{{if $fillResult}} ob-report-fill{{end}}{{if $inlineSheets}} ob-report-inline-sheets{{end}}"{{end}}>
 {{$headerActions := not .LegacyEntityUI}}
 {{$reportTitlebar := or .CompactReport $headerActions}}
 {{$hasReportParams := or .ReportParams .Report.Variants .ReportPresets .Report.FormActions}}
@@ -4319,7 +4333,7 @@ const tplReport = `
       data-ob-report-write-enabled-by="{{.EnabledBy}}" disabled>{{.Label}}</button>{{end}}
   </div>
   {{end}}
-{{if .ReportParams}}<script src="/static/report_params.js" defer></script>{{end}}
+{{if or .ReportParams $inlineSheets}}<script src="/static/report_params.js" defer></script>{{end}}
 </div>
 </details>
 {{end}}
@@ -4446,7 +4460,16 @@ const tplReport = `
 {{if .ReportWriteDone}}<div role="status">{{t $.Lang "Данные записаны"}}</div>{{end}}
 {{if .QueryError}}<div class="error">{{t $.Lang "Ошибка запроса:"}} {{.QueryError}}</div>{{end}}
 {{if .QueryWarning}}<div class="card" style="background:#fffbeb;border-color:#fde68a;margin-bottom:8px;padding:8px 12px">{{.QueryWarning}}</div>{{end}}
-{{if .TabularReportURL}}
+{{if $inlineSheets}}
+<section class="card ob-report-sheet-view" data-ob-report-sheets>
+  <div class="ob-report-result-actions ob-report-sheet-buttons" role="group" aria-label="{{t $.Lang "Документы отчёта"}}">
+    {{range $i, $sheet := .TabularReportLinks}}
+    <button class="btn btn-sm" type="button" aria-controls="ob-report-sheet" aria-pressed="{{eq $i 0}}" data-ob-report-sheet="{{.URL}}?embedded=1">{{.Name}}</button>
+    {{end}}
+  </div>
+  <iframe id="ob-report-sheet" src="{{.TabularReportURL}}" title="{{(index .TabularReportLinks 0).Name}}" data-ob-inline-tabular></iframe>
+</section>
+{{else if .TabularReportURL}}
 {{with .TabularReportLinks}}
 <div class="ob-report-result-actions" role="group" aria-label="{{t $.Lang "Документы отчёта"}}">
   {{range .}}<a class="btn btn-sm" href="{{.URL}}" target="_blank" rel="noopener">{{.Name}}</a>{{end}}
