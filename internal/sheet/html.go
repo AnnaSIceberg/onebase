@@ -33,6 +33,7 @@ type HTMLOptions struct {
 	PrintURL              string // native PDF print preview for uniformly scaled documents
 	XLSXURL               string
 	Embedded              bool
+	FillViewport          bool // screen-only worksheet grid below the data
 	PlainRows             bool
 	Compact               bool
 	CompactToolbar        bool
@@ -101,6 +102,21 @@ td:has(a[data-sheet-reference]):hover{cursor:pointer;box-shadow:inset 0 0 0 100v
 `)
 	}
 	sb.WriteString(`@media print{.doc-toolbar{display:none}.doc-content{padding:0}}`)
+	if opts.FillViewport {
+		sb.WriteString(`
+@media screen{
+  body.sheet-fill-viewport{display:flex;flex-direction:column;height:100vh;overflow:hidden}
+  body.sheet-fill-viewport .doc-toolbar{flex:none}
+  body.sheet-fill-viewport .doc-content{display:flex;flex:1;flex-direction:column;min-height:0;overflow:auto;padding-bottom:0}
+  body.sheet-fill-viewport .doc-content>table{flex:none;align-self:flex-start}
+  body.sheet-fill-viewport .doc-content::after{
+    content:"";flex:1 0 0;
+    background-image:linear-gradient(to right,#e2e8f0 1px,transparent 1px),linear-gradient(to bottom,#e2e8f0 1px,transparent 1px);
+    background-size:96px 24px
+  }
+}
+`)
+	}
 	// richtext-CSS (план 65, этап 3) добавляется ТОЛЬКО когда в документе есть
 	// ячейка с RichHTML — иначе вывод бит-в-бит совпадает с прежним (golden).
 	if d.hasRichContent() {
@@ -110,8 +126,13 @@ td:has(a[data-sheet-reference]):hover{cursor:pointer;box-shadow:inset 0 0 0 100v
 </style>
 </head>
 <body`)
-	if d.ViewHeaderStart > 0 {
+	switch {
+	case d.ViewHeaderStart > 0 && opts.FillViewport:
+		sb.WriteString(` class="sheet-viewport sheet-fill-viewport"`)
+	case d.ViewHeaderStart > 0:
 		sb.WriteString(` class="sheet-viewport"`)
+	case opts.FillViewport:
+		sb.WriteString(` class="sheet-fill-viewport"`)
 	}
 	sb.WriteString(`>
 <div class="doc-toolbar`)
