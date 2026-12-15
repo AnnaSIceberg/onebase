@@ -2124,7 +2124,7 @@ const tplHead = `
   .ob-report-inline-sheets{display:flex;flex:1;flex-direction:column;min-width:0;min-height:0;overflow:auto}
   .ob-report-inline-sheets #ob-report-main-pane:not([hidden]){display:flex;flex:1 0 auto;flex-direction:column;min-width:0}
   .ob-report-inline-sheets>*,.ob-report-inline-sheets #ob-report-main-pane>*{flex-shrink:0}
-  .ob-report-sheet-view{display:flex;flex:1 0 auto;flex-direction:column;min-width:0;min-height:0;padding:8px}
+  .ob-report-inline-sheets .ob-report-sheet-view{display:flex;flex:1 0 auto;flex-direction:column;min-width:0;max-width:none;min-height:0;padding:8px}
   .ob-report-sheet-view iframe{display:block;width:100%;flex:1 0 300px;min-height:300px;border:0}
 }
 .ob-report-sheet-buttons{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px}
