@@ -18,7 +18,8 @@ function block(beginMark, endMark) {
 
 const refreshSource = block('// BEGIN onebase-widget-refresh', '// END onebase-widget-refresh');
 const liveSource = block('// BEGIN onebase-live-list', '// END onebase-live-list');
-const dashboardSource = block('window.obInitDashboard = function () {', '\n};');
+const dashboardSource = block('function obFillDashboardLists() {', '\n}') + '\n' +
+  block('window.obInitDashboard = function () {', '\n};');
 
 const DEBOUNCE_WAIT = 900;
 

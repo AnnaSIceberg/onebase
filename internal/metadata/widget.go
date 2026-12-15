@@ -147,6 +147,8 @@ func (f WidgetFilter) ReferenceEntity() string {
 
 // Widget describes a single dashboard widget loaded from widgets/<Name>.yaml.
 type Widget struct {
+	// ScrollFromStart keeps query order and uses Limit as the scroll batch size.
+	ScrollFromStart bool `yaml:"scroll_from_start,omitempty"`
 	// ScrollFromEnd uses Limit as a batch size and expects a newest-first query.
 	ScrollFromEnd bool              `yaml:"scroll_from_end,omitempty"`
 	Roles         []string          `yaml:"roles,omitempty"`

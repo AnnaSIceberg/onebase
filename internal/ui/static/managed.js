@@ -2262,13 +2262,17 @@ window.obManagedApplyHints = obManagedApplyHints;
   if(window.obBindTabularHost)window.obBindTabularHost(fireFormEvent);
   if(window.obBindWorkbookPicker)window.obBindWorkbookPicker(document.getElementById('main-form'), flash, function(){ return formEventPending; });
   function fireFormEvent(elementName, eventName, extraParams, pickerRequest, beforePostOwner, workbookSave, vtEdit){
+    var isBroadcast = eventName === 'ОбработкаОповещения' && extraParams && extraParams._notify_id;
 	pickerRequest = pickerRequest || (window.obPickerRequest ? window.obPickerRequest() : null);
 	if (formEventWriteUnknown || manualReconcileRequired) {
 	  flash(closeMessage('unknownResult', 'Исход операции неизвестен. Проверьте данные в отдельной вкладке и перезагрузите форму; повторная запись заблокирована.'), 'err');
 	  return Promise.resolve();
 	}
 	if (reloadRequired) {
-	  flash(closeMessage('reloadRequired', 'Результат уже сохранён. Скопируйте текущие правки и перезагрузите форму перед продолжением.'), 'err');
+      // A stale tab can receive a broadcast while a different form owns the screen.
+      if (!isBroadcast) {
+        flash(closeMessage('reloadRequired', 'Результат уже сохранён. Скопируйте текущие правки и перезагрузите форму перед продолжением.'), 'err');
+      }
 	  return Promise.resolve();
 	}
 	if (closePending || closeRecoveryBlocksFormEvents() ||
@@ -2276,7 +2280,7 @@ window.obManagedApplyHints = obManagedApplyHints;
         (beforePostState && beforePostOwner !== beforePostState)) {
       // A broadcast can reach the same form that is already closing.
       // It is not a user command, so the existing fence needs no alert.
-      if (eventName !== 'ОбработкаОповещения' || !extraParams || !extraParams._notify_id) {
+      if (!isBroadcast) {
         flash(closeMessage('closePending', 'Сначала завершите или восстановите проверку закрытия формы.'), 'err');
       }
 	  return Promise.resolve();

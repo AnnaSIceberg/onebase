@@ -66,6 +66,7 @@ type Result struct {
 	ColumnWidths     map[string]int
 	TableWidth       int
 	Stream           bool
+	StreamFromStart  bool
 	StreamNextOffset int
 	StreamURL        string
 
@@ -248,6 +249,13 @@ func (r *Runner) RunWithOptions(ctx context.Context, w *metadata.Widget, opts Ru
 	for k, v := range opts.Params {
 		params[k] = v
 	}
+	for _, entry := range w.RoleOverrides {
+		if len(entry.QueryParams) != 0 && overrideMatches(entry, r.User) {
+			for k, v := range entry.QueryParams {
+				params[k] = v
+			}
+		}
+	}
 	// Служебные параметры «кто смотрит»: без них список-виджет не может
 	// показать «мои» записи — статический запрос не знает о пользователе, а
 	// отбор в адресе страницы у каждого свой. Конфигурация связывает учётку
@@ -267,7 +275,7 @@ func (r *Runner) RunWithOptions(ctx context.Context, w *metadata.Widget, opts Ru
 	}
 
 	if opts.Stream && w.Type == metadata.WidgetTypeList {
-		res := Result{Name: w.Name, Type: string(w.Type), Title: w.Title, Stream: true}
+		res := Result{Name: w.Name, Type: string(w.Type), Title: w.Title, Stream: true, StreamFromStart: w.ScrollFromStart}
 		r.runListEnhanced(ctx, w, params, &res, opts.CellFilter, opts.StreamOffset)
 		return res
 	}
@@ -442,10 +450,11 @@ func (r *Runner) runListEnhanced(ctx context.Context, w *metadata.Widget, params
 			rows = rows[:batch]
 			res.StreamNextOffset = offset + batch
 		}
-		// The query is newest-first. The viewport displays each batch in
-		// chronological order, with older batches prepended above it.
-		for i, j := 0, len(rows)-1; i < j; i, j = i+1, j-1 {
-			rows[i], rows[j] = rows[j], rows[i]
+		if !res.StreamFromStart {
+			// Display older batches above the newest ones in chronological order.
+			for i, j := 0, len(rows)-1; i < j; i, j = i+1, j-1 {
+				rows[i], rows[j] = rows[j], rows[i]
+			}
 		}
 	} else if w.Limit > 0 && len(rows) > w.Limit {
 		rows = rows[:w.Limit]

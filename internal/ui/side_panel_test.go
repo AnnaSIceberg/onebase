@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/auth"
+	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/project"
 	"golang.org/x/net/html"
 )
@@ -157,6 +158,62 @@ func TestShellSidePanelByRoleThroughHTTP(t *testing.T) {
 	// Обновление виджета панели — тем же маршрутом, хотя на главной его нет.
 	if rec := get("/ui/_widget/"+url.PathEscape("МоиЗадачи"), user("СотрудникОТК")); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Проверить жалобу") {
 		t.Fatalf("panel widget partial: %d %.300s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestSidePanelQueryParamsByRoleThroughHTTP(t *testing.T) {
+	proj := sidePanelProject(t)
+	s, ctx := newSubmitTestServer(t, proj.Entities)
+	s.reg.LoadWidgets(proj.Widgets)
+	s.reg.LoadHomePage(proj.HomePage)
+	w := s.reg.GetWidget("МоиЗадачи")
+	w.Query = "ВЫБРАТЬ Ссылка, Описание ИЗ Документ.Задача ГДЕ (&Назначение = \"Все\" ИЛИ Описание = &Назначение)"
+	w.Params = map[string]string{"Назначение": "Все"}
+	w.Filters = []metadata.WidgetFilter{{Name: "Назначение", Type: "string", Param: "Назначение"}}
+	w.RoleOverrides = []metadata.RoleOverride{
+		{Roles: []string{"РуководительКЦ"}, QueryParams: map[string]string{"Назначение": "Задача руководителя"}},
+		{Roles: []string{"ОТКРуководитель"}, QueryParams: map[string]string{"Назначение": "Задача ОТК"}},
+	}
+	for _, title := range []string{"Задача руководителя", "Задача ОТК", "Запрос заявки с сайта"} {
+		if err := s.store.Upsert(ctx, "Задача", uuid.New(), map[string]any{"Описание": title}, s.reg.GetEntity("Задача")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	router := chi.NewRouter()
+	s.Mount(router)
+	filter := url.Values{widgetFilterKey(w.Name, "Назначение"): {"Запрос заявки с сайта"}}
+	for _, c := range []struct{ role, want string }{
+		{"РуководительКЦ", "Задача руководителя"}, {"ОТКРуководитель", "Задача ОТК"},
+	} {
+		t.Run(c.role, func(t *testing.T) {
+			user := &auth.User{Login: c.role, Roles: []*auth.Role{{Name: c.role, Permissions: auth.Permission{
+				Documents: map[string][]string{"Задача": {"read"}},
+			}}}}
+			for _, path := range []string{"/ui/app", "/ui/_widget/" + url.PathEscape(w.Name) + "?" + filter.Encode()} {
+				req := httptest.NewRequest(http.MethodGet, path, nil)
+				req = req.WithContext(auth.ContextWithUser(req.Context(), user))
+				rec := httptest.NewRecorder()
+				router.ServeHTTP(rec, req)
+				if rec.Code != http.StatusOK {
+					t.Fatalf("%s: %d %.240s", path, rec.Code, rec.Body.String())
+				}
+				body := rec.Body.String()
+				if path == "/ui/app" {
+					doc, err := html.Parse(strings.NewReader(body))
+					if err != nil {
+						t.Fatal(err)
+					}
+					panel := elementByID(doc, "ob-side-panel")
+					if panel == nil {
+						t.Fatal("no side panel")
+					}
+					body = sidePanelText(panel)
+				}
+				if !strings.Contains(body, c.want) || strings.Contains(body, "Запрос заявки с сайта") {
+					t.Fatalf("unexpected panel rows for %s at %s: %.240s", c.role, path, body)
+				}
+			}
+		})
 	}
 }
 

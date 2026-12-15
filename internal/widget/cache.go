@@ -23,14 +23,17 @@ import (
 // are bursty (every reload re-runs all widgets), so even a 60-second window
 // drastically cuts query pressure when the user navigates around the app.
 //
-// The cache is intentionally simple: no LRU, no size cap. Widgets are
-// short-lived, dashboards rarely host more than a few dozen entries, and the
-// per-base process is the natural memory boundary.
+// Time-dependent widget parameters can create a new key on every refresh.
+// Expiring caches sweep on writes, even when old keys are never read again.
 type Cache struct {
-	mu  sync.RWMutex
-	ttl time.Duration
-	m   map[string]cacheEntry
+	mu        sync.Mutex
+	ttl       time.Duration
+	m         map[string]cacheEntry
+	nextSweep time.Time
 }
+
+// Bound bursts between sweeps without adding a background worker per cache.
+const maxExpiringEntries = 1024
 
 type cacheEntry struct {
 	result    Result
@@ -47,17 +50,14 @@ func (c *Cache) get(key string) (Result, bool) {
 	if c == nil {
 		return Result{}, false
 	}
-	c.mu.RLock()
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	e, ok := c.m[key]
-	c.mu.RUnlock()
 	if !ok {
 		return Result{}, false
 	}
-	if c.ttl > 0 && time.Now().After(e.expiresAt) {
-		// Lazy eviction — fine for small caches, avoids a background goroutine.
-		c.mu.Lock()
+	if c.ttl > 0 && !time.Now().Before(e.expiresAt) {
 		delete(c.m, key)
-		c.mu.Unlock()
 		return Result{}, false
 	}
 	return e.result, true
@@ -67,13 +67,37 @@ func (c *Cache) put(key string, r Result) {
 	if c == nil {
 		return
 	}
-	exp := time.Time{}
-	if c.ttl > 0 {
-		exp = time.Now().Add(c.ttl)
+	// Slicing a query result to its display limit keeps every hidden row alive.
+	// Detach the visible slice without clearing rows owned by the caller.
+	if len(r.Rows) < cap(r.Rows) {
+		visible := make([]map[string]any, len(r.Rows))
+		copy(visible, r.Rows)
+		r.Rows = visible
 	}
 	c.mu.Lock()
+	defer c.mu.Unlock()
+	var exp time.Time
+	if c.ttl > 0 {
+		now := time.Now()
+		exp = now.Add(c.ttl)
+		if !now.Before(c.nextSweep) {
+			for k, e := range c.m {
+				if !now.Before(e.expiresAt) {
+					delete(c.m, k)
+				}
+			}
+			c.nextSweep = now.Add(min(c.ttl, time.Second))
+		}
+		if _, exists := c.m[key]; !exists && len(c.m) >= maxExpiringEntries {
+			// A miss only reruns the query. Evict one arbitrary key in constant
+			// expected time rather than ranking all entries under the lock.
+			for k := range c.m {
+				delete(c.m, k)
+				break
+			}
+		}
+	}
 	c.m[key] = cacheEntry{result: r, expiresAt: exp}
-	c.mu.Unlock()
 }
 
 // Invalidate drops every entry. Use after a configuration reload so users
@@ -84,6 +108,7 @@ func (c *Cache) Invalidate() {
 	}
 	c.mu.Lock()
 	c.m = make(map[string]cacheEntry)
+	c.nextSweep = time.Time{}
 	c.mu.Unlock()
 }
 

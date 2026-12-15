@@ -2792,6 +2792,7 @@ a.w-kpi-link:hover{color:#1a4a80;text-decoration:underline}
 .ob-widget-stream .w-list th{font-size:12px;font-weight:700;color:#0f172a;background:#dbeafe;border-bottom-color:#93c5fd}
 .w-card-list.ob-widget-fill{box-sizing:border-box;min-height:180px}
 .ob-widget-fill>[data-ob-widget-body]{flex:1;min-height:0;display:flex;flex-direction:column}
+.ob-widget-stream:not(.ob-widget-fill) .w-list[data-ob-stream="down"]{max-height:60vh;overflow:auto}
 .ob-widget-fill .w-list{flex:1;min-height:0;overflow:auto}
 .ob-widget-fill .w-list th{position:sticky;top:0;z-index:1}
 .ob-widget-stream .w-list table{margin-top:0;border-collapse:separate;border-spacing:0}
@@ -2886,7 +2887,7 @@ a.w-kpi-link:hover{color:#1a4a80;text-decoration:underline}
 {{end}}
 
 {{define "widget-list-body"}}
-<div class="w-list"{{if .Stream}} data-ob-stream="up" data-stream-widget data-stream-next="{{.StreamURL}}" tabindex="0"{{end}}>
+<div class="w-list"{{if .Stream}} data-ob-stream="{{if .StreamFromStart}}down{{else}}up{{end}}" data-stream-widget data-stream-next="{{.StreamURL}}" tabindex="0"{{end}}>
   {{if .Rows}}
   <table{{if .WidthsURL}} data-ob-widget-widths="{{.WidthsURL}}"{{end}}{{if .TableWidth}} class="ob-widget-fixed" style="width:{{.TableWidth}}px"{{end}}>
     {{if .TableWidth}}<colgroup>{{range .Columns}}<col style="width:{{index $.ColumnWidths .Field}}px">{{end}}</colgroup>{{end}}

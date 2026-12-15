@@ -343,7 +343,8 @@ const widgetOlderParam = "__older"
 func (s *Server) widgetStreams(r *http.Request, w *metadata.Widget) bool {
 	// A list widget opts in through its own metadata. The scope of the
 	// entity-list controls does not determine whether the widget can stream.
-	return w != nil && w.Type == metadata.WidgetTypeList && w.ScrollFromEnd && !s.legacyEntityUI(r)
+	return w != nil && w.Type == metadata.WidgetTypeList &&
+		(w.ScrollFromStart || (w.ScrollFromEnd && !s.legacyEntityUI(r)))
 }
 
 func widgetStreamURL(base string, offset int) string {

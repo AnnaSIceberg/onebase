@@ -474,16 +474,21 @@ func constantsYAMLSchema() *yamlLintSchema {
 	})
 }
 
-func roleOverrideYAMLSchema() *yamlLintSchema {
-	return seq(with(obj("include_admin", "background", "visible"), map[string]*yamlLintSchema{"roles": seq(obj()), "except_roles": seq(obj())}))
+func roleOverrideYAMLSchema(widget bool) *yamlLintSchema {
+	fields := map[string]*yamlLintSchema{"roles": seq(obj()), "except_roles": seq(obj())}
+	if widget {
+		fields["query_params"] = freeMap()
+	}
+	return seq(with(obj("include_admin", "background", "visible"), fields))
 }
 
 func widgetYAMLSchema() *yamlLintSchema {
 	return with(obj("name", "type", "title", "query", "format", "compare_to", "limit", "chart_kind", "chart_type", "x_field", "y_fields", "entities", "scope", "link", "refresh_on", "roles", "except_roles", "background"), map[string]*yamlLintSchema{
-		"role_overrides":  roleOverrideYAMLSchema(),
-		"scroll_from_end": nil,
-		"source":          obj("entity", "id_field"),
-		"row_style":       obj("background", "bold", "color"),
+		"role_overrides":    roleOverrideYAMLSchema(true),
+		"scroll_from_start": nil,
+		"scroll_from_end":   nil,
+		"source":            obj("entity", "id_field"),
+		"row_style":         obj("background", "bold", "color"),
 		"filters": seq(with(obj("name", "label", "type", "param"), map[string]*yamlLintSchema{
 			"labels": freeMap(),
 			"values": seq(with(obj("value", "label"), map[string]*yamlLintSchema{
@@ -674,7 +679,7 @@ func homePageYAMLSchema() *yamlLintSchema {
 		"side_panel": with(obj("widget", "width", "hide_on_home", "background"), map[string]*yamlLintSchema{
 			"roles":          seq(obj()),
 			"except_roles":   seq(obj()),
-			"role_overrides": roleOverrideYAMLSchema(),
+			"role_overrides": roleOverrideYAMLSchema(false),
 		}),
 	})
 }

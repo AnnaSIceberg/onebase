@@ -435,7 +435,14 @@ test('restart preserves committed identity and fences queued and later writes', 
     assert.equal(app.context._obFormDirty, true, 'retain unsaved input for recovery');
     assert.equal(app.form.values.get('Наименование'), 'changed-boot');
     assert.ok(app.context._obRestartNotice);
+    const alerts = app.applied.filter(([kind]) => kind === 'flash').length;
+    await app.context.obFire('', 'ОбработкаОповещения', {_notify_id: 'accepted-in-another-tab'});
+    assert.equal(app.applied.filter(([kind]) => kind === 'flash').length, alerts,
+      'a broadcast must not warn about reloading a different tab');
+    assert.equal(requests, 1, 'a fenced form must not receive the broadcast on the server');
     await app.context.obFire('Записать', 'Нажатие');
+    assert.equal(app.applied.filter(([kind]) => kind === 'flash').length, alerts + 1,
+      'an explicit action must still explain that the user needs to reload');
     assert.equal(dispatchSubmit(app).defaultPrevented, true, 'native save must stop');
     const close = await app.context.obRequestFormClose({mode: 'save', reason: 'ok'});
     assert.equal(close.allowed, false, 'save-and-close must stop');

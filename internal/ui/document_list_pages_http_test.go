@@ -169,10 +169,10 @@ FROM seq`)
 		Query:   "ВЫБРАТЬ Ссылка, Номер, Дата ИЗ Документ.Звонок ГДЕ (&Номер ЕСТЬ ПУСТО ИЛИ Номер = &Номер) УПОРЯДОЧИТЬ ПО Дата УБЫВ, Ссылка УБЫВ",
 		Filters: []metadata.WidgetFilter{{Name: "Номер", Param: "Номер", Type: "string"}},
 	}})
-	widgetBody := func(q string) string {
+	widgetBody := func(q, role string) string {
 		t.Helper()
 		var result widgetPartialResponse
-		if err := json.Unmarshal([]byte(get("/ui/_widget/Calls"+q, "Кассир")), &result); err != nil {
+		if err := json.Unmarshal([]byte(get("/ui/_widget/Calls"+q, role)), &result); err != nil {
 			t.Fatal(err)
 		}
 		return result.HTML
@@ -180,18 +180,39 @@ FROM seq`)
 	if legacy := get("/ui/_widget/Calls", "ОператорМессенджера"); strings.Contains(legacy, "data-stream-widget") {
 		t.Fatal("the operator must keep the existing widget behavior")
 	}
-	body = widgetBody("")
+	body = widgetBody("", "Кассир")
 	if !strings.Contains(body, "__older=50") || strings.Index(body, "Номер-10026") >= strings.Index(body, "Номер-10075") ||
 		!strings.Contains(body, "Номер-10026") || strings.Contains(body, "Номер-10025") {
 		t.Fatal("widget newest batch order")
 	}
-	body = widgetBody("?__older=50")
+	body = widgetBody("?__older=50", "Кассир")
 	if !strings.Contains(body, "__older=100") || !strings.Contains(body, "Номер-09976") || strings.Contains(body, "Номер-10026") {
 		t.Fatal("widget previous batch order")
 	}
-	body = widgetBody("?" + url.QueryEscape(widgetFilterKey("Calls", "Номер")) + "=" + url.QueryEscape("Номер-00002"))
+	filter := "?" + url.QueryEscape(widgetFilterKey("Calls", "Номер")) + "=" + url.QueryEscape("Номер-00002")
+	body = widgetBody(filter, "Кассир")
 	if !strings.Contains(body, "Номер-00002") || strings.Contains(body, "__older=") {
 		t.Fatal("widget filter must apply before pagination")
 	}
 
+	newestFirst := *reg.GetWidget("Calls")
+	newestFirst.ScrollFromEnd = false
+	newestFirst.ScrollFromStart = true
+	reg.LoadWidgets([]*metadata.Widget{&newestFirst})
+	body = widgetBody("", "ОператорКЦ")
+	first, last := strings.Index(body, "Номер-10075"), strings.Index(body, "Номер-10026")
+	if first < 0 || last <= first || strings.Contains(body, "Номер-10025") ||
+		!strings.Contains(body, `data-ob-stream="down"`) || !strings.Contains(body, "__older=50") {
+		t.Fatal("operator widget must keep newest rows first and continue down")
+	}
+	body = widgetBody("?__older=50", "ОператорКЦ")
+	first, last = strings.Index(body, "Номер-10025"), strings.Index(body, "Номер-09976")
+	if first < 0 || last <= first || strings.Contains(body, "Номер-10026") ||
+		!strings.Contains(body, "__older=100") {
+		t.Fatal("next operator widget batch must preserve query order")
+	}
+	body = widgetBody(filter, "ОператорКЦ")
+	if !strings.Contains(body, "Номер-00002") || strings.Contains(body, "__older=") {
+		t.Fatal("operator widget filter must apply before pagination")
+	}
 }
