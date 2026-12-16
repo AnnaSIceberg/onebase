@@ -3197,3 +3197,42 @@ test('operator call can close despite a background display update', async (t) =>
     });
   }
 });
+
+test('operator call waits for the initiating event choice refresh before automatic close', async (t) => {
+  for (const outcome of ['ready', 'edit', 'rejected', 'timeout']) {
+    await t.test(outcome, async () => {
+      let release, reject, source;
+      const refresh = new Promise((resolve, fail) => { release = resolve; reject = fail; });
+      const requests = [];
+      const app = runtime(async (url, options) => {
+        if (url === app.context.__cfg.closeUrl) {
+          requests.push(options.body.get('Group'));
+          return response({ok: true, close: {intentId: closeIntent(options), allowed: true}});
+        }
+        source = options.headers['X-OneBase-Form-Close-Source'];
+        return response({ok: true, values: {}, uiCommands: [{name: 'ui.закрытьФорму', closeSource: source}]});
+      }, {kind: 'object', docId: 'call', callClosePassiveFields: ['НомерВ1С'],
+          closeTimeoutMs: outcome === 'timeout' ? 100 : 2000}, true);
+      app.context.obRefreshChoiceFilters = () => refresh;
+      app.context.obManagedTableBodies = () => [];
+      app.form.values.set('_ob_call_business', 'proof');
+      await app.context.obFire('', 'ОбработкаОповещения');
+      assert.ok(source);
+      await app.context.obPrepareProgrammaticClose(source);
+      const closing = app.context.obRequestFormClose({reason: 'programmatic', closeSource: source});
+      await new Promise(resolve => setTimeout(resolve, 0));
+      assert.deepEqual(requests, []);
+      app.form.values.set('Group', 'ready');
+      if (outcome === 'edit') {
+        app.form.values.set('Note', 'new text');
+        app.context.obSetManagedFormDirty(true);
+      }
+      if (outcome === 'rejected') reject(new Error('refresh failed'));
+      else if (outcome !== 'timeout') release();
+      const result = await closing;
+      assert.equal(result.allowed, outcome === 'ready');
+      assert.deepEqual(requests, outcome === 'ready' ? ['ready'] : []);
+      if (outcome === 'edit') assert.equal(app.form.values.get('Note'), 'new text');
+    });
+  }
+});

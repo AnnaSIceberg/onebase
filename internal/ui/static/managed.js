@@ -644,9 +644,10 @@ window.obManagedApplyHints = obManagedApplyHints;
     // native change event. Re-scan fingerprints after the whole response has
     // been applied, so dependants see the final source and selected values.
     if (typeof window.obRefreshChoiceFilters === 'function') {
-      window.obRefreshChoiceFilters();
+      var choicesReady = window.obRefreshChoiceFilters();
     }
     if (typeof window.obRefreshHeaderFields === 'function') window.obRefreshHeaderFields();
+    return choicesReady;
   }
   // END onebase-ro-apply-values
   // BEGIN onebase-picture-bind
@@ -2146,7 +2147,11 @@ window.obManagedApplyHints = obManagedApplyHints;
         window.obManagedApplyColumnTitles(data.columnTitles);
         window.obManagedApplyTablePartRefOptions(data.tpRefOptions, data.tpRefChoices);
         window.applyTableParts(data.tableparts);
-        applyValues(data.values, data.refOptions, snapshot.body, snapshot.controlState);
+        var choices = applyValues(data.values, data.refOptions, snapshot.body, snapshot.controlState);
+        if (issuedCloseCommand && DOC_ID && Array.isArray(cfg.callClosePassiveFields) && choices) {
+          // Only the originating call may wait for this render, including an SSE-first close.
+          closeSourceEntry.choicesReady = Promise.resolve(choices).then(function(){ return true; }, function(){ return false; });
+        }
       window.obManagedApplyHints(data.values);
       // hint_from формы обработки: реквизита подсказки нет в values.
       window.obManagedApplyHints(data.elementStates && data.elementStates.hints);
@@ -2918,6 +2923,20 @@ window.obManagedApplyHints = obManagedApplyHints;
       var skipSaveChoice = automaticDiscard || cfg.handlerCloseConfirmation === true || obManagedWriteActionsReadOnly(form);
       var mode = options.mode ? String(options.mode) : (skipSaveChoice ? 'discard' : await closeChoice());
       if (mode === 'cancel') return {allowed: false, intentId: '', error: 'user-cancelled'};
+      // A dependent select can still be rebuilding when the transfer closes the call.
+      // Keep the original edit clock and the normal BeforeClose snapshot checks.
+      if (automaticDiscard && sourceSnapshot.choicesReady) {
+        var choiceTimer;
+        try {
+          var ready = await Promise.race([sourceSnapshot.choicesReady, new Promise(function(resolve){
+            choiceTimer = setTimeout(function(){ resolve(false); }, Math.min(5000, CLOSE_TIMEOUT_MS));
+          })]);
+        } finally { clearTimeout(choiceTimer); }
+        if (!ready || sourceSnapshot.revision !== formEditState.revision) {
+          flash(closeMessage('formChanged', 'Форма изменилась во время проверки закрытия. Повторите закрытие.'), 'err');
+          return {allowed: false, intentId: '', error: 'form-changed'};
+        }
+      }
       var body = await closeSnapshotBody(reason, mode);
       if (!body) return {allowed: false, intentId: '', error: 'form-state'};
       if (mode !== 'discard' && !retryableClose && obManagedWriteActionsReadOnly(form)) {
