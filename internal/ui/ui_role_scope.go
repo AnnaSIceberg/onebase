@@ -19,6 +19,7 @@ func (s *Server) uiConfigForRequest(r *http.Request, supplied ...Config) Config 
 	}
 	cfg.UIEnhancements = cfg.UIEnhancements && auth.RoleScopeMatches(auth.UserFromContext(r.Context()), cfg.UIRoles, cfg.UIExceptRoles, len(cfg.UIRoles) > 0)
 	if !cfg.UIEnhancements {
+		cfg.DisableExtraListColumns = false
 		cfg.HideListDetailPanel = false
 		cfg.HideListRowActions = false
 	}

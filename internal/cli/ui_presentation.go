@@ -12,6 +12,7 @@ func applyAppUIPresentation(dst *ui.Config, app *project.AppConfig) {
 		app = &project.AppConfig{}
 	}
 	dst.CompactLists = app.CompactLists()
+	dst.DisableExtraListColumns = !app.ListExtraColumnsEnabled()
 	dst.HideListDetailPanel = !app.ListDetailPanelEnabled()
 	dst.HideListRowActions = !app.ListRowActionsEnabled()
 	dst.HideAttachments = !app.AttachmentsEnabled()

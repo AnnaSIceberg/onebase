@@ -227,6 +227,7 @@ type UIConfig struct {
 	ExceptRoles             []string           `yaml:"except_roles,omitempty"`
 	FormDensity             string             `yaml:"form_density,omitempty"`
 	FormColorContrastByRole map[string]float64 `yaml:"form_color_contrast_by_role,omitempty"`
+	ListExtraColumns        *bool              `yaml:"list_extra_columns,omitempty"`
 	ListDetailPanel         *bool              `yaml:"list_detail_panel,omitempty"`
 	ListRowActions          *bool              `yaml:"list_row_actions,omitempty"`
 	Attachments             *bool              `yaml:"attachments,omitempty"`
@@ -247,6 +248,9 @@ func (c *AppConfig) CompactLists() bool {
 }
 
 // UI switches are opt-out: absent keys retain the existing interface.
+func (c *AppConfig) ListExtraColumnsEnabled() bool {
+	return c == nil || c.UI == nil || c.UI.ListExtraColumns == nil || *c.UI.ListExtraColumns
+}
 func (c *AppConfig) ListDetailPanelEnabled() bool {
 	return c == nil || c.UI == nil || c.UI.ListDetailPanel == nil || *c.UI.ListDetailPanel
 }
@@ -261,7 +265,7 @@ func (c *AppConfig) AttachmentsEnabled() bool {
 // its original behavior. An explicit roles: [] opts in for every role.
 func (c *AppConfig) UIEnhancementsConfigured() bool {
 	return c != nil && c.UI != nil && (c.UI.Roles != nil || c.UI.ExceptRoles != nil || c.UI.FormRoles != nil || c.UI.FormExceptRoles != nil ||
-		c.UI.ListDetailPanel != nil || c.UI.ListRowActions != nil || c.UI.Attachments != nil || c.UI.FormDensity != "")
+		c.UI.ListExtraColumns != nil || c.UI.ListDetailPanel != nil || c.UI.ListRowActions != nil || c.UI.Attachments != nil || c.UI.FormDensity != "")
 }
 
 type AppConfig struct {
