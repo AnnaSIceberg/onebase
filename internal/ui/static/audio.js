@@ -75,6 +75,7 @@
   function stop(p) {
     p.ticket++;
     p.waiting = false;
+    if (window.obFlushAudioPlayback) window.obFlushAudioPlayback(p.media);
     p.media.pause();
     try { p.media.currentTime = 0; } catch (_) {}
     // Abort active media transfers, but keep the prepared attachment identity.

@@ -661,6 +661,7 @@ func (s *Server) Mount(r chi.Router) {
 	r.Get("/ui/{kind}/{entity}/{id}/attachments", s.attachmentsList)
 	r.Post("/ui/{kind}/{entity}/{id}/attachments", s.attachmentUpload)
 	r.Get("/ui/attachments/{aid}/download", s.attachmentDownload)
+	r.Post("/ui/attachments/{aid}/playback", s.attachmentPlayback)
 	r.Post("/ui/attachments/{aid}/delete", s.attachmentDelete)
 
 	// Поле типа image: загрузка картинки (в контексте сущности, право write) и

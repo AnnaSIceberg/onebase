@@ -125,8 +125,9 @@ func (c Common) Build() map[string]any {
 	predefined := interpreter.NewPredefinedRootWithCtxSource(ctxSource, c.Store)
 
 	vars := map[string]any{
-		"Движения":     movementsVar(c.Movements, c.Reg),
-		"Перечисления": &interpreter.MapThis{M: enumsMap},
+		"ЗаписьИзПроигрывателя": false,
+		"Движения":              movementsVar(c.Movements, c.Reg),
+		"Перечисления":          &interpreter.MapThis{M: enumsMap},
 		// Не MapThis: тот писал бы присвоенное значение только в память
 		// процесса, и `Константы.Имя = Значение` молча не доезжало до базы
 		// (#719). ConstantsRoot пишет сквозь.

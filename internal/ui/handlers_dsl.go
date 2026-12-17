@@ -572,6 +572,8 @@ func (s *Server) runOnWriteCtx(ctx context.Context, obj *runtime.Object, mc *run
 	}
 	var msgs []string
 	vars, txState := s.buildDSLVarsWithMessagesTx(ctx, mc, &msgs)
+	// This marker is set only by the server, never by submitted form fields.
+	vars["ЗаписьИзПроигрывателя"], _ = ctx.Value(playbackContextKey{}).(bool)
 	// Confirmation data belongs to the caller's response after commit. It must
 	// stay out of both the immediate hook messages and the user's message queue.
 	vars["СообщитьВОтветеПослеЗаписи"] = interpreter.BuiltinFunc(func(args []any, file string, line int) (any, error) {
