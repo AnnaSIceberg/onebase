@@ -200,3 +200,72 @@ func TestCurrentReferenceDisplayHTTPMatrix(t *testing.T) {
 		}
 	})
 }
+
+// A saved label is part of the authorized parent, not a catalog choice.
+func TestPostedTPLabels(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		ctx := context.Background()
+		target := &metadata.Entity{Name: "Item", Kind: metadata.KindCatalog, Fields: []metadata.Field{
+			{Name: "Name", Type: metadata.FieldTypeString},
+			{Name: "Secret", Type: metadata.FieldTypeString},
+		}}
+		col := tpColumn("ItemColumn", "Item")
+		col.PostedLabelWhen = "Closed"
+		doc := &metadata.Entity{Name: "Report", Kind: metadata.KindDocument,
+			Fields: []metadata.Field{{Name: "Closed", Type: metadata.FieldTypeBool}},
+			TableParts: []metadata.TablePart{{Name: "Строки", Fields: []metadata.Field{
+				{Name: "Item", Type: "reference:Item", RefEntity: "Item"},
+			}}},
+			Forms: []*metadata.FormModule{{Name: "ReportForm", Kind: "object", EntityName: "Report", LayoutKind: metadata.FormLayoutManaged,
+				Elements: []*metadata.FormElement{{Kind: metadata.FormElementTablePart, Name: "Details", TablePart: "Строки", Children: []*metadata.FormElement{col}}},
+			}},
+		}
+		if err := db.Migrate(ctx, []*metadata.Entity{target, doc}); err != nil {
+			t.Fatal(err)
+		}
+		id := uuid.New()
+		if err := db.Upsert(ctx, target.Name, id, map[string]any{"Name": "Receipt", "Secret": "private"}, target); err != nil {
+			t.Fatal(err)
+		}
+		reg := runtime.NewRegistry()
+		reg.Load(runtime.LoadOptions{Entities: []*metadata.Entity{target, doc}})
+		s := &Server{reg: reg, store: db}
+		perm := auth.Permission{Documents: map[string][]string{"Report": {"read"}}}
+		viewer := &auth.User{ID: "report-user", Roles: []*auth.Role{{Name: "Manager", Permissions: perm}}}
+		ctx = auth.ContextWithUser(ctx, viewer)
+		rows := map[string][]map[string]any{"Строки": {{"Item": id.String()}, {"Item": id.String()}, {"Item": uuid.New().String()}}}
+		for _, mode := range []string{"draft", "open", "opt-out", "hidden-cell", "saved", "masked"} {
+			col.PostedLabelWhen = "Closed"
+			viewer.Roles[0].Permissions.FieldAccess.Documents = nil
+			header := map[string]string{"posted": "true", "Closed": "true"}
+			switch mode {
+			case "draft":
+				header["posted"] = "false"
+			case "open":
+				header["Closed"] = "false"
+			case "hidden-cell":
+				viewer.Roles[0].Permissions.FieldAccess.Documents = map[string]auth.FieldPolicies{"Report": {"Строки.Item": {Read: "hide"}}}
+			case "opt-out":
+				col.PostedLabelWhen = ""
+			case "masked":
+				viewer.Roles[0].Permissions.FieldAccess.Catalogs = map[string]auth.FieldPolicies{"Item": {"Name": {Read: "mask_all"}}}
+			}
+			opts, err := s.loadTPReferenceData(ctx, doc, rows, header)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.retainPostedTPLabels(ctx, doc, header, rows, opts.Labels)
+			got := opts.Labels["Строки"]["Item"]
+			if len(opts.Choices["Строки"]["Item"]) != 0 {
+				t.Fatal("label became selectable")
+			}
+			if mode == "saved" || mode == "masked" {
+				if len(got) != 1 || got[0]["id"] != id.String() || (got[0]["_label"] == "Receipt") != (mode == "saved") || got[0]["Secret"] != nil {
+					t.Fatalf("%s: %v", mode, got)
+				}
+			} else if len(got) != 0 {
+				t.Fatalf("%s: unexpected label", mode)
+			}
+		}
+	})
+}

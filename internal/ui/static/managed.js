@@ -255,19 +255,29 @@ function obManagedApplyTablePartRefOptions(next, choices) {
       current = {};
       window._tpRefOpts[tpName] = current;
     }
-    obManagedSyncRefOptionMap(current, next[tpName]);
+    // A choice refresh cannot fetch out-of-scope labels of the saved
+    // document. Keep only the display entries from this form's initial GET.
+    var labels = Object.assign({}, next[tpName]);
+    Object.keys(labels).forEach(function(field) {
+      if (!Array.isArray(labels[field]) || !Array.isArray(current[field])) return;
+      var saved = current[field].filter(function(row) { return row && row._posted_label === true; });
+      if (!saved.length) return;
+      var seen = new Set(labels[field].map(function(row) { return row.id; }));
+      labels[field] = labels[field].concat(saved.filter(function(row) { return !seen.has(row.id); }));
+    });
+    obManagedSyncRefOptionMap(current, labels);
 
     // Compatibility with grids initialized by an older/custom host that did
     // not take its option object from window._tpRefOpts.
     var views = window._obGridViews || [];
     for (var i = 0; i < views.length; i++) {
       if (views[i] && views[i].tpName === tpName && views[i].refOpts && views[i].refOpts !== current) {
-        obManagedSyncRefOptionMap(views[i].refOpts, next[tpName]);
+        obManagedSyncRefOptionMap(views[i].refOpts, labels);
       }
     }
     var registered = window._obGrids && window._obGrids[tpName];
     if (registered && registered.refOpts && registered.refOpts !== current) {
-      obManagedSyncRefOptionMap(registered.refOpts, next[tpName]);
+      obManagedSyncRefOptionMap(registered.refOpts, labels);
     }
   });
 }
