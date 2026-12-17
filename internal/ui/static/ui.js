@@ -8919,3 +8919,79 @@ obReady(function () {
   });
   list.classList.add('ob-list-disclosures-ready');
 });
+
+// The tab shell and standalone managed pages use the same result document.
+window.obResultDialog = (function(){
+  function releaseResult(token){
+    if(typeof fetch==='function') fetch('/ui/_form-result/'+encodeURIComponent(token)+'/release',{method:'POST',credentials:'same-origin'}).catch(function(){});
+  }
+  function resultURL(payload){
+    try{
+      var u=new URL(payload.url,location.origin);
+      if(u.origin!==location.origin||!/^\/ui\/processor\/[^/]+$/.test(u.pathname)||u.hash)return '';
+      if(!/^[0-9a-f-]{36}$/.test(payload.token)||u.searchParams.get('_ob_result_context')!==payload.token)return '';
+      var keys=[];u.searchParams.forEach(function(v,k){keys.push(k);});if(keys.length!==1)return '';
+      return u.pathname+u.search;
+    }catch(_){return '';}
+  }
+  // Result form is a centred modal dialog like a native message box: a dimmed
+  // backdrop, one title and one cross (the form's own header is hidden inside),
+  // height following the content. Close/Escape/veto still go through
+  // closeResultFrame and the form's close-intent.
+  // Height of the result document's content, whichever element scrolls: a
+  // clamped page (body 100vh, main scrolls) or a page whose document scrolls.
+  function fitResultFrame(t,round){
+    try{
+      var doc=t.frame.contentDocument, win=t.frame.contentWindow, main=doc&&doc.querySelector('main');
+      if(!doc||!doc.body||!main)return;
+      var html=doc.documentElement, y=win.scrollY||0, mr=main.getBoundingClientRect(), inner;
+      if(main.scrollHeight>main.clientHeight+1){
+        inner=main.scrollHeight; // main is clipped: its overflow is the exact content height
+      }else{
+        var bottom=0; // main fits or is stretched: measure its laid-out children
+        for(var c=main.firstElementChild;c;c=c.nextElementSibling){
+          if(c.offsetParent===null&&getComputedStyle(c).position!=='fixed')continue;
+          var r=c.getBoundingClientRect(), mb=parseFloat(getComputedStyle(c).marginBottom)||0;
+          bottom=Math.max(bottom,r.bottom+mb-mr.top+main.scrollTop);
+        }
+        inner=bottom+(parseFloat(getComputedStyle(main).paddingBottom)||0);
+      }
+      var mainTop=mr.top+y, mainBottom=mr.bottom+y;
+      var after=Math.max(0,Math.max(html.scrollHeight,html.clientHeight)-mainBottom);
+      // Only viewport-independent measures feed the height (main's children,
+      // its clipped overflow, what follows main), so the fit cannot run away.
+      var natural=Math.ceil(mainTop+inner+after);
+      if(natural>0&&Math.abs(natural-t.frame.offsetHeight)>1){
+        t.frame.style.height=natural+'px';
+        // Re-measure once laid out until the height is stable.
+        if((round||0)<6)requestAnimationFrame(function(){fitResultFrame(t,(round||0)+1);});
+      }
+    }catch(_){}
+  }
+  function showResultFrame(payload,url,closeResultFrame,modal){
+    var overlay=document.createElement(modal?'dialog':'div');overlay.className='ob-result-overlay';
+    overlay.style.cssText='position:fixed;inset:0;z-index:9000;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box';
+    var panel=document.createElement('section');panel.className='ob-result-form';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');
+    panel.style.cssText='width:600px;max-width:100%;max-height:calc(100vh - 32px);background:white;border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.3);display:flex;flex-direction:column;overflow:hidden';
+    var head=document.createElement('div');head.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 12px 4px 20px;flex-shrink:0';
+    var label=document.createElement('span');label.textContent='';label.style.cssText='font-size:16px;font-weight:600;color:#1e293b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';head.appendChild(label);
+    var cross=document.createElement('button');cross.type='button';cross.textContent='×';cross.setAttribute('aria-label','Close');cross.style.cssText='font-size:22px;line-height:1;color:#94a3b8;border:0;background:transparent;cursor:pointer;padding:2px 8px;border-radius:5px';head.appendChild(cross);
+    var frame=document.createElement('iframe');frame.src=url;frame.name='ob-result-'+payload.token;frame.style.cssText='display:block;width:100%;height:160px;min-height:0;flex:0 1 auto;border:0';
+    panel.setAttribute('aria-labelledby',(label.id='ob-result-title-'+payload.token));
+    var t={panel:overlay,frame:frame,label:label,btn:cross,token:payload.token};
+    cross.addEventListener('click',function(){closeResultFrame(t);});
+    frame.addEventListener('load',function(){
+      fitResultFrame(t);
+      try{ if(typeof ResizeObserver==='function'){var ro=new ResizeObserver(function(){fitResultFrame(t);});var d=frame.contentDocument,m=d.querySelector('main');ro.observe(d.body);if(m){for(var c=m.firstElementChild;c;c=c.nextElementSibling)ro.observe(c);}} }catch(_){}
+    });
+    panel.appendChild(head);panel.appendChild(frame);overlay.appendChild(panel);document.body.appendChild(overlay);
+    if(modal){
+      overlay.style.cssText+=';margin:0;border:0;width:100%;height:100%;max-width:none;max-height:none';
+      overlay.addEventListener('cancel',function(e){e.preventDefault();closeResultFrame(t);});
+      overlay.showModal();
+    }
+    cross.focus();
+    return t;
+  }
+  return {url:resultURL,show:showResultFrame,release:releaseResult};
+})();

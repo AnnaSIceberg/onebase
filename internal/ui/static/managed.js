@@ -1992,13 +1992,13 @@ window.obManagedApplyHints = obManagedApplyHints;
       }
       var idleSnapshot = !snapshot.elementName && snapshot.eventName === 'ОбработкаОжидания';
       var keepResultSource = !!(data.resultForm && data.resultForm.keepSource === true);
-      var idleResultToken = idleSnapshot && data.resultForm && window.parent && window.parent !== window
+      var idleResultToken = idleSnapshot && data.resultForm
         ? data.resultForm.token : '';
       // Keep the receipt poll running until the shell actually closes this
       // source. A newer edit can veto the handoff after the server prepared it.
       if (data.idle && typeof window.obManagedApplyIdle === 'function') {
         var idleCommands = data.idle;
-        if (idleResultToken && !keepResultSource && extraParams && extraParams._idle_proc) {
+        if (window.parent !== window && idleResultToken && !keepResultSource && extraParams && extraParams._idle_proc) {
           var idleProcedure = String(extraParams._idle_proc).toLowerCase();
           idleCommands = idleCommands.filter(function(command) {
             return !command.off || String(command.proc).toLowerCase() !== idleProcedure;
@@ -2013,7 +2013,12 @@ window.obManagedApplyHints = obManagedApplyHints;
         }
       }
       function showRetainedResult() {
-        if (!keepResultSource || !data.ok || data.error || data.cancel || !window.parent || window.parent === window) return false;
+        if (!keepResultSource || !data.ok || data.error || data.cancel || !window.parent) return false;
+        if (window.parent === window) {
+          if (!res.ok || data.question || data.deferred) return false;
+          showPageResult(data.resultForm);
+          return true;
+        }
         // The result reads the saved record. Showing it cannot discard a newer edit.
         var message = {source:'obFormResult',result:data.resultForm,sourceURL:window.location.href,
           documentToken:window.obFrameCloseDocumentToken};
@@ -2195,9 +2200,13 @@ window.obManagedApplyHints = obManagedApplyHints;
       // the new frame and removes this exact source only after close-intent.
       if (data.ok && !data.error && !data.cancel && formEditState.revision === snapshot.editRevision) {
         var resultMessage = null;
-        if (data.resultForm) { pendingResultSnapshot={token:data.resultForm.token,revision:snapshot.editRevision,documentToken:window.obFrameCloseDocumentToken}; resultMessage = {source:'obFormResult',result:data.resultForm}; }
+        if (data.resultForm && window.parent !== window) { pendingResultSnapshot={token:data.resultForm.token,revision:snapshot.editRevision,documentToken:window.obFrameCloseDocumentToken}; resultMessage = {source:'obFormResult',result:data.resultForm}; }
         else if (cfg.resultForm && !navigationBlocked && (data.closeResultForm || data.navigation)) {
           resultMessage = {source:'obResultAction',navigation:data.navigation || null,closeSelf:!!data.closeResultForm};
+        }
+        if (data.resultForm && window.parent === window && res.ok && !data.deferred && !data.question) {
+          showPageResult(data.resultForm);
+          return;
         }
         if (resultMessage && window.parent && window.parent !== window) {
           resultMessage.sourceURL = window.location.href;
@@ -2472,6 +2481,65 @@ window.obManagedApplyHints = obManagedApplyHints;
   var formEventWriteUnknown = false;
 	var manualReconcileRequired = false;
   var formEditState = {revision: 0, cleanRevision: 0};
+  // A top-level form has no tab shell. Keep its document alive (and inert)
+  // until the modal has accepted a close, then use the normal page close path.
+  var pageResult = null;
+  function showPageResult(payload) {
+    var url = window.obResultDialog.url(payload);
+    if (!url) return;
+    if (pageResult) {
+      if (pageResult.token !== payload.token) window.obResultDialog.release(payload.token);
+      return;
+    }
+    var revision = formEditState.revision;
+    var sourceURL = location.href;
+    var closeSource = !payload.keepSource || payload.closeSourceOnDismiss;
+    var result = window.obResultDialog.show(payload, url, function(){ dismiss(); }, true);
+    pageResult = result;
+    window.addEventListener('message', receive);
+
+    function receive(event) {
+      if (event.origin !== location.origin || event.source !== result.frame.contentWindow) return;
+      var child = event.source, data = event.data || {};
+      try {
+        if (!data.documentToken || data.documentToken !== child.obFrameCloseDocumentToken ||
+            (data.sourceURL || data.url) !== child.location.href) return;
+      } catch (_) { return; }
+      if (data.source === 'obSetTitle') result.label.textContent = data.title || '';
+      if (data.source === 'obCloseTab') dismiss();
+      if (data.source === 'obResultAction') {
+        var target = data.navigation && data.navigation.url;
+        if (target && (!/^\/ui\//.test(target) || new URL(target, location.origin).origin !== location.origin)) return;
+        if (data.closeSelf || target) dismiss(target);
+      }
+    }
+
+    async function dismiss(target) {
+      if (result.closing || pageResult !== result) return;
+      result.closing = true;
+      try {
+        var decision = await window.obRequestFrameClose(result.frame, 'close', '');
+        if (!decision || !decision.allowed || !window.obFinalizeFrameClose(result.frame, decision)) return;
+        window.removeEventListener('message', receive);
+        result.panel.close();
+        result.panel.remove();
+        pageResult = null;
+        window.obResultDialog.release(result.token);
+        if (!closeSource && !target) return;
+        // Never navigate over newer input. For retained sources, the ordinary
+        // close controller can ask about pre-existing unsaved changes.
+        if (location.href !== sourceURL || revision !== formEditState.revision) return;
+        var source = await window.obRequestFormClose({reason:'close'});
+        if (!source || !source.allowed || revision !== formEditState.revision || location.href !== sourceURL) return;
+        var back = document.querySelector('[data-ob-form-close=""], [data-ob-close-tab]');
+        window.obFinalizeFormClose();
+        location.replace(target || (back && (back.dataset.obCloseHref || back.getAttribute('href'))) || '/ui/');
+      } finally {
+        result.closing = false;
+      }
+    }
+  }
+
   var pendingResultSnapshot = null;
   window.obResultHandoffCurrent = function(token){
     return !!pendingResultSnapshot && pendingResultSnapshot.token === token &&
@@ -3541,6 +3609,7 @@ window.obManagedApplyHints = obManagedApplyHints;
   }
   document.addEventListener('keydown', function(e){
     if (e.key !== 'Escape' && e.keyCode !== 27) return;
+    if (pageResult) return; // Native dialog cancel handles Escape.
     if (window.obImageViewerIsOpen && window.obImageViewerIsOpen()) {
       window.obImageViewerClose(); consumeManagedEscape(e); return;
     }
