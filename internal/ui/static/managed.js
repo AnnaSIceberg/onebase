@@ -821,6 +821,29 @@ window.obManagedApplyHints = obManagedApplyHints;
   // потомков скопом отпирал бы при ложном условии поле, которое сервер
   // отрисовал нередактируемым навсегда.
   // BEGIN onebase-ro-apply-states
+  // A column lock controls editors. Only the table's own effective state
+  // controls row operations. Do not change static fixedRows or row commands.
+  function applyGridRowLock(gs, ro) {
+    var div = gs.div;
+    var path = div && div.getAttribute('data-sg-path');
+    if (!path || !Object.prototype.hasOwnProperty.call(ro, path)) return;
+    var locked = !!ro[path];
+    if (!!gs.dynamicRowsLocked === locked) return;
+    gs.dynamicRowsLocked = locked;
+    var host = div.closest('[data-ob-tp]');
+    if (!host) return;
+    host.querySelectorAll('[data-ob-grid-add],[data-ob-grid-del]').forEach(function (button) {
+      if (button.closest('[data-ob-tp]') !== host) return;
+      if (locked) {
+        button._obDisabledBeforeRowLock = button.disabled;
+        button.disabled = true;
+      } else if (button._obDisabledBeforeRowLock !== undefined) {
+        button.disabled = button._obDisabledBeforeRowLock;
+        delete button._obDisabledBeforeRowLock;
+      }
+    });
+  }
+
   function applyElementStates(st) {
     if (!st) return;
     if (typeof st.writeActionsReadOnly === 'boolean') {
@@ -886,6 +909,7 @@ window.obManagedApplyHints = obManagedApplyHints;
     // data-ob-el-path, её состояние применяется к столбцу SlickGrid.
     (window._obGridViews || []).forEach(function (gs) {
       if (!gs || !gs.grid || gs.readOnly) return;
+      applyGridRowLock(gs, ro);
       var cols = gs.grid.getColumns(), changed = false;
       cols.forEach(function (col, idx) {
         if (!col.obPath || !Object.prototype.hasOwnProperty.call(ro, col.obPath)) return;
@@ -5856,7 +5880,7 @@ function obGridColumnWidths(columns) {
 
   window.obGridAddRow = function(tpName) {
     var g = (window._obGrids || {})[tpName];
-    if (!g || g.readOnly || g.fixedRows || g.pickRowsOnly || (g.div && g.div.getAttribute("data-sg-ro") === "1") || !commitGridEdit(g)) return;
+    if (!g || g.readOnly || g.fixedRows || g.dynamicRowsLocked || g.pickRowsOnly || (g.div && g.div.getAttribute("data-sg-ro") === "1") || !commitGridEdit(g)) return;
     rememberActiveGrid(tpName);
     var nextId = 0, nextOrd = 0;
     g.dataView.getItems().forEach(function(it) {
@@ -5916,7 +5940,7 @@ function obGridColumnWidths(columns) {
   // используем все реально выбранные строки и сохраняем multi-select семантику.
   window.obGridDelRow = function(tpName) {
     var g = (window._obGrids || {})[tpName];
-    if (!g || g.readOnly || g.fixedRows || (g.div && g.div.getAttribute("data-sg-ro") === "1") || !commitGridEdit(g)) return false;
+    if (!g || g.readOnly || g.fixedRows || g.dynamicRowsLocked || (g.div && g.div.getAttribute("data-sg-ro") === "1") || !commitGridEdit(g)) return false;
     rememberActiveGrid(tpName);
     var rows = gridRowsForDelete(g);
     if (!rows.length) return false;
@@ -5968,7 +5992,7 @@ function obGridColumnWidths(columns) {
   // obGridCopyRow — копия текущей строки сразу под ней (F9, как в 1С).
   window.obGridCopyRow = function(tpName) {
     var g = (window._obGrids || {})[tpName];
-    if (!g || g.readOnly || g.fixedRows || g.pickRowsOnly || !commitGridEdit(g)) return;
+    if (!g || g.readOnly || g.fixedRows || g.dynamicRowsLocked || g.pickRowsOnly || !commitGridEdit(g)) return;
     rememberActiveGrid(tpName);
     var ac = g.grid.getActiveCell();
     if (!ac) return;
@@ -6004,7 +6028,7 @@ function obGridColumnWidths(columns) {
   // перемещения список показывается в порядке документа.
   window.obGridMoveRow = function(tpName, delta) {
     var g = (window._obGrids || {})[tpName];
-    if (!g || g.readOnly || g.fixedRows || !commitGridEdit(g)) return;
+    if (!g || g.readOnly || g.fixedRows || g.dynamicRowsLocked || !commitGridEdit(g)) return;
     rememberActiveGrid(tpName);
     var ac = g.grid.getActiveCell();
     if (!ac) return;
@@ -6260,7 +6284,7 @@ function obGridColumnWidths(columns) {
       var active = (window._obGrids || {})[tp];
       if (!active || active.readOnly) return;
       function take() { e.preventDefault(); e.stopPropagation(); }
-      if (!active.fixedRows && !active.pickRowsOnly && e.key === "Insert" && !e.ctrlKey) {
+      if (!active.fixedRows && !active.dynamicRowsLocked && !active.pickRowsOnly && e.key === "Insert" && !e.ctrlKey) {
         take();
         if (window.obGridAddRow) window.obGridAddRow(tp);
         return;
@@ -6294,12 +6318,12 @@ function obGridColumnWidths(columns) {
         return;
       }
       // Явный hotkey кнопки формы важнее встроенного значения клавиши.
-      if (!active.fixedRows && !active.pickRowsOnly && e.key === "F9" && !e.ctrlKey && !hasActionableFormHotkey("F9")) {
+      if (!active.fixedRows && !active.dynamicRowsLocked && !active.pickRowsOnly && e.key === "F9" && !e.ctrlKey && !hasActionableFormHotkey("F9")) {
         take();
         if (window.obGridCopyRow) window.obGridCopyRow(tp);
         return;
       }
-      if (!active.fixedRows && e.ctrlKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+      if (!active.fixedRows && !active.dynamicRowsLocked && e.ctrlKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
         take();
         if (window.obGridMoveRow) window.obGridMoveRow(tp, e.key === "ArrowDown" ? 1 : -1);
       }
