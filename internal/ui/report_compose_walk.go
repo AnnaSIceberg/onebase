@@ -22,7 +22,7 @@ import (
 // его игнорирует).
 type composeSink interface {
 	group(g *compose.Group, level int, path string)
-	detail(d compose.DetailRow, level int, path string)
+	detail(d compose.DetailRow, level int, path string, ordinal int)
 	grand(grand map[string]any)
 }
 
@@ -38,8 +38,8 @@ func walkComposed(res *compose.Result, spec *report.Composition, s composeSink) 
 			walk(ch, level+1, path, i)
 		}
 		if spec.Detail {
-			for _, d := range g.Details {
-				s.detail(d, level+1, path)
+			for i, d := range g.Details {
+				s.detail(d, level+1, path, i+1)
 			}
 		}
 		// A group's totals already occupy its header row. Do not repeat them
@@ -49,8 +49,8 @@ func walkComposed(res *compose.Result, spec *report.Composition, s composeSink) 
 		walk(g, 0, "", i)
 	}
 	if spec.Detail {
-		for _, d := range res.Details {
-			s.detail(d, 0, "")
+		for i, d := range res.Details {
+			s.detail(d, 0, "", i+1)
 		}
 	}
 	if spec.Totals.Grand {

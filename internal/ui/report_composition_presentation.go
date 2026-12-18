@@ -66,6 +66,17 @@ func (p reportCompositionPresentation) groupLabel(field string, v any) string {
 }
 
 func (p reportCompositionPresentation) groupHeader(spec *report.Composition) string {
+	label := p.groupTitle(spec)
+	if spec.Detail && spec.GroupRowNumber {
+		if label == "" {
+			return "№"
+		}
+		return label + " / №"
+	}
+	return label
+}
+
+func (p reportCompositionPresentation) groupTitle(spec *report.Composition) string {
 	if len(spec.GroupingLevels) > 0 {
 		levels := make([]string, len(spec.GroupingLevels))
 		for i, fields := range spec.GroupingLevels {

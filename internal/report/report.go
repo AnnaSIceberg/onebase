@@ -107,7 +107,7 @@ type Report struct {
 	calendarLocation *time.Location
 	FormPeriod       *FormPeriod       `yaml:"form_period,omitempty"`
 	FormHideVariants bool              `yaml:"form_hide_variants,omitempty"`
-	FormInlineSheets  bool              `yaml:"form_inline_sheets,omitempty"`
+	FormInlineSheets bool              `yaml:"form_inline_sheets,omitempty"`
 	FormActions      *FormActions      `yaml:"form_actions,omitempty"`
 	Name             string            `yaml:"name"`
 	Title            string            `yaml:"title"`
@@ -255,8 +255,12 @@ func (r *Report) WithVariantRenderer(name string) *Report {
 
 // Composition описывает настройки компоновки данных отчёта.
 type Composition struct {
-	Groupings      []string   `yaml:"groupings"`
-	GroupingLevels [][]string `yaml:"-" json:",omitempty"`
+	// GroupRowNumber numbers displayed detail rows within each final group.
+	GroupRowNumber bool `yaml:"group_row_number,omitempty"`
+	// GeneratedHeading is the optional report caption with the author and generation time.
+	GeneratedHeading string     `yaml:"generated_heading,omitempty"`
+	Groupings        []string   `yaml:"groupings"`
+	GroupingLevels   [][]string `yaml:"-" json:",omitempty"`
 	// GroupingKeys contains internal projections used solely as row group identities.
 	GroupingKeys map[string]string `yaml:"grouping_keys,omitempty" json:"-"`
 	// GroupingOrder supplies typed ranks when a grouping is a text projection.

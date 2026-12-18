@@ -4498,6 +4498,7 @@ const tplReport = `
 <details class="card report-block{{if not .LegacyEntityUI}} ob-report-fit{{end}}{{if $fillResult}} ob-report-data{{end}}" data-block="data" data-ob-report-columns open>
 <summary>{{t $.Lang "Данные"}}</summary>
 <div class="rc-toolbar" role="group" aria-label="{{t $.Lang "Уровни группировки"}}" style="margin-bottom:8px;display:flex;gap:4px"></div>
+{{with .GeneratedHeading}}<div class="report-generated-heading">{{.}}</div>{{end}}
 {{.ComposedHTML}}
 </details>
 {{end}}
