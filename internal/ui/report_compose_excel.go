@@ -82,7 +82,7 @@ func (e *excelComposeSink) row(label string, vals map[string]any) {
 
 // rowWithDetail — строка с полями детальной записи (detail != nil только у
 // строки детализации; у групп и итогов эти колонки пусты).
-func (e *excelComposeSink) rowWithDetail(label string, detail *compose.DetailRow, vals map[string]any) {
+func (e *excelComposeSink) rowWithDetail(label any, detail *compose.DetailRow, vals map[string]any) {
 	r := make([]any, e.colCount)
 	off := 0
 	if composedLabelColumn(e.spec) {
@@ -121,10 +121,12 @@ func (e *excelComposeSink) group(g *compose.Group, level int, _ string) {
 	e.rowStyles[len(e.rowStyles)-1] = excel.RowStyle{Background: fill, Bold: true}
 }
 
-func (e *excelComposeSink) detail(d compose.DetailRow, level int, _ string) {
-	// Первая ячейка детали — только отступ (зеркалит HTML-рендер). Осмысленный
-	// идентификатор строки (ссылка на документ) — задача B3 (detail_link).
-	e.rowWithDetail(strings.Repeat("  ", level), &d, d.Values)
+func (e *excelComposeSink) detail(d compose.DetailRow, level int, _ string, ordinal int) {
+	var label any = strings.Repeat("  ", level)
+	if e.spec.GroupRowNumber {
+		label = ordinal
+	}
+	e.rowWithDetail(label, &d, d.Values)
 }
 
 func (e *excelComposeSink) grand(grand map[string]any) {

@@ -9340,3 +9340,40 @@ obReady(function () {
   });
   list.classList.add('ob-list-disclosures-ready');
 });
+
+
+// Observe both form and attachment players. Played ranges exclude jumps,
+// buffering and time on pause. A resumed track reports its cumulative coverage.
+(function () {
+  var active = new Map();
+  window.obFlushAudioPlayback = flush;
+  function flush(media) {
+    var id = active.get(media);
+    active.delete(media);
+    if (!id || media.error || !Number.isFinite(media.duration)) return;
+    var seconds = 0, ranges = media.played;
+    for (var i = 0; i < ranges.length; ++i) seconds += ranges.end(i) - ranges.start(i);
+    var duration = Math.round(media.duration * 1000);
+    var played = Math.min(duration, Math.round(seconds * 1000));
+    if (played <= 0) return;
+    fetch('/ui/attachments/' + id + '/playback', {
+      method: 'POST', credentials: 'same-origin', keepalive: true,
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({DurationMS: duration, PlayedMS: played,
+        MaxPositionMS: Math.min(duration, Math.round(ranges.end(ranges.length - 1) * 1000))})
+    }).catch(function () {});
+  }
+  document.addEventListener('playing', function (e) {
+    var m = e.target;
+    if (!(m instanceof HTMLAudioElement)) return;
+    var match = m.currentSrc.match(/\/ui\/attachments\/([a-f0-9-]{36})\/download$/i);
+    if (match && new URL(m.currentSrc).origin === location.origin) active.set(m, match[1]);
+  }, true);
+  ['error', 'emptied'].forEach(function (name) {
+    document.addEventListener(name, function (e) { active.delete(e.target); }, true);
+  });
+  ['pause', 'ended'].forEach(function (name) {
+    document.addEventListener(name, function (e) { flush(e.target); }, true);
+  });
+  window.addEventListener('pagehide', function () { active.forEach(function (_, m) { flush(m); }); });
+})();

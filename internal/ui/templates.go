@@ -3337,6 +3337,7 @@ const tplList = `
       </tbody>
     </table>
     {{if not .LegacyEntityUI}}</div>{{end}}
+    {{if not .Cfg.DisableExtraListColumns}}
     <template data-ob-ls-row-template>
       <tr class="ls-col-row" draggable="true">
         <td><span class="ls-grip" title="{{t $.Lang "Перетащите, чтобы изменить порядок"}}">⠿</span> <span data-ob-ls-label></span></td>
@@ -3348,10 +3349,13 @@ const tplList = `
         </td>
       </tr>
     </template>
+    {{end}}
     <div style="display:flex;gap:8px;flex-wrap:wrap">
+      {{if not .Cfg.DisableExtraListColumns}}
       <button class="btn" type="button" data-ob-ls-fields="{{.ListSettingsURL}}/fields" aria-expanded="false">{{t $.Lang "+ Колонка"}}</button>
       <select data-ob-ls-select aria-label="{{t $.Lang "Поле"}}" hidden><option value="">{{t $.Lang "Выбрать поле"}}</option></select>
       <span data-ob-ls-error role="status" hidden>{{t $.Lang "Не удалось загрузить поля"}}</span>
+      {{end}}
       <button class="btn btn-primary" type="submit">{{t $.Lang "Сохранить"}}</button>
       <button class="btn" type="submit" formaction="{{.ListSettingsURL}}/reset">{{t $.Lang "Стандартные настройки"}}</button>
     </div>
@@ -4498,6 +4502,7 @@ const tplReport = `
 <details class="card report-block{{if not .LegacyEntityUI}} ob-report-fit{{end}}{{if $fillResult}} ob-report-data{{end}}" data-block="data" data-ob-report-columns open>
 <summary>{{t $.Lang "Данные"}}</summary>
 <div class="rc-toolbar" role="group" aria-label="{{t $.Lang "Уровни группировки"}}" style="margin-bottom:8px;display:flex;gap:4px"></div>
+{{with .GeneratedHeading}}<div class="report-generated-heading">{{.}}</div>{{end}}
 {{.ComposedHTML}}
 </details>
 {{end}}

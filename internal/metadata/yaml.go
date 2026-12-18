@@ -119,8 +119,9 @@ type rawStages struct {
 }
 
 type rawEntity struct {
-	RecordImages         *RecordImagePolicy `yaml:"record_images"`
-	AttachmentAccessHook string             `yaml:"attachment_access_hook"`
+	RecordImages           *RecordImagePolicy `yaml:"record_images"`
+	AttachmentAccessHook   string             `yaml:"attachment_access_hook"`
+	AttachmentPlaybackHook string             `yaml:"attachment_playback_hook"`
 
 	AudioPlayer        bool              `yaml:"audio_player"`
 	Name               string            `yaml:"name"`
@@ -336,6 +337,7 @@ func LoadFile(path string, kind Kind) (*Entity, error) {
 	e.AudioPlayer = raw.AudioPlayer
 	e.RecordImages = raw.RecordImages
 	e.AttachmentAccessHook = strings.TrimSpace(raw.AttachmentAccessHook)
+	e.AttachmentPlaybackHook = strings.TrimSpace(raw.AttachmentPlaybackHook)
 	if raw.TileView != nil {
 		e.TileView = &TileView{
 			Image:    strings.TrimSpace(raw.TileView.Image),

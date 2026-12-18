@@ -160,3 +160,34 @@ for (const order of ['readonly-first', 'writable-first']) {
     assert.deepEqual(state.fired, [{element: 'WritableLines', eventName: 'ПриДобавленииСтроки'}]);
   });
 }
+
+test('table lock blocks row actions without unlocking static or nested controls', () => {
+  const state = run('readonly-first', {'data-sg-path': '2.1'});
+  const g = state.window._obGrids.Lines;
+  const start = source.indexOf('function applyGridRowLock(');
+  const end = source.indexOf('function applyElementStates(', start);
+  assert.ok(start >= 0 && end > start);
+  const lock = eval('(' + source.slice(start, end).trim() + ')');
+  const host = {querySelectorAll: () => buttons};
+  const buttons = [false, true, false].map((disabled, index) => ({
+    disabled, closest: () => index === 2 ? {} : host
+  }));
+  state.writable.closest = () => host;
+  const disabled = () => buttons.map(b => b.disabled);
+  lock(g, {'2.1.0': true});
+  assert.deepEqual(disabled(), [false, true, false]);
+  lock(g, {'2.1': true});
+  lock(g, {'2.1': true});
+  lock(g, {'3': false});
+  assert.deepEqual(disabled(), [true, true, false]);
+  g.grid.getActiveCell = () => { throw new Error('row operation reached the grid'); };
+  state.window.obGridAddRow('Lines');
+  assert.equal(state.window.obGridDelRow('Lines'), false);
+  state.window.obGridCopyRow('Lines');
+  state.window.obGridMoveRow('Lines', 1);
+  assert.deepEqual(state.fired, []);
+  lock(g, {'2.1': false});
+  assert.deepEqual(disabled(), [false, true, false]);
+  assert.equal(g.dynamicRowsLocked, false);
+  assert.equal(state.window._obGridViews[0].readOnly, true);
+});

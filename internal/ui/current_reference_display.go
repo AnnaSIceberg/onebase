@@ -86,3 +86,71 @@ func (s *Server) currentReferenceDisplayDecisions(ctx context.Context, target *m
 	}
 	return access.FieldDecisions(&viewer, kind, target.Name, target)
 }
+
+// retainPostedTPLabels is only for formEdit, after read authorization and
+// masking, before any client input. Only the stored references of explicitly
+// declared columns contribute labels. Never merge them into Choices.
+func (s *Server) retainPostedTPLabels(ctx context.Context, entity *metadata.Entity, header map[string]string, rows map[string][]map[string]any, labels map[string]map[string][]map[string]any) {
+	if entity.Kind != metadata.KindDocument || header["posted"] != "true" {
+		return
+	}
+	form := pickManagedFormCtx(ctx, entity, "object")
+	if form == nil {
+		return
+	}
+	form.Walk(func(el *metadata.FormElement) bool {
+		tp := formElementTablePart(entity, el)
+		if tp == nil || labels[tp.Name] == nil {
+			return true
+		}
+		for _, col := range el.Children {
+			if col == nil || col.Kind != metadata.FormElementColumn || col.PostedLabelWhen == "" || header[col.PostedLabelWhen] != "true" {
+				continue
+			}
+			for _, f := range tp.Fields {
+				if f.RefEntity == "" || metadata.IsSystemRefTarget(f.RefEntity) || (col.DataPath != f.Name && col.DataPath != "Объект."+tp.Name+"."+f.Name) {
+					continue
+				}
+				if target := s.reg.GetEntity(f.RefEntity); target != nil {
+					opts := labels[tp.Name]
+					opts[f.Name] = s.appendPostedLabels(ctx, target, opts[f.Name], selectedTPRefIDs(s.tablePartDisplayRows(ctx, entity, *tp, rows[tp.Name]), f.Name))
+				}
+			}
+		}
+		return true
+	})
+}
+
+func (s *Server) appendPostedLabels(ctx context.Context, target *metadata.Entity, options []map[string]any, selected []string) []map[string]any {
+	seen := make(map[uuid.UUID]bool)
+	for _, opt := range options {
+		if id, err := uuid.Parse(refValueString(opt["id"])); err == nil {
+			seen[id] = true
+		}
+	}
+	var ids []uuid.UUID
+	for _, raw := range selected {
+		if id, err := uuid.Parse(raw); err == nil && id != uuid.Nil && !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return options
+	}
+	decisions := s.currentReferenceDisplayDecisions(ctx, target)
+	for start := 0; start < len(ids); start += refLabelBatchSize {
+		batch := ids[start:min(start+refLabelBatchSize, len(ids))]
+		values, err := s.store.GetFieldsByIDs(ctx, target, batch, displayField(target))
+		if err != nil {
+			continue
+		}
+		for _, id := range batch {
+			if row := values[id.String()]; row != nil {
+				s.maskRecordWithDecisions(decisions, row)
+				options = append(options, map[string]any{"id": id.String(), "_label": firstStringField(row, target), "_posted_label": true})
+			}
+		}
+	}
+	return options
+}

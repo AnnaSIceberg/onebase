@@ -1,6 +1,7 @@
 package report
 
 import (
+	"context"
 	"testing"
 
 	"github.com/ivantit66/onebase/internal/auth"
@@ -64,5 +65,52 @@ func TestRenderedQuerySourceReadIsLimitedToOutput(t *testing.T) {
 				t.Fatalf("raw source denial %q, want Deposits", got)
 			}
 		})
+	}
+}
+
+func TestFixedQueryScopeRequiresReportAndSourcePermission(t *testing.T) {
+	rep := &Report{
+		Name:                                "Statement",
+		Params:                              []Param{{Name: "AssignedOnly", Type: "bool", Context: &ParamContext{User: "fixed_query_scope_exception"}}},
+		FixedQueryReadWithoutMandatoryScope: map[string][]string{"Keeper": {"register:Lots"}},
+	}
+	run := map[string][]string{"Statement": {"run"}}
+	read := map[string][]string{"Lots": {"read"}, "Reserves": {"read"}}
+	for _, tc := range []struct {
+		name, role         string
+		reports, registers map[string][]string
+		want               bool
+	}{
+		{"allowed", "Keeper", run, read, true},
+		{"wrong role", "Other", run, read, false},
+		{"without run", "Keeper", nil, read, false},
+		{"without source read", "Keeper", run, nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			user := &auth.User{Roles: []*auth.Role{{Name: tc.role, Permissions: auth.Permission{Reports: tc.reports, Registers: tc.registers}}}}
+			ctx := auth.ContextWithUser(context.Background(), user)
+			sources := rep.fixedQueryScopeExceptions(user)
+			if sources["register:lots"] != tc.want || sources["register:reserves"] {
+				t.Fatalf("unexpected exception sources: %#v", sources)
+			}
+			bound, err := ResolveContextParams(ctx, rep, map[string]any{"assignedonly": !tc.want}, nil, nil)
+			if err != nil || len(bound) != 1 || bound["AssignedOnly"] != tc.want {
+				t.Fatalf("unexpected trusted scope: %#v, %v", bound, err)
+			}
+		})
+	}
+	noGuard := *rep
+	noGuard.Params = nil
+	if err := ValidateContextParams(&noGuard, nil); err == nil {
+		t.Fatal("configured scope exception accepted without a trusted binding")
+	}
+	external := *rep
+	external.External = true
+	user := &auth.User{Roles: []*auth.Role{{Name: "Keeper", Permissions: auth.Permission{Reports: run, Registers: read}}}}
+	if len(noGuard.fixedQueryScopeExceptions(user)) != 0 {
+		t.Fatal("report without a trusted binding obtained a query exception")
+	}
+	if len(external.fixedQueryScopeExceptions(user)) != 0 {
+		t.Fatal("external report obtained a fixed query exception")
 	}
 }

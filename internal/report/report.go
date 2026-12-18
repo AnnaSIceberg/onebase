@@ -107,7 +107,7 @@ type Report struct {
 	calendarLocation *time.Location
 	FormPeriod       *FormPeriod       `yaml:"form_period,omitempty"`
 	FormHideVariants bool              `yaml:"form_hide_variants,omitempty"`
-	FormInlineSheets  bool              `yaml:"form_inline_sheets,omitempty"`
+	FormInlineSheets bool              `yaml:"form_inline_sheets,omitempty"`
 	FormActions      *FormActions      `yaml:"form_actions,omitempty"`
 	Name             string            `yaml:"name"`
 	Title            string            `yaml:"title"`
@@ -134,6 +134,8 @@ type Report struct {
 	// FixedQuerySourceRead grants access to explicitly named sources of the
 	// built-in report query, including separately named table parts.
 	FixedQuerySourceRead map[string][]string `yaml:"fixed_query_source_read,omitempty"`
+	// Only the built-in query with a server-bound scope guard can use these sources.
+	FixedQueryReadWithoutMandatoryScope map[string][]string `yaml:"fixed_query_read_without_mandatory_scope,omitempty"`
 	// FixedQueryCatalogScopeExceptions names readable catalogs whose mandatory
 	// scope is omitted only while compiling the built-in report's base query.
 	FixedQueryCatalogScopeExceptions map[string][]string `yaml:"fixed_query_catalog_scope_exceptions,omitempty"`
@@ -255,8 +257,12 @@ func (r *Report) WithVariantRenderer(name string) *Report {
 
 // Composition описывает настройки компоновки данных отчёта.
 type Composition struct {
-	Groupings      []string   `yaml:"groupings"`
-	GroupingLevels [][]string `yaml:"-" json:",omitempty"`
+	// GroupRowNumber numbers displayed detail rows within each final group.
+	GroupRowNumber bool `yaml:"group_row_number,omitempty"`
+	// GeneratedHeading is the optional report caption with the author and generation time.
+	GeneratedHeading string     `yaml:"generated_heading,omitempty"`
+	Groupings        []string   `yaml:"groupings"`
+	GroupingLevels   [][]string `yaml:"-" json:",omitempty"`
 	// GroupingKeys contains internal projections used solely as row group identities.
 	GroupingKeys map[string]string `yaml:"grouping_keys,omitempty" json:"-"`
 	// GroupingOrder supplies typed ranks when a grouping is a text projection.

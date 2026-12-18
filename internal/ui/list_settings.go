@@ -144,8 +144,8 @@ func (s *Server) extraListColumnAllowed(r *http.Request, f metadata.Field) bool 
 func (s *Server) listColumnsForRequest(r *http.Request, e *metadata.Entity, st *ListUserSettings) ([]listColumnUI, map[string]bool) {
 	base := resolveListColumns(e)
 	excluded := s.listColumnPolicy(r.Context(), e)
-	if st == nil {
-		return mergeListSettingsColumns(base, nil, nil, excluded), excluded
+	if st == nil || s.uiConfigForRequest(r).DisableExtraListColumns {
+		return mergeListSettingsColumns(base, nil, st, excluded), excluded
 	}
 	baseFields := make(map[string]bool, len(base))
 	for _, f := range base {
@@ -234,10 +234,12 @@ func (s *Server) listSettingsFields(w http.ResponseWriter, r *http.Request) {
 		Label string `json:"label"`
 	}
 	fields := make([]option, 0)
-	lang := s.resolveLang(r)
-	for _, f := range e.Fields {
-		if !excluded[strings.ToLower(f.Name)] && s.extraListColumnAllowed(r, f) {
-			fields = append(fields, option{Name: f.Name, Label: f.DisplayName(lang)})
+	if !s.uiConfigForRequest(r).DisableExtraListColumns {
+		lang := s.resolveLang(r)
+		for _, f := range e.Fields {
+			if !excluded[strings.ToLower(f.Name)] && s.extraListColumnAllowed(r, f) {
+				fields = append(fields, option{Name: f.Name, Label: f.DisplayName(lang)})
+			}
 		}
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")

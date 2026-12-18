@@ -53,7 +53,7 @@ func ValidateParamChoices(rep *Report, entities []*metadata.Entity) error {
 		if p.ChoiceMultiple && (p.FormReferenceChoice != "" || p.SaveInPreset || p.Context != nil || p.DefaultIfUserCard != nil) {
 			return fmt.Errorf("parameter %s: choice_multiple requires an independent catalog parameter", p.Name)
 		}
-		if len(p.ChoiceFilter) == 0 && p.ChoiceLabelSuffix == "" && !p.ChoiceMultiple && p.ChoiceOrderBy == "" {
+		if len(p.ChoiceFilter) == 0 && p.ChoiceLabelSuffix == "" && !p.ChoiceMultiple && p.ChoiceOrderBy == "" && p.ChoiceQuery == "" && len(p.ChoiceQueryParams) == 0 {
 			continue
 		}
 		if !strings.HasPrefix(p.Type, "reference:") {
@@ -64,8 +64,8 @@ func ValidateParamChoices(rep *Report, entities []*metadata.Entity) error {
 			return fmt.Errorf("parameter %s: choice target must be a catalog", p.Name)
 		}
 		if p.ChoiceQuery != "" || len(p.ChoiceQueryParams) > 0 {
-			if rep.External || !p.ChoiceMultiple || strings.TrimSpace(p.ChoiceQuery) == "" {
-				return fmt.Errorf("parameter %s: choice_query requires a project multiple catalog parameter", p.Name)
+			if rep.External || p.Context != nil || p.FormReferenceChoice != "" || strings.TrimSpace(p.ChoiceQuery) == "" {
+				return fmt.Errorf("parameter %s: choice_query requires a project catalog parameter", p.Name)
 			}
 			seenSources := map[string]bool{}
 			for _, name := range p.ChoiceQueryParams {

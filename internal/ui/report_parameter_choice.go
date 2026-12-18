@@ -345,7 +345,7 @@ func (s *Server) validateReportChoiceValues(ctx context.Context, rep *reportpkg.
 		return err
 	}
 	for _, p := range rep.Params {
-		if len(p.ChoiceFilter) == 0 && p.FormReferenceChoice == "" && !p.ChoiceMultiple {
+		if len(p.ChoiceFilter) == 0 && p.FormReferenceChoice == "" && !p.ChoiceMultiple && p.ChoiceQuery == "" {
 			continue
 		}
 		target := s.reg.GetEntity(strings.TrimPrefix(p.Type, "reference:"))

@@ -512,6 +512,8 @@ type FormElement struct {
 	// ChoicePreserveValue keeps a table cell's current value across choice refreshes.
 	// The filter still restricts the available options. Write validation belongs to the object.
 	ChoicePreserveValue bool `yaml:"choice_preserve_value,omitempty"`
+	// PostedLabelWhen names the saved document flag permitting display of this stored reference label.
+	PostedLabelWhen string `yaml:"posted_label_when,omitempty"`
 	// KPIChoice is an explicit managed KPI processor extension; ordinary forms
 	// retain the existing empty-source semantics of choice_filter.
 	KPIChoice *FormKPIChoice `yaml:"kpi_choice,omitempty"`

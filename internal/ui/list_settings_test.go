@@ -110,6 +110,41 @@ func TestListSettingsAdditionalFieldsThroughHTTP(t *testing.T) {
 				t.Fatalf("export exposed restricted value: %v", row)
 			}
 		}
+		// A previously saved extra column cannot be restored by a stale tab.
+		s.cfg.UIEnhancements = true
+		s.cfg.DisableExtraListColumns = true
+		s.cfg.UIExceptRoles = []string{"Operator"}
+		checkBase := func() {
+			t.Helper()
+			body := request(http.MethodGet, "", nil).Body.String()
+			if !strings.Contains(body, "data-ob-ls-before-submit") || strings.Contains(body, "data-ob-ls-fields") ||
+				strings.Contains(body, "data-ob-ls-select") || strings.Contains(body, "master-manager") {
+				t.Fatal("only the standard list layout controls should remain")
+			}
+			resp := request(http.MethodGet, "/list-settings/fields", nil)
+			if resp.Code != http.StatusOK || strings.TrimSpace(resp.Body.String()) != "[]" {
+				t.Fatalf("unexpected fields: %d %s", resp.Code, resp.Body.String())
+			}
+		}
+		checkBase()
+		if resp := request(http.MethodPost, "/list-settings/save", prefs); resp.Code != http.StatusSeeOther {
+			t.Fatal(resp.Code)
+		}
+		checkBase()
+		sheet, err := excelize.OpenReader(bytes.NewReader(request(http.MethodGet, "/excel", nil).Body.Bytes()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer sheet.Close()
+		baseRows, err := sheet.GetRows(sheet.GetSheetName(0))
+		if err != nil || len(baseRows) == 0 || strings.Join(baseRows[0], ",") != "Caption" {
+			t.Fatalf("base columns: %v %v", err, baseRows)
+		}
+		user.Roles = append(user.Roles, &auth.Role{Name: "Operator"})
+		if !strings.Contains(request(http.MethodGet, "", nil).Body.String(), "data-ob-ls-fields") ||
+			!strings.Contains(request(http.MethodGet, "/list-settings/fields", nil).Body.String(), "Master") {
+			t.Fatal("excepted role must retain its picker")
+		}
 	})
 }
 

@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -662,6 +663,7 @@ func (s *Server) runReport(w http.ResponseWriter, r *http.Request, rep *reportpk
 		s.render(w, r, "page-report", map[string]any{
 			"Report":             rep,
 			"ReportRowCount":     rowCount,
+			"GeneratedHeading":   reportHeading(auth.UserFromContext(opCtx), comp, time.Now().In(presentation.location())),
 			"ComposedHTML":       renderComposedTablePresented(res, comp, presentation, drilldowns),
 			"Capped":             res.Capped,
 			"ComposeWarnings":    res.Warnings,
@@ -942,7 +944,19 @@ func (s *Server) writeReportExportError(w http.ResponseWriter, r *http.Request, 
 	http.Error(w, "report export error: "+s.errText(r, err), http.StatusInternalServerError)
 }
 
+func reportHeading(user *auth.User, spec *reportpkg.Composition, at time.Time) string {
+	if spec.GeneratedHeading == "" || user == nil {
+		return ""
+	}
+	name := strings.TrimSpace(user.FullName)
+	if name == "" {
+		name = user.Login
+	}
+	return fmt.Sprintf("%s · Автор %s · Дата формирования %s", spec.GeneratedHeading, name, at.Format("02.01.2006 15:04:05"))
+}
+
 type reportExportStats struct {
+	heading     string
 	rows        int
 	truncated   bool
 	attrs       []slog.Attr
@@ -953,6 +967,7 @@ type reportExportStats struct {
 
 func (stats reportExportStats) excelPresentation(columns int) excel.ListPresentation {
 	return excel.ListPresentation{
+		Heading:         stats.heading,
 		ColumnAlignment: stats.measureAlignment(columns),
 		WrapText:        stats.composition != nil || stats.keepWords,
 		KeepWords:       stats.keepWords,
@@ -974,6 +989,7 @@ func reportExportOpStatus(ctx context.Context, err error) string {
 func (s *Server) reportExportRows(ctx context.Context, r *http.Request, rep *reportpkg.Report, settings *reportpkg.UserReportSettings, variant string, stats *reportExportStats) (headers []string, rows [][]any, err error) {
 	if stats != nil {
 		stats.rowStyles = nil
+		stats.heading = ""
 		stats.keepWords = !s.legacyEntityUI(r)
 	}
 	comp := effectiveComposition(rep, settings)
@@ -1050,8 +1066,10 @@ func (s *Server) reportExportRows(ctx context.Context, r *http.Request, rep *rep
 		if cerr != nil {
 			return nil, nil, newReportExportError(http.StatusInternalServerError, "compose error", cerr)
 		}
-		h, xr, styles := composedRowsPresented(res, comp, s.compositionPresentation(rep, comp, &compiled, s.resolveLang(r)))
+		presentation := s.compositionPresentation(rep, comp, &compiled, s.resolveLang(r))
+		h, xr, styles := composedRowsPresented(res, comp, presentation)
 		if stats != nil {
+			stats.heading = reportHeading(auth.UserFromContext(ctx), comp, time.Now().In(presentation.location()))
 			stats.rowStyles = styles
 		}
 		return h, xr, nil

@@ -2157,6 +2157,7 @@ func (s *Server) formEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tpRefOpts, _ := s.loadTPReferenceData(r.Context(), entity, tpRows, vals)
+	s.retainPostedTPLabels(r.Context(), entity, vals, tpRows, tpRefOpts.Labels)
 
 	editUser := auth.UserFromContext(r.Context())
 	editIsAdmin := editUser == nil || editUser.IsAdmin

@@ -41,6 +41,7 @@ var rowColorRE = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 // ListPresentation optionally keeps report text in its cell and applies
 // column alignment to formatted values, including numbers stored as text.
 type ListPresentation struct {
+	Heading         string
 	ColumnAlignment map[int]string
 	WrapText        bool
 	KeepWords       bool
@@ -215,8 +216,12 @@ func writeList(w io.Writer, cols []string, rows [][]any, rowStyles []RowStyle, l
 			return err
 		}
 	}
+	headerRow := 1
+	if layout.Heading != "" {
+		headerRow++
+	}
 	if err := sw.SetPanes(&excelize.Panes{
-		Freeze: true, YSplit: 1, TopLeftCell: "A2", ActivePane: "bottomLeft",
+		Freeze: true, YSplit: headerRow, TopLeftCell: fmt.Sprintf("A%d", headerRow+1), ActivePane: "bottomLeft",
 	}); err != nil {
 		return err
 	}
@@ -233,7 +238,21 @@ func writeList(w io.Writer, cols []string, rows [][]any, rowStyles []RowStyle, l
 	for i, col := range cols {
 		header[i] = excelize.Cell{StyleID: headerStyle, Value: col}
 	}
-	if err := sw.SetRow("A1", header, headerOpts); err != nil {
+	if layout.Heading != "" {
+		if len(cols) > 1 {
+			end, err := excelize.CoordinatesToCellName(len(cols), 1)
+			if err != nil {
+				return err
+			}
+			if err := sw.MergeCell("A1", end); err != nil {
+				return err
+			}
+		}
+		if err := sw.SetRow("A1", []any{excelize.Cell{StyleID: boldStyle, Value: layout.Heading}}, excelize.RowOpts{Height: 36}); err != nil {
+			return err
+		}
+	}
+	if err := sw.SetRow(fmt.Sprintf("A%d", headerRow), header, headerOpts); err != nil {
 		return err
 	}
 
@@ -274,7 +293,7 @@ func writeList(w io.Writer, cols []string, rows [][]any, rowStyles []RowStyle, l
 			}
 			cells[ci] = excelize.Cell{StyleID: style, Value: value}
 		}
-		cellRef, _ := excelize.CoordinatesToCellName(1, ri+2)
+		cellRef, _ := excelize.CoordinatesToCellName(1, ri+headerRow+1)
 		if err := sw.SetRow(cellRef, cells, dataOpts); err != nil {
 			return err
 		}

@@ -64,24 +64,25 @@ type Config struct {
 	Logo                    string // path to logo file (png/svg/jpg)
 	// CompactLists — app.yaml ui.list_density: compact: плотные списки и
 	// виджеты-списки (класс ob-compact-lists на <body>).
-	CompactLists        bool
-	HideListDetailPanel bool
-	HideListRowActions  bool
-	HideAttachments     bool
-	UIEnhancements      bool
-	UIRoles             []string
-	HideHomeNavigation  bool
-	NavigationByType    bool
-	CompactHeader       bool
-	UIExceptRoles       []string
-	DefaultFormDensity  string
-	Mailer              *mailer.Mailer
-	MaxFileSizeMB       int      // 0 = use default 50
-	AllowedTypes        []string // attachments.allowed_types (расширения); пусто = без ограничений
-	DemoMode            bool
-	DemoMessage         string
-	Lang                string       // base language from config
-	Bundle              *i18n.Bundle // translations
+	CompactLists            bool
+	DisableExtraListColumns bool
+	HideListDetailPanel     bool
+	HideListRowActions      bool
+	HideAttachments         bool
+	UIEnhancements          bool
+	UIRoles                 []string
+	HideHomeNavigation      bool
+	NavigationByType        bool
+	CompactHeader           bool
+	UIExceptRoles           []string
+	DefaultFormDensity      string
+	Mailer                  *mailer.Mailer
+	MaxFileSizeMB           int      // 0 = use default 50
+	AllowedTypes            []string // attachments.allowed_types (расширения); пусто = без ограничений
+	DemoMode                bool
+	DemoMessage             string
+	Lang                    string       // base language from config
+	Bundle                  *i18n.Bundle // translations
 	// DebugToken — общий секрет для debug API. Пустой → debug-маршруты не
 	// монтируются (см. api.New). Непустой → каждый запрос к /debug/global/*
 	// должен нести его в заголовке X-OneBase-Debug-Token.
@@ -661,6 +662,7 @@ func (s *Server) Mount(r chi.Router) {
 	r.Get("/ui/{kind}/{entity}/{id}/attachments", s.attachmentsList)
 	r.Post("/ui/{kind}/{entity}/{id}/attachments", s.attachmentUpload)
 	r.Get("/ui/attachments/{aid}/download", s.attachmentDownload)
+	r.Post("/ui/attachments/{aid}/playback", s.attachmentPlayback)
 	r.Post("/ui/attachments/{aid}/delete", s.attachmentDelete)
 
 	// Поле типа image: загрузка картинки (в контексте сущности, право write) и

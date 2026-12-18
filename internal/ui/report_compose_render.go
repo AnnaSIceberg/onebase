@@ -64,7 +64,7 @@ func renderComposedTablePresented(res *compose.Result, spec *report.Composition,
 // Flat details need no group/indent column. An explicitly configured drilldown
 // still needs its own cell, and grouped/aggregate-only layouts keep their labels.
 func composedLabelColumn(spec *report.Composition) bool {
-	return len(spec.Groupings) > 0 || !spec.Detail || (spec.DetailLink != "" && spec.DetailEntity != "")
+	return spec.GroupRowNumber || len(spec.Groupings) > 0 || !spec.Detail || (spec.DetailLink != "" && spec.DetailEntity != "")
 }
 
 // collapseLevel читает начальное состояние групп из компоновки (issue #575):
@@ -171,23 +171,27 @@ func (h *htmlComposeSink) group(g *compose.Group, level int, path string) {
 	h.b.WriteString(`</tr>`)
 }
 
-func (h *htmlComposeSink) detail(d compose.DetailRow, level int, path string) {
+func (h *htmlComposeSink) detail(d compose.DetailRow, level int, path string, ordinal int) {
 	rowStyle := joinStyles(cssOf(d.Styles[""]), h.hiddenStyle(level))
 	fmt.Fprintf(h.b, `<tr class="det" data-parent="%s" style="%s">`, html.EscapeString(path), html.EscapeString(rowStyle))
 	// Первая ячейка: ссылка-расшифровка на исходный документ (если настроено).
 	// Ссылка строится только когда заданы DetailLink, DetailEntity и значение поля
 	// непустое. Без DetailEntity переход бессмыслен — выводим пустую ячейку.
 	if composedLabelColumn(h.spec) {
+		number := ""
+		if h.spec.GroupRowNumber {
+			number = strconv.Itoa(ordinal)
+		}
 		linked := false
 		if h.spec.DetailLink != "" && h.spec.DetailEntity != "" {
 			if v := fmtVal(d.Values[h.spec.DetailLink]); v != "" {
 				href := "/ui/document/" + url.PathEscape(h.spec.DetailEntity) + "/" + url.PathEscape(v)
-				fmt.Fprintf(h.b, `<td style="padding-left:%dpx">%s</td>`, 8+level*18, reportReferenceLink(href, "→", h.drilldowns != nil && h.drilldowns.doubleClick))
+				fmt.Fprintf(h.b, `<td style="padding-left:%dpx">%s</td>`, 8+level*18, reportReferenceLink(href, number+"→", h.drilldowns != nil && h.drilldowns.doubleClick))
 				linked = true
 			}
 		}
 		if !linked {
-			fmt.Fprintf(h.b, `<td style="padding-left:%dpx"></td>`, 8+level*18)
+			fmt.Fprintf(h.b, `<td style="padding-left:%dpx">%s</td>`, 8+level*18, number)
 		}
 	}
 	h.detailFieldCells(&d)

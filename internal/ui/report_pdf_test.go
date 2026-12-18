@@ -47,6 +47,28 @@ func TestBuildReportSheet_StructureAndPDF(t *testing.T) {
 	}
 }
 
+func TestBuildReportSheetGeneratedHeading(t *testing.T) {
+	const title = "Прежний заголовок"
+	const heading = "Заявки без звонков мастеров · Автор Анна · Дата формирования 18.12.2026 03:10:01"
+	for _, tc := range []struct{ title, heading, want string }{
+		{title, heading, heading},
+		{"", heading, heading},
+		{title, "", title},
+	} {
+		stats := reportExportStats{heading: tc.heading, keepWords: true}
+		doc := buildReportSheet(tc.title, []string{"Направление / №", "Заявка"}, [][]any{{1, "Q001"}}, stats)
+		if c := doc.GetCell(0, 0); c == nil || c.Text != tc.want {
+			t.Fatalf("heading: got %+v, want %q", c, tc.want)
+		}
+		if tc.heading != "" && doc.GetCell(0, 0).ColSpan != 2 {
+			t.Error("generated heading must span both columns")
+		}
+		if c := doc.GetCell(3, 1); c == nil || c.Text != "Q001" {
+			t.Errorf("detail displaced: %+v", c)
+		}
+	}
+}
+
 func TestComposedReportPDFGridFollowsAppearance(t *testing.T) {
 	for _, tc := range []struct{ lines, border, bottom, right string }{
 		{"", "thin", "", ""},

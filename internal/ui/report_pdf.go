@@ -43,7 +43,11 @@ func buildReportSheet(title string, headers []string, rows [][]any, presentation
 		}
 	}
 
-	// Заголовок отчёта над таблицей — на всю ширину, без рамки.
+	if output.heading != "" {
+		title = output.heading
+	}
+
+	// Для расширенной шапки используем всю ширину таблицы.
 	if title != "" && len(headers) > 0 {
 		c := doc.GetOrCreateCell(0, 0)
 		c.Text = title
@@ -51,8 +55,8 @@ func buildReportSheet(title string, headers []string, rows [][]any, presentation
 		c.FontSize = 13
 		c.Align = "left"
 		c.Border = "none"
-		if len(headers) > 1 {
-			doc.Merge(0, 0, 0, len(headers)-1)
+		if output.heading != "" && len(headers) > 1 {
+			c.ColSpan = len(headers)
 		}
 		headerRow = 2 // строка 1 — отступ между заголовком и шапкой таблицы
 	}

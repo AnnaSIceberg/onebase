@@ -59,3 +59,21 @@ test('event path applies reference options before table-part rows', () => {
   const rows = source.indexOf('window.applyTableParts(data.tableparts);', options);
   assert.ok(options >= 0 && rows > options, 'tpRefOptions применяются после строк или не применяются вовсе');
 });
+
+test('posted display labels survive a picker refresh without entering the editor', () => {
+  const saved = {id: 'receipt', _label: 'Квитанция', _posted_label: true};
+  const labels = {Деталь: [saved]};
+  const choices = {Деталь: []};
+  window._tpRefOpts = {Детали: labels};
+  window._tpRefChoices = {Детали: choices};
+  window._obGridViews = [];
+  window._obGrids = {};
+  const cols = buildColumns([{id: 'Деталь', name: 'Деталь', ref: 'Товары'}], labels, {}, {}, choices);
+  const event = {Детали: {Деталь: [{id: 'item', _label: 'Деталь'}]}};
+  window.obManagedApplyTablePartRefOptions(event, event);
+  assert.match(cols[0].formatter(0, 0, 'receipt'), /Квитанция/);
+  assert.deepEqual(choices.Деталь, [{id: 'item', _label: 'Деталь'}]);
+  assert.equal(event.Детали.Деталь.length, 1);
+  window.obManagedApplyTablePartRefOptions({Детали: {}}, {Детали: {}});
+  assert.equal(labels.Деталь.length, 0);
+});

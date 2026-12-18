@@ -69,13 +69,13 @@ func (r *Report) deniedScopedQuerySource(user *auth.User, sources []query.Source
 	return ""
 }
 
-// FixedQueryCatalogContext lets a trusted base query read related catalog labels.
+// FixedQueryCatalogContext applies the trusted base query’s catalog and guarded source rules.
 // Only the query compilation receives the context. Catalog read permission, role
 // row policy and field masking still apply.
 func (r *Report) FixedQueryCatalogContext(ctx context.Context, variant string) context.Context {
 	user := auth.UserFromContext(ctx)
 	if r.External || r.WithVariantRenderer(variant).ResultProc != "" || strings.TrimSpace(r.Query) == "" ||
-		len(r.FixedQueryCatalogScopeExceptions) == 0 || user == nil || user.IsAdmin || !user.Has("report", r.Name, "run") {
+		(len(r.FixedQueryCatalogScopeExceptions) == 0 && len(r.FixedQueryReadWithoutMandatoryScope) == 0) || user == nil || user.IsAdmin || !user.Has("report", r.Name, "run") {
 		return ctx
 	}
 	for _, item := range r.Variants {
@@ -83,7 +83,10 @@ func (r *Report) FixedQueryCatalogContext(ctx context.Context, variant string) c
 			return ctx
 		}
 	}
-	sources := make(map[string]bool)
+	sources := r.fixedQueryScopeExceptions(user)
+	if sources == nil {
+		sources = make(map[string]bool)
+	}
 	for role, catalogs := range r.FixedQueryCatalogScopeExceptions {
 		if !user.HasAnyRole([]string{role}) {
 			continue
@@ -105,4 +108,36 @@ func (r *Report) InternalQueryFields() []string {
 		return nil
 	}
 	return r.FixedQueryInternalFields
+}
+
+func (r *Report) fixedQueryScopeExceptions(user *auth.User) map[string]bool {
+	if r.External || user == nil || user.IsAdmin || len(r.FixedQueryReadWithoutMandatoryScope) == 0 || !user.Has("report", r.Name, "run") || !r.hasFixedQueryScopeGuard() {
+		return nil
+	}
+	var sources map[string]bool
+	for role, entries := range r.FixedQueryReadWithoutMandatoryScope {
+		if !user.HasAnyRole([]string{role}) {
+			continue
+		}
+		for _, entry := range entries {
+			kind, name, ok := strings.Cut(strings.TrimSpace(entry), ":")
+			if !ok || !user.Has(kind, name, "read") {
+				continue
+			}
+			if sources == nil {
+				sources = make(map[string]bool)
+			}
+			sources[strings.ToLower(kind+":"+name)] = true
+		}
+	}
+	return sources
+}
+
+func (r *Report) hasFixedQueryScopeGuard() bool {
+	for _, p := range r.Params {
+		if p.Context != nil && p.Context.User == "fixed_query_scope_exception" && p.Type == "bool" {
+			return true
+		}
+	}
+	return false
 }
