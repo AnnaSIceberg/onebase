@@ -20,11 +20,11 @@ type playbackContextKey struct{}
 // Only the stored owner is passed to the configured application callback.
 func (s *Server) attachmentPlayback(w http.ResponseWriter, r *http.Request) {
 	aid, err := uuid.Parse(chi.URLParam(r, "aid"))
-	var event struct{ DurationMS, PlayedMS int64 }
+	var event struct{ DurationMS, PlayedMS, MaxPositionMS int64 }
 	body := http.MaxBytesReader(w, r.Body, 512)
 	dec := json.NewDecoder(body)
 	dec.DisallowUnknownFields()
-	if err != nil || r.Header.Get("Content-Type") != "application/json" || dec.Decode(&event) != nil || event.DurationMS < 0 || event.DurationMS > 86400000 || event.PlayedMS <= 0 || event.PlayedMS > event.DurationMS {
+	if err != nil || r.Header.Get("Content-Type") != "application/json" || dec.Decode(&event) != nil || event.DurationMS < 0 || event.DurationMS > 86400000 || event.PlayedMS <= 0 || event.PlayedMS > event.DurationMS || event.MaxPositionMS < 0 || event.MaxPositionMS > event.DurationMS {
 		http.Error(w, "invalid playback", 400)
 		return
 	}
@@ -46,7 +46,7 @@ func (s *Server) attachmentPlayback(w http.ResponseWriter, r *http.Request) {
 	closeRead("audio", f)
 	module, name, ok := strings.Cut(entity.AttachmentPlaybackHook, ".")
 	proc := s.reg.GetModuleNamespacedProc(module, name)
-	if !ok || proc == nil || !proc.Export || len(proc.Params) != 3 {
+	if !ok || proc == nil || !proc.Export || (len(proc.Params) != 3 && len(proc.Params) != 4) {
 		http.Error(w, "invalid hook", 500)
 		return
 	}
@@ -59,7 +59,13 @@ func (s *Server) attachmentPlayback(w http.ResponseWriter, r *http.Request) {
 	profile.MaxWallClock = 5 * time.Second
 	owner := &interpreter.Ref{Type: att.OwnerName, Kind: metadata.Kind(att.OwnerKind), UUID: att.OwnerID.String()}
 	duration, played := playbackSeconds(event.DurationMS, event.PlayedMS)
-	result, err := s.interp.CallSandboxed(proc, nil, []any{owner, float64(duration), float64(played)}, profile, vars)
+	args := []any{owner, float64(duration), float64(played)}
+	if len(proc.Params) == 4 {
+		// Older players only report coverage. It is a lower bound on the furthest played point.
+		position := max(event.MaxPositionMS, event.PlayedMS)
+		args = append(args, float64(roundedPlaybackSeconds(position)))
+	}
+	result, err := s.interp.CallSandboxed(proc, nil, args, profile, vars)
 	if err = finishDSLExecution(state, err); err != nil || result != true {
 		uiLog().Warn("playback hook failed", "hook", entity.AttachmentPlaybackHook, "error", err)
 		http.Error(w, "playback rejected", 403)
@@ -68,8 +74,11 @@ func (s *Server) attachmentPlayback(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
+// VLC reports length and position rounded to the nearest second.
+func roundedPlaybackSeconds(ms int64) int64 { return (ms + 500) / 1000 }
+
 func playbackSeconds(durationMS, playedMS int64) (int64, int64) {
-	duration, played := durationMS/1000, playedMS/1000
+	duration, played := roundedPlaybackSeconds(durationMS), playedMS/1000
 	if duration == 0 {
 		return 0, 0
 	}

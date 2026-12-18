@@ -9359,7 +9359,8 @@ obReady(function () {
     fetch('/ui/attachments/' + id + '/playback', {
       method: 'POST', credentials: 'same-origin', keepalive: true,
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({DurationMS: duration, PlayedMS: played})
+      body: JSON.stringify({DurationMS: duration, PlayedMS: played,
+        MaxPositionMS: Math.min(duration, Math.round(ranges.end(ranges.length - 1) * 1000))})
     }).catch(function () {});
   }
   document.addEventListener('playing', function (e) {
