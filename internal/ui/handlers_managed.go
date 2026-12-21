@@ -190,6 +190,22 @@ func (s *Server) renderEntityForm(w http.ResponseWriter, r *http.Request, kind s
 	}
 	if managed != nil {
 		data["Form"] = managed
+		if kind == "object" {
+			user := auth.UserFromContext(r.Context())
+			if ok := managed.Actions["ok"]; ok != nil {
+				data["ShowDisabledOK"] = ok.ShowDisabled
+				data["HideFooterOK"] = !auth.RoleScopeMatches(user, nil, ok.ExceptRoles, false)
+			}
+			if closeAction := managed.Actions["close"]; closeAction != nil {
+				hidden := !auth.RoleScopeMatches(user, nil, closeAction.ExceptRoles, false)
+				data["HideFooterClose"] = hidden
+				data["DiscardOnClose"] = closeAction.Discard
+				// Keep the bottom row in view even with the legacy header.
+				if popup, _ := data["IsPopup"].(bool); !popup && closeAction.Discard && !hidden {
+					data["ObjectFormLayout"] = true
+				}
+			}
+		}
 		if !isNew && entity.Kind == metadata.KindDocument && canOpenDocumentHierarchy(r.Context(), managed) {
 			if id, err := uuid.Parse(chi.URLParam(r, "id")); err == nil {
 				data["DocumentHierarchyURL"] = (hierarchyRef{entity: entity.Name, id: id}).url() + "/hierarchy"
