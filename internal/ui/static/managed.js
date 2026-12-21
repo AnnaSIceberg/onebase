@@ -3855,11 +3855,23 @@ async function obFireManagedClick(button) {
   if (singleFlight && button.getAttribute('aria-busy') === 'true') return;
   var table = button.getAttribute('data-ob-fire-tp');
   var params = table ? {_tp: table} : {};
-  if (singleFlight) button.setAttribute('aria-busy', 'true');
+  var waiting;
+  if (singleFlight) {
+    button.setAttribute('aria-busy', 'true');
+    waiting = document.createElement('span');
+    waiting.setAttribute('role', 'status');
+    waiting.textContent = ' ⏳';
+    waiting.title = 'Ожидание ответа';
+    waiting.setAttribute('aria-label', waiting.title);
+    button.appendChild(waiting);
+  }
   try {
     await window.obFire(button.getAttribute('data-ob-fire-click') || '', 'Нажатие', params);
   } finally {
-    if (singleFlight) button.removeAttribute('aria-busy');
+    if (singleFlight) {
+      waiting.remove();
+      button.removeAttribute('aria-busy');
+    }
   }
 }
 
