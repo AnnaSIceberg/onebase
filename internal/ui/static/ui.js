@@ -6691,6 +6691,29 @@ if (typeof document !== 'undefined' && document.addEventListener) {
   document.addEventListener('mousedown', obRefNoListPointer, true);
 }
 
+// После удаления списка второй mousedown двойного щелчка может открыть
+// другой справочник ещё до click. На время двойного щелчка оставляем
+// под указателем небольшую цель, не перекрывая остальную форму.
+function obRefPickerCatchSecondPress(e) {
+  if (e.button !== 0 || !e.detail) return;
+  var hit = document.createElement('div');
+  hit.setAttribute('aria-hidden', 'true');
+  hit.style.cssText = 'position:fixed;z-index:2147483647;width:9px;height:9px;pointer-events:auto;';
+  hit.style.left = (e.clientX - 4) + 'px';
+  hit.style.top = (e.clientY - 4) + 'px';
+  function consume(event) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  hit.addEventListener('mousedown', consume);
+  hit.addEventListener('click', function (event) {
+    consume(event);
+    hit.remove();
+  });
+  document.body.appendChild(hit);
+  setTimeout(function () { hit.remove(); }, 500);
+}
+
 function openRefPicker(selOrId) {
   var sel = (typeof selOrId === 'string') ? document.getElementById(selOrId) : selOrId;
   if (!sel) return;
@@ -7261,7 +7284,11 @@ function openRefPicker(selOrId) {
     if (item.getAttribute('data-rp-folder') === '1' &&
         (item.getAttribute('data-rp-browse-only') === '1' || e.target.closest('[data-rp-disclosure]'))) {
       togglePickerFolder(item);
-    } else if (selectItem(item)) closePicker();
+    } else {
+      if (selectItem(item)) closePicker();
+      // При блокировке поля selectItem сам закрывает список без записи.
+      if (!modal.isConnected) obRefPickerCatchSecondPress(e);
+    }
   });
   var createBtn = document.getElementById('_rp-create');
   if (createBtn) {

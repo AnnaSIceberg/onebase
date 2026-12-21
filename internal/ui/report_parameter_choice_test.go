@@ -76,6 +76,13 @@ func TestReportParameterChoiceHTTPMatrix(t *testing.T) {
 		if item["id"] != d1.String() || item["_label"] != "ЯПервый (Москва)" || len(item) != 2 {
 			t.Fatalf("order/label/public fields: %#v", item)
 		}
+		// The catalog and the report can both request the same suffix.
+		directions.ChoiceLabel = &metadata.ChoiceLabel{SuffixField: "Branch"}
+		double := decode(request(b1.String(), d1.String(), "ЯПервый", 0, nil))
+		if label := double["items"].([]any)[0].(map[string]any)["_label"]; label != "ЯПервый (Москва)" {
+			t.Fatalf("shared catalog/report suffix: %v", label)
+		}
+		directions.ChoiceLabel = nil
 		got = decode(request(b1.String(), d2.String(), "", 1, nil))
 		if got["selected_allowed"] != true || got["items"].([]any)[0].(map[string]any)["id"] != d2.String() {
 			t.Fatalf("pagination: %#v", got)

@@ -114,6 +114,8 @@ func (s *Server) reportChoiceLabels(ctx context.Context, p reportpkg.Param, targ
 	if ref == nil || !s.canCtx(ctx, string(ref.Kind), ref.Name, "read") {
 		return
 	}
+	spec := target.ChoiceLabel
+	sharedSuffix := spec != nil && strings.EqualFold(strings.TrimSpace(spec.SuffixField), f.Name)
 	cache := map[string]string{}
 	for _, row := range rows {
 		idStr := refValueString(recordValueFold(row, f.Name))
@@ -137,7 +139,13 @@ func (s *Server) reportChoiceLabels(ctx context.Context, p reportpkg.Param, targ
 			}
 		}
 		if label != "" {
-			row["_label"] = fmt.Sprint(row["_label"]) + " (" + label + ")"
+			caption := fmt.Sprint(row["_label"])
+			suffix := " (" + label + ")"
+			// A catalog can already have applied this suffix for some roles.
+			if sharedSuffix && strings.HasSuffix(caption, suffix) {
+				continue
+			}
+			row["_label"] = caption + suffix
 		}
 	}
 }

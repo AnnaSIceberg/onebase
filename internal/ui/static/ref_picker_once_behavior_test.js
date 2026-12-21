@@ -90,3 +90,68 @@ test('выбор из открытого окна не меняет поле, к
     assert.equal(closed, true);
   }
 });
+
+test('после выбора защищена только точка щелчка, без перехвата клавиатуры и раскрытия группы', () => {
+  const events = {}, hits = [], timers = [];
+  let choose, accepted = true, closed = 0, expanded = 0;
+  const modal = { isConnected: true };
+  const sandbox = {
+    modal,
+    document: {
+      getElementById() { return { addEventListener(_, fn) { choose = fn; } }; },
+      createElement() {
+        return {
+          style: {}, setAttribute() {},
+          addEventListener(name, fn) { events[name] = fn; },
+          remove() { this.removed = true; },
+        };
+      },
+      body: { appendChild(el) { hits.push(el); } },
+    },
+    setTimeout(fn, ms) { timers.push({ fn, ms }); },
+    selectItem() { return accepted; },
+    closePicker() { closed++; modal.isConnected = false; },
+    togglePickerFolder() { expanded++; },
+  };
+  vm.runInNewContext(slice(ui, 'function obRefPickerCatchSecondPress(', 'function openRefPicker(') +
+    slice(ui, "document.getElementById('_rp-list').addEventListener('click'", 'var createBtn ='), sandbox);
+  function pick(detail, folder = false) {
+    modal.isConnected = true;
+    const item = { getAttribute() { return folder ? '1' : null; } };
+    choose({ button: 0, detail, clientX: 24, clientY: 41,
+      target: { closest(sel) { return sel === '._rp-item' ? item : null; } } });
+  }
+  pick(1, true);
+  pick(0);
+  accepted = false;
+  pick(1);
+  assert.equal(expanded, 1);
+  assert.equal(closed, 1);
+  assert.equal(hits.length, 0);
+  accepted = true;
+  pick(1);
+  assert.equal(closed, 2);
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].style.left, '20px');
+  assert.equal(hits[0].style.top, '37px');
+  assert.match(hits[0].style.cssText, /width:9px;height:9px/);
+  let prevented = 0, stopped = 0;
+  const second = { preventDefault() { prevented++; }, stopPropagation() { stopped++; } };
+  events.mousedown(second);
+  events.click(second);
+  assert.equal(prevented, 2);
+  assert.equal(stopped, 2);
+  assert.equal(hits[0].removed, true);
+  pick(1);
+  assert.equal(timers[1].ms, 500);
+  timers[1].fn();
+  assert.equal(hits[1].removed, true);
+
+  // Ответ управляемой формы заблокировал поле. selectItem закрывает
+  // список самостоятельно и отклоняет запись.
+  sandbox.selectItem = () => { sandbox.closePicker(); return false; };
+  pick(1);
+  assert.equal(closed, 4);
+  assert.equal(hits.length, 3);
+  assert.equal(modal.isConnected, false);
+});
