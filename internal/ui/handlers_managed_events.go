@@ -150,6 +150,20 @@ const (
 	managedSaveHook              = "hook"
 )
 
+// An image handler can append a photo through Ref.GetObject rather than ThisObject.
+// Only the immediate successor committed by this event can advance the form.
+// Reading the latest version here would also accept somebody else's intervening edit.
+func observeImageSave(entity *metadata.Entity, id uuid.UUID, submitted int64, committed *int64) entityservice.SaveObserver {
+	return func(saved *metadata.Entity, result entityservice.SaveResult) {
+		if saved == nil || saved.Kind != entity.Kind || !strings.EqualFold(saved.Name, entity.Name) || result.ID != id {
+			return
+		}
+		if submitted > 0 && result.Version > 0 && result.Version-1 == submitted {
+			*committed = result.Version
+		}
+	}
+}
+
 // saveManagedObject is the canonical result-returning save layer shared by
 // HTML submit and close-intent. Callers parse/render their transport, while all
 // permission, row-filter, required, optimistic-version, form-hook and
@@ -1344,6 +1358,12 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 		respondJSON(enc, formEventResponse{Error: "Ссылка на заявку отсутствует или истекла. Откройте задачу заново"})
 		return
 	}
+	imageUpload := eventTarget.element != nil && eventTarget.element.ImageUpload && closeInv == nil &&
+		eventName == string(metadata.FormEventOnClick)
+	var imageVersion int64
+	if imageUpload && existingFormID != "" && submittedVersion != nil {
+		dslCtx = entityservice.ContextWithSaveObserver(dslCtx, observeImageSave(entity, obj.ID, *submittedVersion, &imageVersion))
+	}
 	vars, txState := s.buildDSLVarsWithMessagesTx(dslCtx, mc, &msgs)
 	defer rollbackDSLExecution(txState)
 	if closeInv == nil && form.OwnedInfoRegister != nil {
@@ -1465,8 +1485,7 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 		vars["CloseReason"] = closeInv.reason
 	}
 
-	if eventTarget.element != nil && eventTarget.element.ImageUpload && closeInv == nil &&
-		eventName == string(metadata.FormEventOnClick) {
+	if imageUpload {
 		if !canWrite || existingFormID == "" {
 			w.WriteHeader(http.StatusForbidden)
 			respondJSON(enc, formEventResponse{Error: "Для загрузки изображения нужна сохранённая запись и право записи"})
@@ -1862,6 +1881,9 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 		resp.FormInstance = s.renewManagedFormInstance(r, form, existingFormID, instanceSchema, time.Now())
 	}
 	resp.Version = versionWrittenByHandler(thisObj)
+	if resp.Version == 0 && !resp.Cancel && imageVersion > 0 {
+		resp.Version = imageVersion
+	}
 	resp.CallFormBusinessProof = callMerge.nextProof(resp.Version)
 	resp.Dirty = eventDirty
 	if requestedResult != nil && resp.OK && !resp.Cancel {
