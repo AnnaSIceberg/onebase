@@ -233,7 +233,10 @@ func managedListColumns(entity *metadata.Entity, form *metadata.FormModule) []me
 				if name == "" {
 					name = strings.TrimSpace(element.FieldName)
 				}
-				field := uiFieldByNameFold(entity, name)
+				field := relatedListColumn(entity, element.DataPath)
+				if field == nil {
+					field = uiFieldByNameFold(entity, name)
+				}
 				if field != nil {
 					key := strings.ToLower(field.Name)
 					if !seen[key] {

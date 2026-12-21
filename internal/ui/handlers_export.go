@@ -51,7 +51,7 @@ func (s *Server) listExcel(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		params.OutputFields = fields
+		params.OutputFields = listProjection(entity, fields)
 	}
 	rows, err := s.store.List(r.Context(), entity.Name, entity, params)
 	if err != nil {
@@ -61,7 +61,7 @@ func (s *Server) listExcel(w http.ResponseWriter, r *http.Request) {
 	// План 88: маска ПДн применяется до выгрузки в Excel.
 	s.maskRecords(r.Context(), entity, rows)
 	if exportColumns != nil {
-		s.resolveListColumnRefs(r.Context(), rows, exportColumns)
+		s.resolveListColumnRefs(r.Context(), entity, rows, exportColumns)
 	} else {
 		s.resolveRefs(r.Context(), entity, rows)
 	}
