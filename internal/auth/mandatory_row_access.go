@@ -2,14 +2,29 @@ package auth
 
 import "strings"
 
+// PickerReadScope is a trusted, read-only document button policy. It never
+// grants object permissions or changes the write policy.
+type PickerReadScope struct {
+	LabelColumn string    `yaml:"label_column"`
+	Document    string    `yaml:"document"`
+	Form        string    `yaml:"form"`
+	Button      string    `yaml:"button"`
+	Field       string    `yaml:"field"`
+	Value       string    `yaml:"value"`
+	Roles       []string  `yaml:"roles"`
+	List        RowAccess `yaml:"list"`
+	Choice      RowAccess `yaml:"choice"`
+}
+
 // MandatoryRowAccess limits records after permissions from all roles are
 // combined. An unrestricted grant from another role does not widen this scope.
 type MandatoryRowAccess struct {
-	Enabled     *bool           `yaml:"enabled,omitempty"`
-	ExceptRoles []string        `yaml:"except_roles,omitempty"`
-	ServiceFlag *UserCardSource `yaml:"service_flag,omitempty"`
-	Rules       RowAccess       `yaml:"rules"`
-	Login       *CardLoginRule  `yaml:"login,omitempty"`
+	PickerReads []PickerReadScope `yaml:"picker_reads,omitempty"`
+	Enabled     *bool             `yaml:"enabled,omitempty"`
+	ExceptRoles []string          `yaml:"except_roles,omitempty"`
+	ServiceFlag *UserCardSource   `yaml:"service_flag,omitempty"`
+	Rules       RowAccess         `yaml:"rules"`
+	Login       *CardLoginRule    `yaml:"login,omitempty"`
 	// CatalogReadExceptRoles skips the project scope for the specified catalog
 	// reads. The named role must grant read access in its ordinary permissions.
 	CatalogReadExceptRoles map[string][]string `yaml:"catalog_read_except_roles,omitempty"`

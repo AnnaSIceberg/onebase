@@ -135,6 +135,22 @@ func serviceAccount(ctx context.Context, u *auth.User, src *auth.UserCardSource,
 	return result.Available && value, nil
 }
 
+type pickerReadKey struct{}
+type pickerRead struct {
+	actor string
+	rules auth.RowAccess
+}
+
+// WithPickerReadScope narrows the lifetime to one trusted handler invocation.
+// Binding to the actual actor also prevents inheritance by another user.
+func WithPickerReadScope(ctx context.Context, rules auth.RowAccess) context.Context {
+	u := auth.UserFromContext(ctx)
+	if u == nil || u.ID == "" || u.IsAdmin || rules.IsZero() {
+		return ctx
+	}
+	return context.WithValue(storage.ReadOnlyContext(ctx), pickerReadKey{}, pickerRead{u.ID, rules})
+}
+
 func applyMandatoryRowAccess(ctx context.Context, u *auth.User, kind, entity, op string, meta *metadata.Entity, dc DecisionContext, base Decision) (Decision, error) {
 	config := mandatoryRowAccess(dc.Lookup)
 	if !config.IsEnabled() {
@@ -156,6 +172,13 @@ func applyMandatoryRowAccess(ctx context.Context, u *auth.User, kind, entity, op
 		}
 		if !applies {
 			return base, nil
+		}
+	}
+	if !enforced && op == "read" && (kind == "catalog" || kind == "register" || kind == "inforeg") && u != nil && u.Has(kind, entity, op) {
+		if scope, ok := ctx.Value(pickerReadKey{}).(pickerRead); ok && scope.actor == u.ID {
+			if rule, found := scope.rules.Policy(kind, entity, op); found {
+				policy = rule
+			}
 		}
 	}
 	prepared, missing, err := prepareCardPolicy(ctx, policy, u, meta, dc, false)

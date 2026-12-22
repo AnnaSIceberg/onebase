@@ -1335,6 +1335,26 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 			dslCtx = access.WithQuerySourceMandatoryScopeExceptions(dslCtx, sources)
 		}
 	}
+	if closeInv == nil && formKind == "object" && entity.Kind == metadata.KindDocument && eventTarget.element != nil && eventTarget.element.Kind == metadata.FormElementButton {
+		user := auth.UserFromContext(dslCtx)
+		if cfg := s.reg.MandatoryRowAccess(); cfg.AppliesTo(user) {
+			for _, scope := range cfg.PickerReads {
+				if scope.Document != entity.Name || scope.Form != form.Name || scope.Button != eventTarget.element.Name || scope.Field == "" || scope.Value == "" || !user.HasAnyRole(scope.Roles) {
+					continue
+				}
+				if fmt.Sprint(obj.Fields[scope.Field]) != scope.Value {
+					continue
+				}
+				switch metadata.FormEventType(eventName) {
+				case metadata.FormEventOnClick, metadata.FormEventOnSearch:
+					dslCtx = access.WithPickerReadScope(dslCtx, scope.List)
+				case metadata.FormEventOnChoice, metadata.FormEventOnAnswer:
+					dslCtx = access.WithPickerReadScope(dslCtx, scope.Choice)
+				}
+				break
+			}
+		}
+	}
 	var phoneLink savedPhoneLinkEvent
 	if !isNewForHandler && closeInv == nil && form.SavedPhoneMatch != nil {
 		dslCtx, phoneLink = s.bindSavedPhoneLinkEvent(r, dslCtx, entity, form, obj.ID, eventName, eventTarget.element)
