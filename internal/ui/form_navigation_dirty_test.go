@@ -127,7 +127,10 @@ if ([dirtyEnd, markStart, markEnd, gridHelpersStart, gridHelpersEnd, moveStart, 
 const msgStart = source.indexOf('  // BEGIN onebase-message-status');
 const msgEnd = source.indexOf('  // END onebase-message-status', msgStart);
 if (msgStart < 0 || msgEnd < 0) throw new Error('managed.js message-status slice not found');
-const fnSource = source.slice(closeIDStart, closeIDEnd) + source.slice(msgStart, msgEnd) + source.slice(helpersEnd, dirtyEnd) + source.slice(markStart, markEnd) +
+const reloadStart = source.indexOf('function obReloadCurrentManagedForm(');
+const reloadEnd = source.indexOf('function obSetManagedFormInstance(', reloadStart);
+if (reloadStart < 0 || reloadEnd < 0) throw new Error('managed.js reload helper not found');
+const fnSource = source.slice(reloadStart, reloadEnd) + source.slice(closeIDStart, closeIDEnd) + source.slice(msgStart, msgEnd) + source.slice(helpersEnd, dirtyEnd) + source.slice(markStart, markEnd) +
   source.slice(gridHelpersStart, gridHelpersEnd) + source.slice(moveStart, moveEnd) +
   source.slice(helpersStart, helpersEnd) + source.slice(mergeStart, mergeEnd) +
   source.slice(concurrencyStart, concurrencyEnd) + source.slice(start, fireEnd);
@@ -170,7 +173,7 @@ async function run(response, formDirty, concurrentEdit, docID = 'doc') {
     reloadRequired: false, formEventWriteUnknown: false, manualReconcileRequired: false,
     formEditState,
     formEventQueue: Promise.resolve(), formEventPendingCount: 0, formEventPending: false,
-    programmaticCloseSource: null,
+    programmaticCloseSources: new Map(),
     deferredGeneration: 0, deferredPendingCount: 0,
     closePending: null, closeHandoffPending: false, retryableClose: null,
     // Вопрос перед проведением (ПередПроведением) живёт в контроллере закрытия,
