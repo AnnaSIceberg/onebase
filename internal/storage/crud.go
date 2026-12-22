@@ -17,6 +17,7 @@ import (
 
 // ListParams controls filtering, search, sorting and pagination for List queries.
 type ListParams struct {
+	UserComparisons []UserComparison
 	// OutputFields is an optional trusted projection for a list renderer.
 	// A nil slice selects all fields. Predicates and ordering use the full
 	// entity metadata; the row identity and system fields are always selected.
@@ -774,6 +775,19 @@ func (db *DB) listWhere(entityName string, entity *metadata.Entity, params ListP
 		whereParts = append(whereParts, cond)
 	}
 
+	for _, c := range params.UserComparisons {
+		if params.PrivateListFields[strings.ToLower(c.Field)] {
+			whereParts = append(whereParts, "1=0")
+			continue
+		}
+		part, values, err := c.SQL(d, entity, argIdx)
+		if err != nil {
+			return "", nil, err
+		}
+		whereParts = append(whereParts, part)
+		args = append(args, values...)
+		argIdx += len(values)
+	}
 	for _, field := range entity.Fields {
 		filter, ok := params.Filters[field.Name]
 		if !ok {

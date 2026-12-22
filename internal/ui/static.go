@@ -28,6 +28,9 @@ var managedTablePaperJS []byte
 //go:embed static/list-controls.js
 var listControlsJS []byte
 
+//go:embed static/personal-filters.js
+var personalFiltersJS []byte
+
 //go:embed static/date-input.js
 var dateInputJS []byte
 
@@ -60,6 +63,7 @@ var (
 	managedJSETag           = assetETag(managedJS)
 	managedTablePaperJSETag = assetETag(managedTablePaperJS)
 	listControlsJSETag      = assetETag(listControlsJS)
+	personalFiltersJSETag   = assetETag(personalFiltersJS)
 
 	dateInputJSETag          = assetETag(dateInputJS)
 	reportControlsJSETag     = assetETag(reportControlsJS)
@@ -103,6 +107,9 @@ func mountStatic(r chi.Router) {
 
 	r.Get("/static/list-controls.js", func(w http.ResponseWriter, req *http.Request) {
 		serveAppJS(w, req, listControlsJS, listControlsJSETag)
+	})
+	r.Get("/static/personal-filters.js", func(w http.ResponseWriter, req *http.Request) {
+		serveAppJS(w, req, personalFiltersJS, personalFiltersJSETag)
 	})
 	r.Get("/static/form-color-contrast.js", func(w http.ResponseWriter, req *http.Request) {
 		serveAppJS(w, req, formColorContrastJS, formColorContrastJSETag)

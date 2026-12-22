@@ -97,6 +97,11 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 	s.resolveListSort(r, entity, &params, true)
 
 	params = s.applyListFormFilter(r, entity, params)
+	personal, personalErr := s.personalPanelFor(r, entity, &params)
+	if personalErr != nil {
+		s.serverError(w, r, personalErr)
+		return
+	}
 	if linked != nil && linked.RowFilter != nil {
 		if params.RowFilter == nil {
 			params.RowFilter = linked.RowFilter
@@ -231,6 +236,7 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		treeParams := storage.ListParams{
 			ActivityScope:      metadata.ActivityScopeAll,
 			ParentStr:          "root",
+			UserComparisons:    params.UserComparisons,
 			RowFilter:          params.RowFilter,
 			RowFilterEvaluated: params.RowFilterEvaluated,
 			Limit:              storage.MaxListPageSize,
@@ -256,6 +262,9 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 	// которого на экране нет.
 	listFilterExtra := s.listFilterExtra(r, entity)
 	panelFields := listFilterPanelFields(map[string]any{"Entity": entity, "ListFilterExtra": listFilterExtra, "Params": params})
+	if personal != nil {
+		panelFields = nil
+	}
 	refFilterOptions, _ := s.loadInitialRefFilterOptions(r.Context(), entity, params, panelFields)
 	refFilterPriority := s.listFilterPriorityFields(r.Context(), entity, panelFields)
 
@@ -302,6 +311,7 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		"RequestURI":       r.URL.RequestURI(),
 		"ListFormToggles":  s.listFormFilterToggles(r, entity),
 		"ListFormOff":      r.URL.Query().Get(listFormFilterOffParam),
+		"Personal":         personal,
 		"ListFilterExtra":  listFilterExtra,
 	}
 	data["RefFilterPriority"] = refFilterPriority
@@ -338,7 +348,7 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 // listSearchesWholeHierarchy — поиск или отбор в списке иерархического
 // справочника идут по всему справочнику, а не только по открытой папке.
 func listSearchesWholeHierarchy(params storage.ListParams) bool {
-	return strings.TrimSpace(params.Search) != "" || len(params.Filters) > 0
+	return strings.TrimSpace(params.Search) != "" || len(params.Filters) > 0 || len(params.UserComparisons) > 0
 }
 
 // markHierarchyGroups подписывает строки результата поиска по всему
