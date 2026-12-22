@@ -134,6 +134,7 @@ type rawEntity struct {
 	Posting            bool              `yaml:"posting"`
 	PostCaption        string            `yaml:"post_caption"`
 	PostAndCloseHidden bool              `yaml:"post_and_close_hidden"`
+	HideFromNavigation bool              `yaml:"hide_from_navigation"`
 
 	WriteHookReadSources   []string                `yaml:"write_hook_read_sources"`
 	WriteHookInfoRegAppend *WriteHookInfoRegAppend `yaml:"write_hook_inforeg_append"`
@@ -258,7 +259,7 @@ func LoadFile(path string, kind Kind) (*Entity, error) {
 	if raw.Name == "" {
 		return nil, fmt.Errorf("%s: missing name", path)
 	}
-	e := &Entity{Name: raw.Name, Title: raw.Title, Description: raw.Description, Titles: raw.Titles, Kind: kind, Posting: raw.Posting, PostCaption: raw.PostCaption, PostAndCloseHidden: raw.PostAndCloseHidden, Hierarchical: raw.Hierarchical}
+	e := &Entity{Name: raw.Name, Title: raw.Title, Description: raw.Description, Titles: raw.Titles, Kind: kind, Posting: raw.Posting, PostCaption: raw.PostCaption, PostAndCloseHidden: raw.PostAndCloseHidden, HideFromNavigation: raw.HideFromNavigation, Hierarchical: raw.Hierarchical}
 	for _, source := range raw.WriteHookReadSources {
 		group, name, ok := strings.Cut(source, ":")
 		if !ok || (group != "catalog" && group != "inforeg") || name == "" || name != strings.TrimSpace(name) || strings.Contains(name, ":") {

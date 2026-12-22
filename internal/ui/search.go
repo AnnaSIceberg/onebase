@@ -173,6 +173,13 @@ func (s *Server) dslFullTextSearch(ctx context.Context, args []any) (any, error)
 	return interpreter.NewArray(items), nil
 }
 
+// Only interactive discovery is filtered. DSL and API search retain their normal access checks.
+type globalSearchDeps struct{ uiSearchDeps }
+
+func (d globalSearchDeps) CanRead(ctx context.Context, e *metadata.Entity) bool {
+	return !e.HideFromNavigation && d.uiSearchDeps.CanRead(ctx, e)
+}
+
 func (s *Server) globalSearch(w http.ResponseWriter, r *http.Request) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	// Продолжение листания — только непрозрачным курсором: сырое смещение
@@ -188,7 +195,7 @@ func (s *Server) globalSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	page, err := search.Run(r.Context(), s.store, uiSearchDeps{s}, q, searchPageSize, cursor)
+	page, err := search.Run(r.Context(), s.store, globalSearchDeps{uiSearchDeps{s}}, q, searchPageSize, cursor)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
