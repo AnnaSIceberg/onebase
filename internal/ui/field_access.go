@@ -172,6 +172,7 @@ func visibleRegisterFields(decisions map[string]access.FieldDecision, fields []m
 }
 
 type registerMovementColumns struct {
+	Title          string // Display only. Document movement maps stay keyed by register name.
 	ShowLineNumber bool
 	ShowKind       bool
 	ShowRecorder   bool

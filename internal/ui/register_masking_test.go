@@ -383,6 +383,57 @@ func TestDSLAccumRegisterRejectsProtectedGroupingAndRecorderFilter(t *testing.T)
 	}
 }
 
+func TestDocumentMovementTitles(t *testing.T) {
+	f := newRegisterMaskFixture(t)
+	user := f.reader("titles", true, nil, nil)
+	render := func() string {
+		t.Helper()
+		w := httptest.NewRecorder()
+		f.s.formEdit(w, documentFormRequest(f, user))
+		if w.Code != http.StatusOK {
+			t.Fatalf("код %d", w.Code)
+		}
+		return w.Body.String()
+	}
+	if !strings.Contains(render(), f.reg.Name+" (2) ▾") {
+		t.Fatal("без заголовка ожидалось имя регистра")
+	}
+
+	f.reg.Title = "МРМ мастеров"
+	other := *f.reg
+	other.Name = "Дополнительно"
+	ctx := documentFormRequest(f, user).Context()
+	regs := []*metadata.Register{f.reg, &other}
+	if err := f.s.store.MigrateRegisters(ctx, regs); err != nil {
+		t.Fatal(err)
+	}
+	f.s.reg.Load(runtime.LoadOptions{
+		Entities:  []*metadata.Entity{f.goods, f.doc},
+		Registers: regs,
+	})
+	period := time.Date(2026, time.August, 15, 12, 0, 0, 0, time.UTC)
+	rows := []map[string]any{{
+		"Товар": f.productIDs[0].String(), "Область": "extra",
+		"Количество": 1.0, "Себестоимость": 785.0,
+		"Метка": "EXTRA-MOVEMENT", "ВидДвижения": "Приход",
+	}}
+	if err := f.s.store.WriteMovements(ctx, other.Name, f.doc.Name, f.recorderID, rows, &other, &period); err != nil {
+		t.Fatal(err)
+	}
+	page := render()
+	if !strings.Contains(page, "МРМ мастеров (2) ▾") || strings.Contains(page, "МРМ мастеров (1) ▾") || strings.Contains(page, "EXTRA-MOVEMENT") {
+		t.Fatal("нарушена видимость движений по правам чтения")
+	}
+	user = f.reader("both", true, nil, nil)
+	user.Roles[0].Permissions.Registers[other.Name] = []string{"read"}
+	page = render()
+	for _, want := range []string{"МРМ мастеров (1) ▾", "МРМ мастеров (2) ▾", "EXTRA-MOVEMENT", "VISIBLE-MOVEMENT", "HIDDEN-MOVEMENT"} {
+		if strings.Count(page, want) != 1 {
+			t.Errorf("ожидалось одно вхождение %q", want)
+		}
+	}
+}
+
 func TestDocumentFormGatesRegisterMovements(t *testing.T) {
 	f := newRegisterMaskFixture(t)
 

@@ -2166,7 +2166,7 @@ func (s *Server) formEdit(w http.ResponseWriter, r *http.Request) {
 	var docMovements map[string][]map[string]any
 	var docMovementColumns map[string]registerMovementColumns
 	if entity.Kind == metadata.KindDocument && vals["posted"] == "true" {
-		movementRead := s.loadDocumentMovementsForRead(r.Context(), entity.Name, id)
+		movementRead := s.loadDocumentMovementsForRead(r.Context(), entity.Name, id, s.resolveLang(r))
 		docMovements = movementRead.Rows
 		docMovementColumns = movementRead.Columns
 	}
