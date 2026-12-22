@@ -89,7 +89,9 @@ func (s *Server) navigationByType(r *http.Request, sub string, groups []navGroup
 			}
 			node.Nodes = regroup(node.Nodes, inReports || strings.EqualFold(node.Label, "KPI"))
 			if len(node.Nodes) > 0 {
-				sortTypedMenu(node.Nodes, false)
+				if !node.KeepOrder {
+					sortTypedMenu(node.Nodes, false)
+				}
 				out = append(out, node)
 			}
 		}

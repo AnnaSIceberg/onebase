@@ -128,3 +128,26 @@ func hasHiddenHomeNav(t *testing.T, body string) bool {
 	}
 	return false
 }
+
+func TestTypedMenuKeepsConfiguredReportOrderLocally(t *testing.T) {
+	s := &Server{cfg: Config{Lang: "ru"}}
+	r := httptest.NewRequest("GET", "/ui/", nil)
+	for _, keep := range []bool{false, true} {
+		folder := navTreeNode{Label: "Reports", KeepOrder: keep, Nodes: []navTreeNode{
+			{Label: "Z", Nodes: []navTreeNode{
+				{TargetKind: "report", Label: "Y", URL: "/y"},
+				{TargetKind: "report", Label: "B", URL: "/b"},
+			}},
+			{TargetKind: "report", Label: "A", URL: "/a"},
+		}}
+		out := s.navigationByType(r, "", []navGroup{{Nodes: []navTreeNode{folder}}})
+		nodes := out[0].Nodes[0].Nodes
+		index := 1
+		if keep {
+			index = 0
+		}
+		if len(nodes) != 2 || nodes[index].Label != "Z" || nodes[1-index].URL != "/a" || nodes[index].Nodes[0].URL != "/b" {
+			t.Fatalf("keep_order=%v: %#v", keep, nodes)
+		}
+	}
+}

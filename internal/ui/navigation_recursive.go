@@ -14,7 +14,7 @@ type navTreeNode struct {
 	ID, DOMID, Icon, Label, URL, CollapseKey string
 	TargetKind, TargetAction                 string
 	Nodes                                    []navTreeNode
-	RoleFolder                               bool
+	RoleFolder, KeepOrder                    bool
 }
 
 type NavigationPreviewNode struct {
@@ -106,6 +106,7 @@ func (s *Server) recursiveNavigationGroups(r *http.Request, tree, base navigatio
 				next.Label, next.URL = resolved.Label, resolved.URL
 				next.TargetKind, next.TargetAction = resolved.Kind, resolved.Action
 			} else {
+				next.KeepOrder = n.KeepOrder
 				next.RoleFolder = len(n.FolderRoles) > 0
 				next.Nodes = nodes(n.Nodes)
 			}
