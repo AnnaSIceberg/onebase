@@ -2396,6 +2396,9 @@ details[open] > summary::before{content:"▼ "}
 .ob-list-panels>form,.ob-list-panels>.row-top form{gap:4px 8px!important;margin-bottom:4px!important}
 .ob-list-panels>form input,.ob-list-panels>form select,.ob-list-panels>form button,.ob-list-panels>.row-top input,.ob-list-panels>.row-top select{height:26px!important;box-sizing:border-box;padding:2px 6px!important;font-size:12px!important;min-width:0}
 .ob-list-panels>form>div{min-width:0;max-width:240px}
+.ob-list-panels>form[data-personal-filter]>div[data-comparison]{max-width:none}
+[data-personal-filter] .ob-date-bounds{display:flex;align-items:center;gap:8px;flex-wrap:wrap;max-width:100%}
+[data-personal-filter] .ob-date-bounds input{flex:none;max-width:100%}
 .ob-list-panels>details>form{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:flex-end;padding:0 8px 4px}
 .ob-list-panels>.card,.ob-list-panels .ob-list-wrap>.card{padding:4px 8px}
 .ob-list-panels>.row-top .btn:not(.btn-command){height:26px;box-sizing:border-box;padding:2px 8px;font-size:12px;line-height:20px}
@@ -3160,8 +3163,10 @@ const tplList = `
  <select name="v.{{.Name}}" aria-label="{{.Label}}" style="width:auto"><option value="">—</option><option value="true" {{if eq .First "true"}}selected{{end}}>Да</option><option value="false" {{if eq .First "false"}}selected{{end}}>Нет</option></select>
  {{else if eq .Type "date"}}
  <label><input type="checkbox" data-day-only {{if .DayOnly}}checked{{end}}> Без времени</label>
+ <span class="ob-date-bounds">
  <input type="{{if .DayOnly}}date{{else}}datetime-local{{end}}" step="1" name="v.{{.Name}}" aria-label="{{.Label}}" value="{{.First}}" style="width:auto">
  <input type="{{if .DayOnly}}date{{else}}datetime-local{{end}}" step="1" name="v.{{.Name}}" aria-label="Конец — {{.Label}}" value="{{.Second}}" style="width:auto" data-end {{if not .Interval}}hidden disabled{{end}}>
+ </span>
  {{else}}
  <input type="text" name="v.{{.Name}}" aria-label="{{.Label}}" value="{{.First}}" style="width:auto">
  {{end}}
