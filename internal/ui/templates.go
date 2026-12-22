@@ -5232,6 +5232,14 @@ const tplJournal = `
 <main{{if or .StreamDir .Cfg.UIEnhancements}} class="{{if .StreamDir}}ob-stream-main {{end}}{{if .Cfg.UIEnhancements}}ob-list-panels{{end}}"{{end}}{{if .Cfg.UIEnhancements}} data-ob-list-panel-scope="{{.ListPanelScope}}"{{end}}>
 <div class="row-top">
   <h2>{{.Journal.DisplayName $.Lang}}</h2>
+  {{if .CreateDocs}}
+  <details data-journal-create>
+    <summary class="btn btn-primary">{{t $.Lang "Создать"}}</summary>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;padding:6px">
+      {{range .CreateDocs}}<a class="btn btn-secondary" href="/ui/document/{{lower .Name}}/new">{{.DisplayName $.Lang}}</a>{{end}}
+    </div>
+  </details>
+  {{end}}
   <div style="display:flex;align-items:center;gap:12px">
     {{template "list-refresh" (dict "URL" .RequestURI "Lang" $.Lang)}}
     <span style="color:#94a3b8;font-size:13px">{{if .ListRowCount}}<output data-ob-list-row-count style="font-weight:600">{{.ListRowCount}}</output>{{else}}{{t $.Lang "Всего:"}} {{.Total}}{{end}}</span>

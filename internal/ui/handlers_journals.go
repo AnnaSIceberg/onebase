@@ -120,7 +120,17 @@ func (s *Server) journalList(w http.ResponseWriter, r *http.Request) {
 			streamURL = listChunkURL(r, "offset", prevOffset)
 		}
 	}
+	var createDocs []*metadata.Entity
+	if j.AllowCreate {
+		for _, name := range j.Documents {
+			ent := docs[name]
+			if ent != nil && s.can(r, "document", ent.Name, "write") && s.can(r, "document", ent.Name, "create") {
+				createDocs = append(createDocs, ent)
+			}
+		}
+	}
 	s.render(w, r, "page-journal", map[string]any{
+		"CreateDocs":             createDocs,
 		"StreamDir":              direction,
 		"StreamURL":              streamURL,
 		"SelectLast":             stream && r.URL.Query().Get(listChunkParam) != "1",

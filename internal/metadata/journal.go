@@ -10,6 +10,7 @@ import (
 )
 
 type Journal struct {
+	AllowCreate bool
 	Name        string
 	Title       string
 	Titles      map[string]string
@@ -166,11 +167,12 @@ type JournalCellStyle struct {
 }
 
 type rawJournal struct {
-	Name      string            `yaml:"name"`
-	Title     string            `yaml:"title"`
-	Titles    map[string]string `yaml:"titles"`
-	Documents []string          `yaml:"documents"`
-	Columns   []struct {
+	Name        string            `yaml:"name"`
+	Title       string            `yaml:"title"`
+	Titles      map[string]string `yaml:"titles"`
+	AllowCreate bool              `yaml:"allow_create"`
+	Documents   []string          `yaml:"documents"`
+	Columns     []struct {
 		Field         string            `yaml:"field"`
 		Label         string            `yaml:"label"`
 		Labels        map[string]string `yaml:"labels"`
@@ -216,6 +218,7 @@ func LoadJournalFile(path string) (*Journal, error) {
 		Title:       raw.Title,
 		Titles:      raw.Titles,
 		Documents:   raw.Documents,
+		AllowCreate: raw.AllowCreate,
 		Conditional: rawJournalConditional(raw),
 	}
 	kindSeen, markSeen := false, false
