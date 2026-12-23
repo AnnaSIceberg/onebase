@@ -211,6 +211,16 @@ func Validate(entities []*Entity, enums []*Enum) error {
 		if err := validateListFilters(e); err != nil {
 			return err
 		}
+		for role, fields := range e.ListQueryExclude {
+			if strings.TrimSpace(role) == "" || len(fields) == 0 {
+				return fmt.Errorf("entity %s: list_query_exclude requires role and fields", e.Name)
+			}
+			for _, name := range fields {
+				if findEntityFieldFold(e, strings.TrimSpace(name)) == nil {
+					return fmt.Errorf("entity %s: list_query_exclude references unknown field %s", e.Name, name)
+				}
+			}
+		}
 		for _, name := range e.ListColumnExclude {
 			if findEntityFieldFold(e, name) == nil {
 				return fmt.Errorf("entity %s: list_column_exclude references unknown field %s", e.Name, name)

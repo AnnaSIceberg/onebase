@@ -452,6 +452,9 @@ type Entity struct {
 	ListFilters []string
 	// ListColumnExclude lists fields that may not be added as user list columns.
 	ListColumnExclude []string
+	// ListQueryExclude excludes fields from list search and filters by role.
+	// It does not grant or revoke access to record values.
+	ListQueryExclude map[string][]string
 	// NotifyChanges — opt-in автопубликации служебного события данные.<lower(имя)>
 	// после успешной записи/проведения/отмены/удаления (row-aware адресация по
 	// правам). Без него «живому списку» нечего слушать без ручного кода.

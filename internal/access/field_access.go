@@ -201,13 +201,39 @@ func FieldDecisions(u *auth.User, kind, entity string, meta *metadata.Entity) ma
 	return out
 }
 
-// ListPrivateFields names masked fields that must not participate in list search.
+// ListQueryExclusions combines explicit list restrictions for all assigned roles.
+// A second role cannot restore excluded search fields. Record policies are independent.
+func ListQueryExclusions(u *auth.User, entity *metadata.Entity) map[string]bool {
+	if u == nil || entity == nil || len(entity.ListQueryExclude) == 0 {
+		return nil
+	}
+	var excluded map[string]bool
+	for _, role := range u.Roles {
+		if role == nil {
+			continue
+		}
+		for name, fields := range entity.ListQueryExclude {
+			if !strings.EqualFold(strings.TrimSpace(name), strings.TrimSpace(role.Name)) {
+				continue
+			}
+			if excluded == nil {
+				excluded = make(map[string]bool)
+			}
+			for _, field := range fields {
+				excluded[fieldKey(field)] = true
+			}
+		}
+	}
+	return excluded
+}
+
+// ListPrivateFields names fields excluded by query or disclosure policy.
 func ListPrivateFields(u *auth.User, entity *metadata.Entity) map[string]bool {
 	if entity == nil {
 		return nil
 	}
 	kind := string(entity.Kind)
-	var protected map[string]bool
+	protected := ListQueryExclusions(u, entity)
 	for field, decision := range FieldDecisions(u, kind, entity.Name, entity) {
 		if decision.Hidden() || (decision.Masked() && FieldDiscloseDenied(u, kind, entity.Name, field)) {
 			if protected == nil {
