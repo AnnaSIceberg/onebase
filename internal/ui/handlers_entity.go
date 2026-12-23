@@ -261,7 +261,8 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 	// секунды: справочник адресов в 600 тыс. строк сортировался ради поля,
 	// которого на экране нет.
 	listFilterExtra := s.listFilterExtra(r, entity)
-	panelFields := listFilterPanelFields(map[string]any{"Entity": entity, "ListFilterExtra": listFilterExtra, "Params": params})
+	queryExcluded := access.ListQueryExclusions(auth.UserFromContext(r.Context()), entity)
+	panelFields := listFilterPanelFields(map[string]any{"Entity": entity, "ListQueryExcluded": queryExcluded, "ListFilterExtra": listFilterExtra, "Params": params})
 	if personal != nil {
 		panelFields = nil
 	}
@@ -314,6 +315,7 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		"Personal":         personal,
 		"ListFilterExtra":  listFilterExtra,
 	}
+	data["ListQueryExcluded"] = queryExcluded
 	data["RefFilterPriority"] = refFilterPriority
 	if hasFormOrder {
 		query := r.URL.Query()

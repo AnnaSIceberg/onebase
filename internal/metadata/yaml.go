@@ -175,6 +175,7 @@ type rawEntity struct {
 	ListMode          string              `yaml:"list_mode"`
 	ListRefreshOn     []string            `yaml:"list_refresh_on"`
 	ListFilters       []string            `yaml:"list_filters"`
+	ListQueryExclude  map[string][]string `yaml:"list_query_exclude"`
 	ListColumnExclude map[string][]string `yaml:"list_column_exclude"`
 	NotifyChanges     bool                `yaml:"notify_changes"`
 	AllowCopy         *bool               `yaml:"allow_copy"`
@@ -331,6 +332,7 @@ func LoadFile(path string, kind Kind) (*Entity, error) {
 	e.StandaloneCreateNotice = strings.TrimSpace(raw.StandaloneCreateNotice)
 	e.NoCopy = raw.AllowCopy != nil && !*raw.AllowCopy
 	e.ListFilters = trimStringList(raw.ListFilters)
+	e.ListQueryExclude = raw.ListQueryExclude
 	for _, group := range raw.ListColumnExclude {
 		e.ListColumnExclude = append(e.ListColumnExclude, trimStringList(group)...)
 	}

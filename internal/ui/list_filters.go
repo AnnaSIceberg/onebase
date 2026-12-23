@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/ivantit66/onebase/internal/access"
+	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/storage"
 )
@@ -22,6 +24,19 @@ type listFilterChoice struct {
 func listFilterData(data any) (*metadata.Entity, map[string]any) {
 	m, _ := data.(map[string]any)
 	ent, _ := m["Entity"].(*metadata.Entity)
+	// Filter controls only. Keep the registry and the entity used for parsing
+	// explicit predicates intact so storage can reject them before counting.
+	excluded, _ := m["ListQueryExcluded"].(map[string]bool)
+	if ent != nil && len(excluded) > 0 {
+		view := *ent
+		view.Fields = make([]metadata.Field, 0, len(ent.Fields))
+		for _, f := range ent.Fields {
+			if !excluded[strings.ToLower(f.Name)] {
+				view.Fields = append(view.Fields, f)
+			}
+		}
+		ent = &view
+	}
 	return ent, m
 }
 
@@ -123,7 +138,7 @@ func (s *Server) listFilterFieldsSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	allowed := map[string]bool{}
-	for _, c := range listFilterChoices(map[string]any{"Entity": ent}) {
+	for _, c := range listFilterChoices(map[string]any{"Entity": ent, "ListQueryExcluded": access.ListQueryExclusions(auth.UserFromContext(r.Context()), ent)}) {
 		allowed[c.Field.Name] = true
 	}
 	var fields []string

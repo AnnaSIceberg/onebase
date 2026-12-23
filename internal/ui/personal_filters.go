@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ivantit66/onebase/internal/access"
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/storage"
@@ -27,6 +28,9 @@ type personalPanel struct {
 
 func (s *Server) personalFields(r *http.Request, e *metadata.Entity) []*personalField {
 	blocked := s.listColumnPolicy(r.Context(), e)
+	for key := range access.ListQueryExclusions(auth.UserFromContext(r.Context()), e) {
+		blocked[key] = true
+	}
 	decisions := s.fieldDecisions(r.Context(), e)
 	var out []*personalField
 	for _, f := range e.Fields {
