@@ -525,3 +525,46 @@ func summaryMetricKeys(count int, marker string, captions func(int) (string, str
 	}
 	return keys
 }
+
+// AddCoveredSummary replaces the entire summary, including recalculated ratios.
+// Unlike AddPeriodSummary it never combines old amounts with a partial export.
+func (b *Workbook) AddCoveredSummary(name string, doc *Document) error {
+	if err := b.AddSheet(name, doc); err != nil {
+		return err
+	}
+	b.sheets[len(b.sheets)-1].preserveHeaders = true
+	return nil
+}
+
+// Check the same workbook snapshot that will be updated under the file lock.
+// Use every header, not just the endpoints: a missing middle period matters.
+func checkSummaryHeaders(f *excelize.File, sh workbookSheet) error {
+	rows, err := f.Rows(sh.name)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return rows.Error()
+	}
+	headers, err := rows.Columns()
+	if err != nil {
+		return err
+	}
+	available := make(map[string]int)
+	_, lastCol := sh.doc.ContentBounds()
+	for col := 3; col <= lastCol+1; col++ {
+		available[periodKey(summaryCellText(sh.doc, 1, col))]++
+	}
+	for i := 2; i < len(headers); i++ {
+		key := periodKey(headers[i])
+		if key == "" {
+			continue
+		}
+		if available[key] == 0 {
+			return fmt.Errorf("лист %q: расчёт не покрывает период %.48q. Проверьте дату начала формирования и конец периода. Книга сохранена без изменений", sh.name, headers[i])
+		}
+		available[key]--
+	}
+	return nil
+}

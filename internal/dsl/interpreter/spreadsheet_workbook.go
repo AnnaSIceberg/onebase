@@ -30,13 +30,13 @@ func (b *SpreadsheetWorkbook) UpdateXLSXFile(ctx context.Context, dir, filename 
 }
 
 func (b *SpreadsheetWorkbook) KnownMethods() (string, []string) {
-	return "SpreadsheetWorkbook", []string{"ДобавитьЛист", "AddSheet", "ДобавитьЛистМесяцаДописывания", "AddAppendMonthSheet", "ДобавитьЛистДописывания", "AddPeriodSummary", "Количество", "Count", "Записать", "Write"}
+	return "SpreadsheetWorkbook", []string{"ДобавитьЛист", "AddSheet", "ДобавитьИтогиСПроверкойПериодов", "AddCoveredSummary", "ДобавитьЛистМесяцаДописывания", "AddAppendMonthSheet", "ДобавитьЛистДописывания", "AddPeriodSummary", "Количество", "Count", "Записать", "Write"}
 }
 
 func (b *SpreadsheetWorkbook) CallMethod(name string, args []any) any {
 	method := strings.ToLower(name)
 	switch method {
-	case "добавитьлист", "addsheet", "добавитьлистмесяцадописывания", "addappendmonthsheet":
+	case "добавитьлист", "addsheet", "добавитьитогиспроверкойпериодов", "addcoveredsummary", "добавитьлистмесяцадописывания", "addappendmonthsheet":
 		if len(args) != 2 {
 			RaiseUserError("SpreadsheetWorkbook.AddSheet requires a name and a tabular document")
 		}
@@ -49,6 +49,9 @@ func (b *SpreadsheetWorkbook) CallMethod(name string, args []any) any {
 			RaiseUserError("SpreadsheetWorkbook.AddSheet requires a tabular document")
 		}
 		add := b.book.AddSheet
+		if method == "добавитьитогиспроверкойпериодов" || method == "addcoveredsummary" {
+			add = b.book.AddCoveredSummary
+		}
 		if method == "добавитьлистмесяцадописывания" || method == "addappendmonthsheet" {
 			add = b.book.AddAppendMonthSheet
 		}
