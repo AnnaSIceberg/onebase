@@ -32,6 +32,7 @@ import (
 
 // Config holds static info shown in «О программе».
 type Config struct {
+	PersonalFilters             bool
 	UIListFilterAccountPriority *metadata.ListFilterAccountPriority
 	UIReportNativeChoices       []string
 	FormTabContrast             bool
@@ -408,6 +409,8 @@ func (s *Server) Mount(r chi.Router) {
 	r.Post("/ui/form-mode", s.setFormMode) // переключение режима открытия форм
 	// Поля панели «Отбор», добавленные пользователем (list_filters сущности).
 	r.Post("/ui/_list-filters", s.listFilterFieldsSave)
+	r.Post("/ui/_personal/{entity}", s.personalSave)
+	r.Get("/ui/_personal/{entity}", s.personalChoices)
 	// Порядок колонок таблицы управляемой формы за пользователем (как в 1С).
 	r.Post("/ui/_grid-order", s.gridOrderSave)
 	r.Post("/ui/_grid-widths", s.gridWidthsSave)
