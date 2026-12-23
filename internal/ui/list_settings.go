@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/ivantit66/onebase/internal/access"
+	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/metadata"
 )
 
@@ -115,7 +117,7 @@ func (s *Server) listColumnPolicy(ctx context.Context, e *metadata.Entity) map[s
 	}
 	decisions := s.fieldDecisions(ctx, e)
 	for _, f := range e.Fields {
-		if f.ListHidden || f.PII || f.ReportPII || f.Type == metadata.FieldTypeImage || decisions[f.Name].Masked() {
+		if f.ListHidden || access.ListRoleHidden(auth.UserFromContext(ctx), f) || f.PII || f.ReportPII || f.Type == metadata.FieldTypeImage || decisions[f.Name].Masked() {
 			excluded[strings.ToLower(f.Name)] = true
 		}
 	}
@@ -222,6 +224,7 @@ func (s *Server) listSettingsData(entity *metadata.Entity, data map[string]any, 
 
 func (s *Server) listSettingsFields(w http.ResponseWriter, r *http.Request) {
 	e := s.getEntity(w, r)
+	e = listFieldView(r.Context(), e)
 	if e == nil || !s.requirePerm(w, r, string(e.Kind), e.Name, "read") {
 		return
 	}
@@ -265,6 +268,7 @@ func listReturnURL(r *http.Request, entity *metadata.Entity) string {
 func (s *Server) listSettingsSave(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, defaultFormMemoryBytes)
 	entity := s.getEntity(w, r)
+	entity = listFieldView(r.Context(), entity)
 	if entity == nil {
 		return
 	}

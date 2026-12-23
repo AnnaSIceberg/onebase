@@ -55,9 +55,10 @@ type saveField struct {
 	// конфигурацию и не виден в `onebase check` — поле просто молча
 	// открывается всем ролям, которые про него не высказались. Полноту
 	// вложенных ключей сторожит TestSaveField_CoversAllRawKeys.
-	PII        bool `yaml:"pii,omitempty"`
-	ReportPII  bool `yaml:"report_pii,omitempty"`
-	ListHidden bool `yaml:"list_hidden,omitempty"`
+	PII             bool     `yaml:"pii,omitempty"`
+	ReportPII       bool     `yaml:"report_pii,omitempty"`
+	ListHidden      bool     `yaml:"list_hidden,omitempty"`
+	ListHiddenRoles []string `yaml:"list_hidden_roles,omitempty"`
 	// ChoiceShowDeleted — choice_show_deleted ссылочного реквизита. Редактор
 	// его не показывает, ключ переносится из прежнего состояния файла.
 	ChoiceShowDeleted *bool `yaml:"choice_show_deleted,omitempty"`

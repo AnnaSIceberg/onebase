@@ -129,6 +129,8 @@ type Field struct {
 	Required bool
 	// ListHidden excludes a technical field from standard list columns and filter controls.
 	ListHidden bool
+	// ListHiddenRoles affects standard list presentation only, never object permissions.
+	ListHiddenRoles []string
 }
 
 // InlineCreateEnabled — итоговое значение «показывать ли «+»» для поля.

@@ -15,6 +15,7 @@ import (
 // listExcel exports an entity list (with current filters) as XLSX.
 func (s *Server) listExcel(w http.ResponseWriter, r *http.Request) {
 	entity := s.getEntity(w, r)
+	entity = listFieldView(r.Context(), entity)
 	if entity == nil {
 		return
 	}

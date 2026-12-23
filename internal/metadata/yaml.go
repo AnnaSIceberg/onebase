@@ -23,10 +23,11 @@ type rawField struct {
 	// means «keep context default» (true в шапке, false в ТЧ).
 	AllowInlineCreate *bool `yaml:"allow_inline_create"`
 	// ChoiceShowDeleted — choice_show_deleted (см. Field.ChoiceShowDeleted).
-	ChoiceShowDeleted *bool `yaml:"choice_show_deleted"`
-	Required          bool  `yaml:"required"`
-	CleanInvisible    bool  `yaml:"clean_invisible"`
-	ListHidden        bool  `yaml:"list_hidden"`
+	ChoiceShowDeleted *bool    `yaml:"choice_show_deleted"`
+	Required          bool     `yaml:"required"`
+	CleanInvisible    bool     `yaml:"clean_invisible"`
+	ListHidden        bool     `yaml:"list_hidden"`
+	ListHiddenRoles   []string `yaml:"list_hidden_roles,omitempty"`
 	// Default — значение по умолчанию при создании нового объекта (план 153).
 	// Читается строкой: и `сейчас`, и `12`, и `Истина` попадают сюда как есть,
 	// разбирает их metadata.ParseDefault.
@@ -874,7 +875,8 @@ func parseField(rf rawField) Field {
 	}
 	f := Field{ID: strings.TrimSpace(rf.ID), Name: rf.Name, Title: title, Titles: rf.Titles, Type: FieldType(rf.Type),
 		AllowInlineCreate: rf.AllowInlineCreate, ChoiceShowDeleted: rf.ChoiceShowDeleted, Required: rf.Required, CleanInvisible: rf.CleanInvisible, Default: string(rf.Default), PII: rf.PII, ReportPII: rf.ReportPII,
-		PIIOpenWhen: strings.TrimSpace(rf.PIIOpenWhen), ListHidden: rf.ListHidden}
+		PIIOpenWhen: strings.TrimSpace(rf.PIIOpenWhen), ListHidden: rf.ListHidden,
+		ListHiddenRoles: trimStringList(rf.ListHiddenRoles)}
 	if strings.HasPrefix(rf.Type, "reference:") {
 		f.RefEntity = strings.TrimPrefix(rf.Type, "reference:")
 	} else if strings.HasPrefix(rf.Type, "enum:") {
