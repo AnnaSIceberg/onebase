@@ -1471,7 +1471,7 @@ main:has(#main-form .ob-equal-columns.ob-equal-columns-conditional)>.card,
   {{$columns := index $.DocMovementColumns $regName}}
   <details style="display:inline">
     <summary style="display:inline;cursor:pointer;font-size:12px;padding:4px 10px;background:#f0f4ff;color:#1a4a80;border-radius:4px;font-weight:600;list-style:none">
-      {{$regName}} ({{len $rows}}) ▾
+      {{or $columns.Title $regName}} ({{len $rows}}) ▾
     </summary>
     <div style="position:absolute;z-index:100;background:#fff;border:1px solid #e2e8f0;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.12);margin-top:4px;min-width:300px;max-height:300px;overflow:auto">
       <table class="list-tbl" style="font-size:12px;margin:0">

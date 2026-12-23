@@ -146,7 +146,7 @@ type documentMovementRead struct {
 // accumulation registers. A posted document may have movements in registers
 // the viewer cannot read, and each readable register can have its own RLS and
 // field policy. Apply every gate before resolving references or rendering.
-func (s *Server) loadDocumentMovementsForRead(ctx context.Context, recorderType string, recorderID uuid.UUID) documentMovementRead {
+func (s *Server) loadDocumentMovementsForRead(ctx context.Context, recorderType string, recorderID uuid.UUID, lang string) documentMovementRead {
 	defer serverTimingSpan(ctx, "movements")()
 	result := documentMovementRead{
 		Rows:    make(map[string][]map[string]any),
@@ -184,7 +184,9 @@ func (s *Server) loadDocumentMovementsForRead(ctx context.Context, recorderType 
 		s.resolveRegisterRows(ctx, rows, reg)
 		if len(rows) > 0 {
 			result.Rows[reg.Name] = rows
-			result.Columns[reg.Name] = registerMovementColumnsFor(fieldDecisions)
+			columns := registerMovementColumnsFor(fieldDecisions)
+			columns.Title = reg.DisplayName(lang)
+			result.Columns[reg.Name] = columns
 		}
 	}
 	return result
