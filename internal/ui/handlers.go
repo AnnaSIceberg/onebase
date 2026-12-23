@@ -664,7 +664,23 @@ func (s *Server) loadTPReferenceData(ctx context.Context, entity *metadata.Entit
 				continue
 			}
 			tpChoices[f.Name] = compactRefOptionRows(rows)
-			tpOpts[f.Name] = compactRefOptionRows(s.appendSelectedRefOptions(ctx, rows, refEntity, selectedTPRefIDs(tpRows[tp.Name], f.Name)))
+			// Use only the selection policy for existing cell labels, never
+			// the wider list policy or the general choice data.
+			labelCtx := ctx
+			if cfg := s.reg.MandatoryRowAccess(); entity.Kind == metadata.KindDocument && cfg.IsEnabled() && len(cfg.PickerReads) > 0 {
+				user := auth.UserFromContext(ctx)
+				form := pickManagedFormCtx(ctx, entity, "object")
+				if form != nil && cfg.AppliesTo(user) {
+					for _, scope := range cfg.PickerReads {
+						if scope.Document == entity.Name && scope.Form == form.Name && scope.Button != "" && scope.LabelColumn == tp.Name+"."+f.Name &&
+							scope.Field != "" && scope.Value != "" && formValueForPath(values, "Объект."+scope.Field) == scope.Value && scope.AllowsActor(user) {
+							labelCtx = access.WithPickerReadScope(ctx, scope.Choice)
+							break
+						}
+					}
+				}
+			}
+			tpOpts[f.Name] = compactRefOptionRows(s.appendSelectedRefOptions(labelCtx, rows, refEntity, selectedTPRefIDs(tpRows[tp.Name], f.Name)))
 		}
 		result[tp.Name] = tpOpts
 		choices[tp.Name] = tpChoices
