@@ -25,10 +25,11 @@ const (
 )
 
 type workbookSheet struct {
-	name    string
-	doc     *Document
-	summary *PeriodSummary
-	month   *workbookDateSpan
+	name            string
+	doc             *Document
+	summary         *PeriodSummary
+	month           *workbookDateSpan
+	preserveHeaders bool
 }
 
 // Workbook owns snapshots: a caller can clear/reuse the source document after

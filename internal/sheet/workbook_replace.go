@@ -81,6 +81,11 @@ func (b *Workbook) ReplaceXLSX(src io.Reader) (data []byte, err error) {
 		if err != nil {
 			return nil, err
 		}
+		if index >= 0 && sh.preserveHeaders {
+			if err := checkSummaryHeaders(f, sh); err != nil {
+				return nil, err
+			}
+		}
 		if index < 0 {
 			if _, err := f.NewSheet(sh.name); err != nil {
 				return nil, err
