@@ -49,7 +49,7 @@ func decideRoleAccess(ctx context.Context, u *auth.User, kind, entity, op string
 	var policies []auth.RowPolicy
 	granted := false
 	for _, role := range u.Roles {
-		if role == nil || !auth.PermissionHas(role.Permissions, kind, entity, op) {
+		if role == nil || !u.RoleAllows(role, kind, entity, op) {
 			continue
 		}
 		granted = true
@@ -96,7 +96,7 @@ func HasRestrictedPolicy(u *auth.User, kind, entity, op string) bool {
 	}
 	restricted := false
 	for _, role := range u.Roles {
-		if role == nil || !auth.PermissionHas(role.Permissions, kind, entity, op) {
+		if role == nil || !u.RoleAllows(role, kind, entity, op) {
 			continue
 		}
 		if _, ok := role.Permissions.RowAccess.Policy(kind, entity, op); !ok {

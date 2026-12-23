@@ -269,7 +269,7 @@ func (u *User) Has(kind, entity, op string) bool {
 		return false
 	}
 	for _, r := range u.Roles {
-		if PermissionHas(r.Permissions, kind, entity, op) {
+		if u.RoleAllows(r, kind, entity, op) {
 			return true
 		}
 	}
@@ -304,6 +304,32 @@ func processorAllows(p Permission, entity, op string) bool {
 	// Отсутствие прав не разрешает запуск. Прежний глобальный доступ
 	// сохраняется только через осознанный processors_default: allow.
 	return ProcessorPermissionMode(p) == ProcessorModeExplicitAllowAll
+}
+
+// RoleAllows also checks document operations qualified by a second role.
+// Such grants are never unconditional permissions of the source role.
+func (u *User) RoleAllows(r *Role, kind, entity, op string) bool {
+	if r == nil || u == nil {
+		return false
+	}
+	if PermissionHas(r.Permissions, kind, entity, op) {
+		return true
+	}
+	if kind != "document" || (op != "write" && op != "create" && op != "post") {
+		return false
+	}
+	for _, grant := range r.Permissions.Documents[entity] {
+		action, required, ok := strings.Cut(grant, "@")
+		if !ok || action != op || required == "" || strings.EqualFold(required, r.Name) {
+			continue
+		}
+		for _, other := range u.Roles {
+			if other != nil && strings.EqualFold(required, other.Name) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func PermissionHas(p Permission, kind, entity, op string) bool {
