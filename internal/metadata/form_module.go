@@ -903,6 +903,14 @@ type EnableFlagsOnSave struct {
 
 // FormAction — переопределение стандартного действия формы объекта (issue #151).
 type FormAction struct {
+	// ExceptRoles hides a standard object footer action (ok or close).
+	// Presentation only; server-side write checks still apply.
+	ExceptRoles []string `yaml:"except_roles,omitempty"`
+	// Discard skips the save choice for the explicit close button only.
+	Discard bool `yaml:"discard,omitempty"`
+	// ShowDisabled keeps an unavailable OK visible without attaching a save command.
+	ShowDisabled bool `yaml:"show_disabled,omitempty"`
+
 	// Hierarchy actions use a nonempty allowlist or an explicit admin grant.
 	Roles            []string                 `yaml:"roles,omitempty"`
 	IncludeAdmin     bool                     `yaml:"include_admin,omitempty"`

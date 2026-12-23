@@ -41,3 +41,8 @@ main.ob-object-form {
   top: 0;
   z-index: 1;
 }
+
+/* Fit the explicit close row within the legacy form's original vertical space. */
+main.ob-object-form.ob-compact-close { padding-block: 4px !important; }
+main.ob-object-form.ob-compact-close > .ob-object-form-card { padding-block: 4px !important; margin-block: 0 !important; }
+main.ob-object-form.ob-compact-close .ob-object-form-footer { padding-top: 2px !important; }

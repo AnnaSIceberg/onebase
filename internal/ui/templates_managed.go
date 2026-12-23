@@ -1334,7 +1334,7 @@ main:has(#main-form .ob-equal-columns.ob-equal-columns-conditional)>.card,
 {{end}}
 {{if .FormConditionalCSS}}<style>{{.FormConditionalCSS}}</style>{{end}}
 {{template "object-form-layout" .}}
-<main{{if .ObjectFormLayout}} class="ob-object-form"{{if and .Form .Form.CompactLabels .Form.CompactWidth}} style="width:{{.Form.CompactWidth}}px"{{end}}{{end}}>
+<main{{if .ObjectFormLayout}} class="ob-object-form{{if and .LegacyEntityUI .DiscardOnClose (not .HideFooterClose)}} ob-compact-close{{end}}"{{if and .Form .Form.CompactLabels .Form.CompactWidth}} style="width:{{.Form.CompactWidth}}px"{{end}}{{end}}>
 {{$dockedHeader := and .ObjectFormLayout .Form.HeaderInline (not .IsResultForm)}}
 {{if $dockedHeader}}<div class="ob-object-inline-header">{{end}}
 {{/* В окне формы результата заголовок и крестик рисует оболочка (tabs.go):
@@ -1534,8 +1534,8 @@ main:has(#main-form .ob-equal-columns.ob-equal-columns-conditional)>.card,
   {{end}}
   {{else}}
   {{if and .CanWrite (formActionVisible .Form "save")}}<button class="btn {{if .LegacyEntityUI}}btn-secondary{{else}}btn-primary{{end}}" type="submit" name="_action" value="" form="main-form"{{template "managed-write-action" .WriteActionsReadOnly}} title="Ctrl+S" aria-keyshortcuts="Control+S">{{t $.Lang "Записать"}}</button>{{end}}
-  {{if and .CanWrite (formActionVisible .Form "ok")}}<button class="btn btn-primary" type="button" data-ob-form-close="{{if and .Entity.Posting .CanPost .Form.OKPosts (ne (index .Values "deletion_mark") "true")}}post{{else}}save{{end}}" data-ob-close-reason="ok"{{template "managed-write-action" .WriteActionsReadOnly}} data-ob-close-href="{{.ListReturnURL}}">{{t $.Lang "ОК"}}</button>{{end}}
-  {{if formActionVisible .Form "close"}}<button class="btn btn-cancel" type="button" data-ob-form-close="" data-ob-close-reason="close" data-ob-close-href="{{.ListReturnURL}}">{{t $.Lang "Закрыть"}}</button>{{end}}
+  {{if and .CanWrite (not .HideFooterOK) (formActionVisible .Form "ok")}}<button class="btn btn-primary" type="button" data-ob-form-close="{{if and .Entity.Posting .CanPost .Form.OKPosts (ne (index .Values "deletion_mark") "true")}}post{{else}}save{{end}}" data-ob-close-reason="ok"{{template "managed-write-action" .WriteActionsReadOnly}} data-ob-close-href="{{.ListReturnURL}}">{{t $.Lang "ОК"}}</button>{{else if and .ShowDisabledOK (not .HideFooterOK)}}<button class="btn btn-primary" type="button" disabled>{{t $.Lang "ОК"}}</button>{{end}}
+  {{if and (not .HideFooterClose) (formActionVisible .Form "close")}}<button class="btn btn-cancel" type="button" data-ob-form-close="{{if .DiscardOnClose}}discard{{end}}" data-ob-close-reason="close" data-ob-close-href="{{.ListReturnURL}}">{{t $.Lang "Закрыть"}}</button>{{end}}
   {{end}}
 </div>
 </form>
