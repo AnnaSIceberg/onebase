@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 
+	"github.com/ivantit66/onebase/internal/access"
+	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/metadata"
 )
 
@@ -47,4 +49,31 @@ func entityWithUserListForm(ctx context.Context, e *metadata.Entity) *metadata.E
 		view.Forms = append(view.Forms, f)
 	}
 	return &view
+}
+
+// listFieldView narrows only list requests. Keep the registry intact for
+// document forms and other users. Old settings cannot re-add missing fields.
+func listFieldView(ctx context.Context, e *metadata.Entity) *metadata.Entity {
+	if e == nil {
+		return nil
+	}
+	user := auth.UserFromContext(ctx)
+	var view *metadata.Entity
+	for i, field := range e.Fields {
+		if access.ListRoleHidden(user, field) {
+			if view == nil {
+				copyEntity := *e
+				view = &copyEntity
+				view.Fields = append([]metadata.Field(nil), e.Fields[:i]...)
+			}
+			continue
+		}
+		if view != nil {
+			view.Fields = append(view.Fields, field)
+		}
+	}
+	if view != nil {
+		return view
+	}
+	return e
 }

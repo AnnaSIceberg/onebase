@@ -216,7 +216,20 @@ func ListPrivateFields(u *auth.User, entity *metadata.Entity) map[string]bool {
 			protected[fieldKey(field)] = true
 		}
 	}
+	for _, f := range entity.Fields {
+		if ListRoleHidden(u, f) {
+			if protected == nil {
+				protected = make(map[string]bool)
+			}
+			protected[fieldKey(f.Name)] = true
+		}
+	}
 	return protected
+}
+
+// ListRoleHidden controls list presentation and search, not object access.
+func ListRoleHidden(u *auth.User, f metadata.Field) bool {
+	return len(f.ListHiddenRoles) > 0 && auth.RoleScopeMatches(u, f.ListHiddenRoles, nil, false)
 }
 
 // HasFieldPolicy reports whether reading entity would mask or hide any field for

@@ -63,6 +63,7 @@ func (s *Server) basedOnActions(r *http.Request, source *metadata.Entity, lang s
 
 func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 	entity := s.getEntity(w, r)
+	entity = listFieldView(r.Context(), entity)
 	if entity == nil {
 		return
 	}
@@ -1756,6 +1757,7 @@ func (s *Server) treeChildrenJSON(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, s.tr(s.resolveLang(r), "Сущность не найдена")+": "+name, http.StatusNotFound)
 		return
 	}
+	ent = listFieldView(r.Context(), ent)
 	if !ent.Hierarchical {
 		http.Error(w, "entity is not hierarchical", http.StatusBadRequest)
 		return

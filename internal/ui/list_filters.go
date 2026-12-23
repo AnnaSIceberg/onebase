@@ -118,6 +118,7 @@ func (s *Server) listFilterFieldsSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ent := s.reg.GetEntity(strings.TrimSpace(r.FormValue("entity")))
+	ent = listFieldView(r.Context(), ent)
 	if ent == nil || len(ent.ListFilters) == 0 || !s.can(r, string(ent.Kind), ent.Name, "read") {
 		http.Error(w, "список не найден", http.StatusNotFound)
 		return
