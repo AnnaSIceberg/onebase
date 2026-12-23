@@ -673,7 +673,7 @@ func (s *Server) loadTPReferenceData(ctx context.Context, entity *metadata.Entit
 				if form != nil && cfg.AppliesTo(user) {
 					for _, scope := range cfg.PickerReads {
 						if scope.Document == entity.Name && scope.Form == form.Name && scope.Button != "" && scope.LabelColumn == tp.Name+"."+f.Name &&
-							scope.Field != "" && scope.Value != "" && formValueForPath(values, "Объект."+scope.Field) == scope.Value && user.HasAnyRole(scope.Roles) {
+							scope.Field != "" && scope.Value != "" && formValueForPath(values, "Объект."+scope.Field) == scope.Value && scope.AllowsActor(user) {
 							labelCtx = access.WithPickerReadScope(ctx, scope.Choice)
 							break
 						}

@@ -964,6 +964,7 @@ func (s *Service) Save(ctx context.Context, req SaveRequest) (SaveResult, error)
 func (s *Service) runSaveHook(ctx context.Context, entity *metadata.Entity, obj *runtime.Object,
 	proc *ast.ProcedureDecl, mc *runtime.MovementsCollector, msgs *[]string, locks *runtime.LockCollector, serverAssigned map[string]bool, onWrite bool) error {
 	if proc != nil {
+		ctx = access.WithDocumentHookReads(ctx, s.Reg.MandatoryRowAccess(), entity, obj.Fields)
 		hookCtx, cancel := s.hookExecutionContext(runtime.ContextWithLockCollector(ctx, locks))
 		defer cancel()
 		var vars map[string]any

@@ -5,15 +5,24 @@ import "strings"
 // PickerReadScope is a trusted, read-only document button policy. It never
 // grants object permissions or changes the write policy.
 type PickerReadScope struct {
-	LabelColumn string    `yaml:"label_column"`
-	Document    string    `yaml:"document"`
-	Form        string    `yaml:"form"`
-	Button      string    `yaml:"button"`
-	Field       string    `yaml:"field"`
-	Value       string    `yaml:"value"`
-	Roles       []string  `yaml:"roles"`
-	List        RowAccess `yaml:"list"`
-	Choice      RowAccess `yaml:"choice"`
+	// Opt in to the choice read policy inside this document's save hooks only.
+	// Requires a role from BOTH Roles and SaveHookRoles.
+	SaveHookRoles []string  `yaml:"save_hook_roles,omitempty"`
+	LabelColumn   string    `yaml:"label_column"`
+	Document      string    `yaml:"document"`
+	Form          string    `yaml:"form"`
+	Button        string    `yaml:"button"`
+	Field         string    `yaml:"field"`
+	Value         string    `yaml:"value"`
+	Roles         []string  `yaml:"roles"`
+	List          RowAccess `yaml:"list"`
+	Choice        RowAccess `yaml:"choice"`
+}
+
+// AllowsActor checks the same role intersection for the picker, selected labels
+// and (when enabled) server-side save checks.
+func (s PickerReadScope) AllowsActor(u *User) bool {
+	return u != nil && u.HasAnyRole(s.Roles) && (len(s.SaveHookRoles) == 0 || u.HasAnyRole(s.SaveHookRoles))
 }
 
 // MandatoryRowAccess limits records after permissions from all roles are

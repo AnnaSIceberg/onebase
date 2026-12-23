@@ -21,6 +21,16 @@ func TestPickerReadScope(t *testing.T) {
 	other := &auth.User{ID: "second", Roles: user.Roles}
 	plain := auth.ContextWithUser(context.Background(), user)
 	rules := auth.RowAccess{Catalogs: map[string]auth.RowPolicies{"Item": {"read": rule("picker"), "write": rule("picker")}}}
+	doc := &metadata.Entity{Name: "Order", Kind: metadata.KindDocument}
+	cfg := &auth.MandatoryRowAccess{PickerReads: []auth.PickerReadScope{{Document: "Order", Field: "Kind", Value: "Sale", Roles: []string{"Shop"}, SaveHookRoles: []string{"Manager"}, Choice: rules}}}
+	combined := &auth.User{ID: user.ID, Roles: []*auth.Role{role, {Name: "Shop"}}}
+	sale := map[string]any{"Kind": "Sale"}
+	both := auth.ContextWithUser(context.Background(), combined)
+	shopOnly := &auth.User{ID: "solo", Roles: []*auth.Role{{Name: "Shop"}}}
+	if cfg.PickerReads[0].AllowsActor(shopOnly) || cfg.PickerReads[0].AllowsActor(user) || !cfg.PickerReads[0].AllowsActor(combined) {
+		t.Fatal("picker must require both roles")
+	}
+	hook := WithDocumentHookReads(both, cfg, doc, sale)
 	bound := WithPickerReadScope(plain, rules)
 	for _, tc := range []struct {
 		name     string
@@ -29,6 +39,16 @@ func TestPickerReadScope(t *testing.T) {
 		op, want string
 	}{
 		{"ordinary", plain, user, "read", "ordinary"},
+		{"hook", hook, combined, "read", "picker"},
+		{"normalized", WithDocumentHookReads(both, cfg, doc, map[string]any{"kind": "Sale"}), combined, "read", "picker"},
+		{"conflict", WithDocumentHookReads(both, cfg, doc, map[string]any{"Kind": "Sale", "kind": "Return"}), combined, "read", "ordinary"},
+		{"hook write", hook, combined, "write", "ordinary"},
+		{"outside hook", both, combined, "read", "ordinary"},
+		{"no extra role", WithDocumentHookReads(plain, cfg, doc, sale), user, "read", "ordinary"},
+		{"nested save", WithDocumentHookReads(hook, cfg, doc, nil), combined, "read", "ordinary"},
+		{"other operation", WithDocumentHookReads(both, cfg, doc, map[string]any{"Kind": "Return"}), combined, "read", "ordinary"},
+		{"other document", WithDocumentHookReads(both, cfg, &metadata.Entity{Name: "Other", Kind: metadata.KindDocument}, sale), combined, "read", "ordinary"},
+		{"other hook actor", auth.ContextWithUser(hook, other), other, "read", "ordinary"},
 		{"picker", bound, user, "read", "picker"},
 		{"write", bound, user, "write", "ordinary"},
 		{"other actor", auth.ContextWithUser(bound, other), other, "read", "ordinary"},

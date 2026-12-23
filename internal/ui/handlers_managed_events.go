@@ -1339,7 +1339,7 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 		user := auth.UserFromContext(dslCtx)
 		if cfg := s.reg.MandatoryRowAccess(); cfg.AppliesTo(user) {
 			for _, scope := range cfg.PickerReads {
-				if scope.Document != entity.Name || scope.Form != form.Name || scope.Button != eventTarget.element.Name || scope.Field == "" || scope.Value == "" || !user.HasAnyRole(scope.Roles) {
+				if scope.Document != entity.Name || scope.Form != form.Name || scope.Button != eventTarget.element.Name || scope.Field == "" || scope.Value == "" || !scope.AllowsActor(user) {
 					continue
 				}
 				if fmt.Sprint(obj.Fields[scope.Field]) != scope.Value {
