@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/metadata"
+	"github.com/ivantit66/onebase/internal/navigation"
 	"github.com/ivantit66/onebase/internal/runtime"
 	"github.com/ivantit66/onebase/internal/storage"
 )
@@ -234,5 +235,35 @@ func TestNav_HasGlobalSearchBox(t *testing.T) {
 	html := renderPage(t, "page-index")
 	if !strings.Contains(html, `class="topbar-search"`) {
 		t.Fatalf("в шапке нет строки глобального поиска")
+	}
+}
+
+func TestHideFromNavigation(t *testing.T) {
+	ctx := context.Background()
+	s, cat, doc := newSearchTestServer(t)
+	if err := s.store.Upsert(ctx, cat.Name, uuid.New(), map[string]any{"Наименование": "SharedTerm catalog"}, cat); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.Upsert(ctx, doc.Name, uuid.New(), map[string]any{"Номер": "SharedTerm123"}, doc); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/ui/", nil)
+	for _, hidden := range []bool{false, true} {
+		doc.HideFromNavigation = hidden
+		for _, action := range []string{"read", "create"} {
+			item := navigation.ResolvedItem{Kind: "document", Name: doc.Name, Action: action}
+			for _, semantic := range []bool{false, true} {
+				if s.navigationItemVisible(req, navigation.Object{}, item, semantic, !semantic) == hidden {
+					t.Fatalf("hidden=%t action=%s semantic=%t", hidden, action, semantic)
+				}
+			}
+		}
+		body := serveSearch(t, s, "SharedTerm", nil).Body.String()
+		if strings.Contains(body, "SharedTerm123") == hidden || !strings.Contains(body, "SharedTerm catalog") {
+			t.Fatalf("wrong search results for hidden=%t", hidden)
+		}
+		if !(uiSearchDeps{s}).CanRead(ctx, doc) {
+			t.Fatal("visibility changed read access")
+		}
 	}
 }

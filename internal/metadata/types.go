@@ -394,6 +394,8 @@ type Entity struct {
 	// PostAndCloseHidden скрывает кнопку «Провести и закрыть». По умолчанию
 	// (false) обе кнопки видны, как прежде.
 	PostAndCloseHidden bool
+	// HideFromNavigation removes UI entry points, leaving permissions and references intact.
+	HideFromNavigation bool
 	// WriteHookReadSources allows queries in this object's OnWrite hook to read
 	// the named catalog or info register independently of the actor's row access.
 

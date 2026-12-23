@@ -144,6 +144,7 @@ type saveEntity struct {
 	Posting            bool   `yaml:"posting,omitempty"`
 	PostCaption        string `yaml:"post_caption,omitempty"`
 	PostAndCloseHidden bool   `yaml:"post_and_close_hidden,omitempty"`
+	HideFromNavigation bool   `yaml:"hide_from_navigation,omitempty"`
 
 	WriteHookReadSources   []string          `yaml:"write_hook_read_sources,omitempty"`
 	WriteHookInfoRegAppend map[string]string `yaml:"write_hook_inforeg_append,omitempty"`

@@ -1193,6 +1193,9 @@ func (s *Server) allFunctions(w http.ResponseWriter, r *http.Request) {
 	}
 	var catalogs, documents []*metadata.Entity
 	for _, e := range s.reg.Entities() {
+		if e.HideFromNavigation {
+			continue
+		}
 		if e.Kind == metadata.KindCatalog {
 			catalogs = append(catalogs, e)
 		} else {

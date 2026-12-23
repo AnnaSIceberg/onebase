@@ -536,6 +536,10 @@ func navigationPreview(groups []navGroup) []NavigationPreviewSection {
 
 func (s *Server) navigationItemVisible(r *http.Request, object navigation.Object, resolved navigation.ResolvedItem, semantic, flat bool) bool {
 	switch resolved.Kind {
+	case "document", "catalog":
+		if e := s.reg.GetEntity(resolved.Name); e != nil && e.HideFromNavigation {
+			return false
+		}
 	case "system":
 		// The only system target is the constants page, which is admin-only.
 		return s.isAdmin(r)
