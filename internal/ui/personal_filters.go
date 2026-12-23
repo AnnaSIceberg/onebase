@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -23,6 +24,36 @@ type personalField struct {
 type personalPanel struct {
 	Fields   []*personalField
 	Selected []*personalField
+}
+
+func (s *Server) listColumnPolicy(ctx context.Context, e *metadata.Entity) map[string]bool {
+	excluded := make(map[string]bool)
+	decisions := s.fieldDecisions(ctx, e)
+	for _, f := range e.Fields {
+		if f.ListHidden || f.PII || f.ReportPII || f.Type == metadata.FieldTypeImage || decisions[f.Name].Masked() {
+			excluded[strings.ToLower(f.Name)] = true
+		}
+	}
+	if e.Activity != nil && len(e.ListFilters) > 0 {
+		excluded[strings.ToLower(e.Activity.Field)] = true
+	}
+	return excluded
+}
+
+func (s *Server) extraListColumnAllowed(r *http.Request, f metadata.Field) bool {
+	if f.RefEntity == "" {
+		return true
+	}
+	target := s.reg.GetEntity(f.RefEntity)
+	if target == nil || !s.can(r, string(target.Kind), target.Name, "read") {
+		return false
+	}
+	for _, label := range displayField(target) {
+		if label.PII || label.ReportPII {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Server) personalFields(r *http.Request, e *metadata.Entity) []*personalField {
