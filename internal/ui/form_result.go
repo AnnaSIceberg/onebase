@@ -123,6 +123,14 @@ func (s *Server) adoptPersistedFormBuiltin(source *formObjectThis) interpreter.B
 			return false, nil
 		}
 		ctx := source.liveCtx()
+		// A worker can commit a receipt after the initial form read. Its write
+		// is invisible to this request's WriteCounter. Compare against a fresh
+		// row and reuse that same snapshot for the dirty check.
+		if cache, _ := ctx.Value(requestRecordCacheKey{}).(*requestRecordCache); cache != nil {
+			cache.mu.Lock()
+			delete(cache.rows, source.entity.Name+"/"+source.obj.ID.String())
+			cache.mu.Unlock()
+		}
 		record, err := s.recordForRequest(ctx, source.entity, source.obj.ID)
 		if err != nil {
 			return false, nil
@@ -152,8 +160,8 @@ func (s *Server) adoptPersistedFormBuiltin(source *formObjectThis) interpreter.B
 			}
 		}
 		// Never publish a later revision that was not part of the comparison.
-		current, err := s.recordForRequest(ctx, source.entity, source.obj.ID)
-		if err != nil || persistedEntityVersion(current) != version {
+		current, exists, err := s.store.EntityVersionExists(ctx, source.entity.Name, source.obj.ID)
+		if err != nil || !exists || current != version {
 			return false, nil
 		}
 		source.expectedVersion = &version

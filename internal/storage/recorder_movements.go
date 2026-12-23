@@ -6,8 +6,11 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ivantit66/onebase/internal/metadata"
 )
@@ -102,8 +105,10 @@ func (db *DB) RecorderMovementRegisters(ctx context.Context, recorderType string
 		}
 		// Курсор закрывается до следующего запроса: в транзакции PostgreSQL
 		// открытый курсор оставляет соединение занятым.
+		query := strings.Join(parts, " UNION ALL ")
+		started := time.Now()
 		err := func() error {
-			rows, err := db.Query(ctx, strings.Join(parts, " UNION ALL "), args...)
+			rows, err := db.Query(ctx, query, args...)
 			if err != nil {
 				return err
 			}
@@ -120,6 +125,9 @@ func (db *DB) RecorderMovementRegisters(ctx context.Context, recorderType string
 		if err != nil {
 			return out, fmt.Errorf("движения регистратора %s %s: %w", recorderType, recorderID, err)
 		}
+		if db.IsPostgres() && len(parts) >= 128 && time.Since(started) >= 100*time.Millisecond {
+			db.warmRecorderPlans(query, len(args))
+		}
 	}
 	// Порядок строк UNION ALL СУБД не обещает — восстанавливаем порядок входа.
 	sort.Ints(found)
@@ -134,4 +142,60 @@ func (db *DB) RecorderMovementRegisters(ctx context.Context, recorderType string
 		}
 	}
 	return out, nil
+}
+
+// A large movement lookup can spend hundreds of milliseconds opening index
+// metadata on each new PostgreSQL backend. After the first slow lookup, plan
+// the same statement on spare connections. No rows, plans or request values
+// are shared between users. The transactional lookup above remains mandatory.
+func (db *DB) warmRecorderPlans(query string, count int) {
+	db.closeMu.Lock()
+	if db.closed || db.cancelRecorderWarmup != nil {
+		db.closeMu.Unlock()
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	db.cancelRecorderWarmup = cancel
+	db.closeMu.Unlock()
+
+	go func() {
+		defer cancel()
+		// Describe the parameter types, then bind NULLs. EXPLAIN without
+		// ANALYZE must never run the probes or return movement data.
+		args := make([]any, count+1)
+		args[0] = pgx.QueryExecModeDescribeExec
+		seen := make(map[uint32]bool)
+		tick := time.NewTicker(250 * time.Millisecond)
+		defer tick.Stop()
+		for len(seen) < 16 {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+			}
+			if db.pool.Stat().IdleConns() < 3 {
+				continue
+			}
+			idle := db.pool.AcquireAllIdle(ctx)
+			var spare *pgxpool.Conn
+			for _, c := range idle {
+				if len(idle) >= 3 && spare == nil && !seen[c.Conn().PgConn().PID()] {
+					spare = c
+					continue
+				}
+				c.Release()
+			}
+			if spare == nil {
+				continue
+			}
+			seen[spare.Conn().PgConn().PID()] = true
+			step, stop := context.WithTimeout(ctx, 2*time.Second)
+			_, err := spare.Exec(step, "EXPLAIN (COSTS OFF) "+query, args...)
+			stop()
+			spare.Release()
+			if err != nil {
+				return
+			}
+		}
+	}()
 }

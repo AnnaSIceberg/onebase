@@ -554,3 +554,70 @@ func TestConcealBoundedAdmission(t *testing.T) {
 		}
 	})
 }
+
+func TestConcealSessionAndDocumentOrder(t *testing.T) {
+	dbtest.ForEachDialect(t, func(t *testing.T, db *storage.DB) {
+		c, id := concealFixture(t, db)
+		other := uuid.New()
+		if err := db.Upsert(context.Background(), c.entity.Name, other, map[string]any{"Наименование": "другой", "Секрет": "скрыто"}, c.entity); err != nil {
+			t.Fatal(err)
+		}
+		c = c.open(t, id.String())
+		if len(c.event(t, id.String(), "Показать", url.Values{"Причина": {"проверена"}}).Revealed) != 1 {
+			t.Fatal("missing grant")
+		}
+		req := httptest.NewRequest("POST", "/", nil)
+		req.AddCookie(&http.Cookie{Name: "onebase_session", Value: c.session})
+		req = req.WithContext(auth.ContextWithUser(req.Context(), c.user))
+		r, finish := c.server.beginConcealRequest(req, c.entity, false, nil)
+		c.server.lockConcealDocument(r, id)
+		defer func() {
+			if finish != nil {
+				finish()
+			}
+		}()
+		send := func(client concealTestClient, doc uuid.UUID) <-chan *httptest.ResponseRecorder {
+			done := make(chan *httptest.ResponseRecorder, 1)
+			go func() { done <- client.request(t, "EVENT", doc.String(), "", nil) }()
+			return done
+		}
+		second := c
+		second.session = uuid.NewString()
+		third := second
+		third.session = uuid.NewString()
+		sameDoc := send(second, id)
+		sameOwner := send(c, other)
+		independent := send(third, other)
+		hidden := func(done <-chan *httptest.ResponseRecorder) {
+			select {
+			case rec := <-done:
+				if rec.Code != 200 {
+					t.Fatal(rec.Code)
+				}
+				resp := decodeFormEventResponse(t, rec.Body.Bytes())
+				if !resp.OK || len(resp.Revealed) != 0 || anyString(valueCI(resp.Values, "Секрет")) != "" {
+					t.Fatal("unexpected response or disclosure")
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("independent form blocked")
+			}
+		}
+		hidden(independent)
+		select {
+		case <-sameDoc:
+			t.Fatal("same document bypassed gate")
+		case <-sameOwner:
+			t.Fatal("same session bypassed gate")
+		default:
+		}
+		finish()
+		finish = nil
+		hidden(sameDoc)
+		hidden(sameOwner)
+		c.server.concealMu.Lock()
+		defer c.server.concealMu.Unlock()
+		if len(c.server.concealGates) != 0 {
+			t.Fatal("gate leak")
+		}
+	})
+}

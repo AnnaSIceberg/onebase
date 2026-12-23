@@ -2001,7 +2001,7 @@ const tplHead = `
   "imageError" (t (or $.Lang "ru") "Не удалось загрузить изображение")
   "imageArea" (t (or $.Lang "ru") "Область просмотра изображения")
 )}}</script>
-{{statusBarMeta .}}{{messagesMeta .}}<script src="/static/ui.js"></script>{{if .UseShortDateInput}}<script type="application/json" id="ob-date-input-i18n">{{jsJSON (dict "invalid" (t $.Lang "Введите корректную дату") "incompleteDate" (t $.Lang "Введите дату полностью: ДД.ММ.ГГГГ") "incompleteDatetime" (t $.Lang "Введите дату и время полностью: ДД.ММ.ГГГГ ЧЧ:ММ:СС") "calendar" (t $.Lang "Открыть календарь"))}}</script><script src="/static/date-input.js"></script>{{end}}{{if .Cfg.UIEnhancements}}<script src="/static/list-controls.js"></script>{{end}}{{if .CompactReport}}<script src="/static/report-controls.js"></script>{{end}}{{if .CompactReport}}<style id="ob-report-density-css">
+{{statusBarMeta .}}{{messagesMeta .}}<script src="/static/ui.js"></script>{{if .Cfg.PersonalFilters}}<script src="/static/personal-filters.js"></script>{{end}}{{if .UseShortDateInput}}<script type="application/json" id="ob-date-input-i18n">{{jsJSON (dict "invalid" (t $.Lang "Введите корректную дату") "incompleteDate" (t $.Lang "Введите дату полностью: ДД.ММ.ГГГГ") "incompleteDatetime" (t $.Lang "Введите дату и время полностью: ДД.ММ.ГГГГ ЧЧ:ММ:СС") "calendar" (t $.Lang "Открыть календарь"))}}</script><script src="/static/date-input.js"></script>{{end}}{{if .Cfg.UIEnhancements}}<script src="/static/list-controls.js"></script>{{end}}{{if .CompactReport}}<script src="/static/report-controls.js"></script>{{end}}{{if .CompactReport}}<style id="ob-report-density-css">
 .ob-report-compact{padding:8px 12px}
 .ob-report-compact.ob-report-dense{padding:6px 10px}
 .ob-report-titlebar{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;margin-bottom:4px}
@@ -2307,6 +2307,9 @@ details[open] > summary::before{content:"▼ "}
 .ob-list-panels>form,.ob-list-panels>.row-top form{gap:4px 8px!important;margin-bottom:4px!important}
 .ob-list-panels>form input,.ob-list-panels>form select,.ob-list-panels>form button,.ob-list-panels>.row-top input,.ob-list-panels>.row-top select{height:26px!important;box-sizing:border-box;padding:2px 6px!important;font-size:12px!important;min-width:0}
 .ob-list-panels>form>div{min-width:0;max-width:240px}
+.ob-list-panels>form[data-personal-filter]>div[data-comparison]{max-width:none}
+[data-personal-filter] .ob-date-bounds{display:flex;align-items:center;gap:8px;flex-wrap:wrap;max-width:100%}
+[data-personal-filter] .ob-date-bounds input{flex:none;max-width:100%}
 .ob-list-panels>details>form{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:flex-end;padding:0 8px 4px}
 .ob-list-panels>.card,.ob-list-panels .ob-list-wrap>.card{padding:4px 8px}
 .ob-list-panels>.row-top .btn:not(.btn-command){height:26px;box-sizing:border-box;padding:2px 8px;font-size:12px;line-height:20px}
@@ -3039,6 +3042,49 @@ const tplList = `
 </div>
 {{end}}
 
+{{define "personal-filters"}}
+{{$url := printf "/ui/_personal/%s" (lower .Entity.Name)}}
+<details {{if not .LegacyEntityUI}}id="ob-list-filter-panel"{{end}} class="ob-list-filters">
+ <summary>Отбор</summary>
+ <form method="post" action="{{$url}}" style="padding:10px">
+ <input type="hidden" name="__return" value="{{.RequestURI}}">
+ <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px;max-height:40vh;overflow:auto">
+ {{range .Personal.Fields}}<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="field" value="{{.Name}}" {{if .Selected}}checked{{end}}> {{.Label}}</label>{{end}}
+ </div>
+ <button class="btn btn-primary btn-sm" type="submit" name="action" value="fields">Применить изменения</button>
+ </form>
+</details>
+{{if .Personal.Selected}}
+<form method="post" action="{{$url}}" data-personal-filter style="padding:8px 12px;background:var(--card-bg,#f8fafc);margin:6px 0">
+ <input type="hidden" name="__return" value="{{.RequestURI}}">
+ {{range .Personal.Selected}}{{$f:=.}}{{$c:=.Condition}}
+ <div data-comparison="{{.Name}}" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0">
+ <label style="display:flex;gap:6px;align-items:center;min-width:190px"><input type="checkbox" name="on.{{.Name}}" {{if $c.Op}}checked{{end}}> {{.Label}}</label>
+ <select name="op.{{.Name}}" aria-label="Сравнение — {{.Label}}" style="width:auto" data-kind="{{.Type}}">
+ {{range .Operators}}<option value="{{.Code}}" {{if eq $c.Op .Code}}selected{{end}}>{{.Text}}</option>{{end}}
+ </select>
+ {{if eq .Type "ref"}}
+ <span data-values>{{range $i,$v:=$c.Values}}<button type="button" class="btn btn-sm" data-remove title="Убрать">{{index $f.Labels $i}} ×<input type="hidden" name="v.{{$f.Name}}" value="{{$v}}"></button>{{end}}</span>
+ <button type="button" class="btn btn-sm" data-choose>Выбрать…</button>
+ {{else if eq .Type "bool"}}
+ <select name="v.{{.Name}}" aria-label="{{.Label}}" style="width:auto"><option value="">—</option><option value="true" {{if eq .First "true"}}selected{{end}}>Да</option><option value="false" {{if eq .First "false"}}selected{{end}}>Нет</option></select>
+ {{else if eq .Type "date"}}
+ <label><input type="checkbox" data-day-only {{if .DayOnly}}checked{{end}}> Без времени</label>
+ <span class="ob-date-bounds">
+ <input type="{{if .DayOnly}}date{{else}}datetime-local{{end}}" step="1" name="v.{{.Name}}" aria-label="{{.Label}}" value="{{.First}}" style="width:auto">
+ <input type="{{if .DayOnly}}date{{else}}datetime-local{{end}}" step="1" name="v.{{.Name}}" aria-label="Конец — {{.Label}}" value="{{.Second}}" style="width:auto" data-end {{if not .Interval}}hidden disabled{{end}}>
+ </span>
+ {{else}}
+ <input type="text" name="v.{{.Name}}" aria-label="{{.Label}}" value="{{.First}}" style="width:auto">
+ {{end}}
+ </div>
+ {{end}}
+ <button type="submit" class="btn btn-primary btn-sm" name="action" value="apply">Применить</button>
+ <button type="submit" class="btn btn-secondary btn-sm" name="action" value="reset" formnovalidate>Снять отбор</button>
+ <span role="alert"></span>
+</form>
+{{end}}
+{{end}}
 {{define "page-list"}}
 {{template "head" .}}{{template "nav" .}}
 {{/* Колонки списка с «Настройкой списка» пользователя; без неё — как в конфигурации. */}}
@@ -3129,6 +3175,7 @@ const tplList = `
 {{if .SearchAll}}<p class="list-search-scope" style="margin:6px 0 10px;color:#64748b;font-size:13px">{{t $.Lang "Результаты поиска по всему справочнику"}}</p>{{end}}
 
 {{$entity := .Entity}}{{$params := .Params}}{{$refOpts := .RefFilterOptions}}
+{{if .Personal}}{{template "personal-filters" .}}{{else}}
 {{if .Cfg.UIEnhancements}}<details class="ob-list-filters" data-ob-list-panel="filters"{{if not .LegacyEntityUI}} id="ob-list-filter-panel"{{end}}>{{else}}<details{{if hasFilter $params}} open{{end}}{{if not .LegacyEntityUI}} id="ob-list-filter-panel"{{end}}>{{end}}
   <summary>{{t $.Lang "Отбор"}}</summary>
   <form method="GET" action="">
@@ -3205,6 +3252,7 @@ const tplList = `
   {{end}}
 </details>
 
+{{end}}
 {{if not .TilesView}}
 <details class="card report-block ob-list-settings" data-block="list-settings"{{if not .LegacyEntityUI}} id="ob-list-settings-panel"{{end}} style="margin-bottom:12px">
   <summary>{{t $.Lang "Настройка списка"}}{{if .ListSettingsActive}} <span style="background:#fef3c7;color:#92400e;border-radius:6px;padding:1px 8px;font-size:12px;font-weight:600">{{t $.Lang "изменено"}}</span>{{end}}</summary>

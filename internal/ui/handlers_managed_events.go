@@ -677,6 +677,7 @@ func (s *Server) handleManagedFormEventMode(w http.ResponseWriter, r *http.Reque
 			respondJSON(enc, formEventResponse{Error: "некорректный идентификатор записи"})
 			return
 		}
+		s.lockConcealDocument(r, id)
 		_, exists, err := s.store.EntityVersionExists(dslCtx, entity.Name, id)
 		if err != nil {
 			opStatus = operationStatus(opCtx, err)

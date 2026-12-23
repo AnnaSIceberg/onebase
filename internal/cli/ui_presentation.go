@@ -31,6 +31,7 @@ func applyAppUIPresentation(dst *ui.Config, app *project.AppConfig) {
 	dst.FormColorContrastByRole = settings.FormColorContrastByRole
 	dst.UIReportRoles = settings.ReportRoles
 	dst.UIReportExceptRoles = settings.ReportExceptRoles
+	dst.PersonalFilters = settings.PersonalFilters
 	dst.UIListFilterAccountPriority = settings.ListFilterAccountPriority
 	dst.UIReportNativeChoices = settings.ReportNativeChoices
 	dst.DefaultReportDensity = settings.ReportDensity

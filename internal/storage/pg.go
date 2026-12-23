@@ -50,10 +50,11 @@ type DB struct {
 	ftsCfg atomic.Value
 	// enumSource — источник метаданных перечислений для страховки записи
 	// (#962, Н3). nil = страховка выключена; инжектится сервером, как rlsGuard.
-	enumSource atomic.Value
-	closeMu    sync.Mutex
-	closeHooks []func() error
-	closed     bool
+	enumSource           atomic.Value
+	cancelRecorderWarmup context.CancelFunc
+	closeMu              sync.Mutex
+	closeHooks           []func() error
+	closed               bool
 }
 
 // SetStrictRLSGuard включает strict-RLS чокпоинт (план 79F, defense-in-depth).
@@ -470,6 +471,9 @@ func (db *DB) Close() {
 		return
 	}
 	db.closed = true
+	if db.cancelRecorderWarmup != nil {
+		db.cancelRecorderWarmup()
+	}
 	hooks := db.closeHooks
 	db.closeHooks = nil
 	db.closeMu.Unlock()

@@ -12,6 +12,8 @@ import (
 	"github.com/ivantit66/onebase/internal/auth"
 	"github.com/ivantit66/onebase/internal/metadata"
 	"github.com/ivantit66/onebase/internal/processor"
+	"github.com/ivantit66/onebase/internal/runtime"
+	"github.com/ivantit66/onebase/internal/storage"
 )
 
 func resultTestServer(t *testing.T) (*Server, *metadata.Entity, *processor.Processor) {
@@ -312,5 +314,30 @@ func TestFormIdleAdoptsOnlyMatchingPersistedResult(t *testing.T) {
 	record, err := s.recordForRequest(ctx, ent, id)
 	if err != nil || persistedEntityVersion(record) != 2 || record["Наименование"] != "квитанция" {
 		t.Fatalf("observing the receipt changed the record: %v, %v", record, err)
+	}
+}
+
+func TestFormIdleReceiptAfterRequestRead(t *testing.T) {
+	s, ent, _ := resultTestServer(t)
+	id := uuid.New()
+	base := auth.ContextWithUser(context.Background(), &auth.User{ID: "operator", IsAdmin: true})
+	ctx, writes := storage.WithWriteCounter(base)
+	ctx = withRequestRecordCache(ctx, writes)
+	save := func(name string) {
+		if err := s.store.Upsert(base, ent.Name, id, map[string]any{"Наименование": name}, ent); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save("pending")
+	if _, err := s.recordForRequest(ctx, ent, id); err != nil {
+		t.Fatal(err)
+	}
+	save("receipt")
+	for _, name := range []string{"pending", "edited", "receipt"} {
+		src := &formObjectThis{ctx: ctx, srv: s, entity: ent, form: ent.Forms[0], obj: &runtime.Object{ID: id, Fields: map[string]any{"Наименование": name}}}
+		ok, err := s.adoptPersistedFormBuiltin(src)(nil, "", 0)
+		if err != nil || ok != (name == "receipt") || src.adopted != (name == "receipt") {
+			t.Fatalf("%s: %v %v", name, ok, err)
+		}
 	}
 }

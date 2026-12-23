@@ -6687,7 +6687,20 @@ function obReloadCurrentManagedForm(form, target) {
   } catch (_) {
     return false;
   }
-  if (current.href !== next.href) return false;
+  if (current.href !== next.href) {
+    // Entity names are case-insensitive. A list can use the lowercase route
+    // while OpenForm returns the metadata spelling for the same document.
+    var route = /^\/ui\/document\/([^/]+)\/([^/]+)$/;
+    var a = route.exec(current.pathname), b = route.exec(next.pathname);
+    if (!a || !b || a[2] !== b[2]) return false;
+    try {
+      if (decodeURIComponent(a[1]).toLowerCase() !== decodeURIComponent(b[1]).toLowerCase()) return false;
+    } catch (_) {
+      return false;
+    }
+    current.pathname = next.pathname;
+    if (current.href !== next.href) return false;
+  }
   window.location.reload();
   return true;
 }

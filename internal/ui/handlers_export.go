@@ -30,6 +30,11 @@ func (s *Server) listExcel(w http.ResponseWriter, r *http.Request) {
 	// Выгрузка текущего списка — с тем же постоянным отбором формы списка
 	// (те же роли, пересечение с row_access), что и сама страница.
 	params = s.applyListFormFilter(r, entity, params)
+	_, personalErr := s.personalPanelFor(r, entity, &params)
+	if personalErr != nil {
+		s.serverError(w, r, personalErr)
+		return
+	}
 	entity, hasFormOrder := entityForListQuery(r.Context(), entity)
 	if hasFormOrder {
 		params.StableListOrder = true

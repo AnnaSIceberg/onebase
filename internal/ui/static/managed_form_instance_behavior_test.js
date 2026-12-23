@@ -58,3 +58,21 @@ test('new tabs and a change of signed form scope keep their own tokens', () => {
   assert.equal(open({token: next}).token, next);
   assert.equal(open({historyState: first.state, scope: 'different', token: next, reload: true}).token, next);
 });
+
+test('a list route and the metadata spelling identify the same task only', () => {
+  const token = 'first.' + validUntil + '.signature';
+  const url = 'https://local.test/ui/document/а_задача/123';
+  const target = '/ui/document/А_Задача/123';
+  const widget = 'https://local.test/ui/document/%d0%90_%d0%97%d0%b0%d0%b4%d0%b0%d1%87%d0%b0/123';
+  assert.equal(open({token, url: widget, target}).reloading, true);
+  const first = open({token, url, target});
+  assert.equal(first.reloading, true);
+  assert.equal(open({url, historyState: first.state, reload: true,
+    token: 'second.' + validUntil + '.signature'}).token, token);
+  for (const other of [target + '4', target + '?_form=other', target + '#section',
+    target.replace('А_Задача', 'А_Заявка'), 'https://other.test' + target,
+    '/ui/document/%zz/123']) {
+    assert.equal(open({token, url, target: other}).reloading, false);
+  }
+  assert.equal(open({token, url, target, scope: ''}).reloading, false);
+});
