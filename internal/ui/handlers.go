@@ -1399,9 +1399,12 @@ func (s *Server) resolveRefs(ctx context.Context, entity *metadata.Entity, rows 
 	s.resolveListReferenceFields(ctx, entity.Fields, rows, nil)
 }
 
-func (s *Server) resolveListColumnRefs(ctx context.Context, rows []map[string]any, cols []listColumnUI) {
+func (s *Server) resolveListColumnRefs(ctx context.Context, entity *metadata.Entity, rows []map[string]any, cols []listColumnUI) {
 	extra := make(map[string]bool)
 	for _, col := range cols {
+		if col.Related() {
+			s.fillRelatedListColumn(ctx, entity, rows, col.Field.Name)
+		}
 		if col.Extra && col.Field.RefEntity != "" {
 			extra[col.Field.Name] = true
 		}

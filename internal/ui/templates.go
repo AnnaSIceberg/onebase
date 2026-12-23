@@ -3548,9 +3548,9 @@ const tplList = `
   {{if eq (str .Entity.Kind) "document"}}<th data-ob-list-fixed-column="posted" style="width:36px">✓</th>{{end}}
   {{range $listCols}}
   <th class="ob-ls-th" data-ob-ls-field="{{.Field.Name}}" draggable="true">
-    <a href="{{listURL $.Query "sort" .Field.Name "dir" (nextDir $params .Field.Name) "sort_snapshot" "" "sort_default" ""}}" draggable="false">
+    {{if .Related}}<span>{{.Field.DisplayName $.Lang}}</span>{{else}}<a href="{{listURL $.Query "sort" .Field.Name "dir" (nextDir $params .Field.Name) "sort_snapshot" "" "sort_default" ""}}" draggable="false">
       {{.Field.DisplayName $.Lang}} {{sortIcon $params .Field.Name}}
-    </a><span class="ob-ls-resize" data-ob-ls-resize title="{{t $.Lang "Ширина колонки"}}"></span>
+    </a>{{end}}<span class="ob-ls-resize" data-ob-ls-resize title="{{t $.Lang "Ширина колонки"}}"></span>
   </th>
   {{end}}
   {{if $.SearchAll}}<th data-ob-list-fixed-column="group">{{t $.Lang "Группа"}}</th>{{end}}

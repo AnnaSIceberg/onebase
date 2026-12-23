@@ -204,7 +204,7 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		form := pickManagedFormCtx(r.Context(), entity, "list")
 		if form == nil || form.ListRowStyle == nil {
 			if len(visibleFields) > 0 && len(visibleFields) < len(entity.Fields) {
-				params.OutputFields = visibleFields
+				params.OutputFields = listProjection(entity, visibleFields)
 			}
 		}
 	}
@@ -223,7 +223,7 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 	if tilesView {
 		s.resolveRefs(r.Context(), entity, rows)
 	} else {
-		s.resolveListColumnRefs(r.Context(), rows, visibleCols)
+		s.resolveListColumnRefs(r.Context(), entity, rows, visibleCols)
 	}
 	markActivityRows(entity, rows)
 	if searchAll {
@@ -250,7 +250,7 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 		s.maskRecords(r.Context(), entity, allRows)
 		s.applyListRowStyle(r.Context(), entity, allRows)
 		s.captureListCellFilters(r.Context(), entity, allRows, visibleFields)
-		s.resolveListColumnRefs(r.Context(), allRows, visibleCols)
+		s.resolveListColumnRefs(r.Context(), entity, allRows, visibleCols)
 		markActivityRows(entity, allRows)
 		treeRows = buildCatalogTree(allRows)
 	}
@@ -1816,7 +1816,7 @@ func (s *Server) treeChildrenJSON(w http.ResponseWriter, r *http.Request) {
 	visibleCols := visibleListColumns(listCols)
 	fields := listColumnFields(visibleCols)
 	s.captureListCellFilters(r.Context(), ent, rows, fields)
-	s.resolveListColumnRefs(r.Context(), rows, visibleCols)
+	s.resolveListColumnRefs(r.Context(), ent, rows, visibleCols)
 	markActivityRows(ent, rows)
 
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
