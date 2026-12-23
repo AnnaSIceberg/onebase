@@ -146,6 +146,7 @@ type Item struct {
 	Icon        string            `json:"icon,omitempty"`
 	Object      Object            `json:"object"`
 	RoleClauses [][]string        `json:"role_clauses,omitempty"`
+	KeepOrder   bool              `json:"keep_order,omitempty"`
 	FolderRoles []string          `json:"folder_roles,omitempty"`
 }
 

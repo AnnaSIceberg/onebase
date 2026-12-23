@@ -68,6 +68,8 @@ type MenuNode struct {
 	Action string     `yaml:"action,omitempty" json:"action,omitempty"`
 	Nodes  []MenuNode `yaml:"nodes,omitempty" json:"nodes,omitempty"`
 	Roles  []string   `yaml:"roles,omitempty" json:"roles,omitempty"`
+	// KeepOrder preserves the configured order of immediate report children.
+	KeepOrder bool `yaml:"keep_order,omitempty" json:"keep_order,omitempty"`
 	// FolderRoles controls grouping only. Other roles see the allowed
 	// children in the parent, in their configured order.
 	FolderRoles []string `yaml:"folder_roles,omitempty" json:"folder_roles,omitempty"`
@@ -108,6 +110,9 @@ func checkMenuNodeShape(root *yaml.Node) error {
 			target, hasTarget := menuYAMLField(child, "target")
 			nested, hasNodes := menuYAMLField(child, "nodes")
 			if hasTarget {
+				if _, exists := menuYAMLField(child, "keep_order"); exists {
+					return fmt.Errorf("menu keep_order requires a folder")
+				}
 				if _, exists := menuYAMLField(child, "folder_roles"); exists {
 					return fmt.Errorf("menu folder_roles requires a folder")
 				}

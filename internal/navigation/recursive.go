@@ -143,6 +143,9 @@ func normalizeRecursive(context string, menu *metadata.Menu, scope Scope) (Tree,
 			}
 			if raw.Target != "" {
 				commands++
+				if raw.KeepOrder {
+					add("navigation.shape", raw.ID, "keep_order requires a folder", false)
+				}
 				if len(raw.FolderRoles) > 0 {
 					add("navigation.shape", raw.ID, "folder_roles requires a folder", false)
 				}
@@ -191,6 +194,7 @@ func normalizeRecursive(context string, menu *metadata.Menu, scope Scope) (Tree,
 				if strings.TrimSpace(raw.Title) == "" {
 					add("navigation.title", raw.ID, "folder requires title", false)
 				}
+				n.KeepOrder = raw.KeepOrder
 				n.FolderRoles = slices.Clone(raw.FolderRoles)
 				n.Nodes = children(raw.Nodes, depth+1, n.RoleClauses)
 			}
