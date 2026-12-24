@@ -28,6 +28,7 @@ func (s PickerReadScope) AllowsActor(u *User) bool {
 // MandatoryRowAccess limits records after permissions from all roles are
 // combined. An unrestricted grant from another role does not widen this scope.
 type MandatoryRowAccess struct {
+	ReportReads []ReportReadScope `yaml:"report_reads,omitempty"`
 	PickerReads []PickerReadScope `yaml:"picker_reads,omitempty"`
 	Enabled     *bool             `yaml:"enabled,omitempty"`
 	ExceptRoles []string          `yaml:"except_roles,omitempty"`
@@ -70,4 +71,12 @@ type CardLoginRule struct {
 	EnabledConstant string         `yaml:"enabled_constant"`
 	Required        UserCardSource `yaml:"required"`
 	Message         string         `yaml:"message"`
+}
+
+// ReportReadScope binds row rules to an exact built-in query, never its renderer.
+type ReportReadScope struct {
+	Report      string    `yaml:"report"`
+	QuerySHA256 string    `yaml:"query_sha256"`
+	Roles       []string  `yaml:"roles"`
+	Rules       RowAccess `yaml:"rules"`
 }

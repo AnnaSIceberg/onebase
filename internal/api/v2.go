@@ -452,7 +452,7 @@ func (h *handler) runReportV2() http.HandlerFunc {
 			writeError(w, http.StatusUnprocessableEntity, "report source filters require a query source", "", 0)
 			return
 		}
-		compiled, err := h.compileQueryWithRowAccess(rep.FixedQueryCatalogContext(r.Context(), variant), text, values)
+		compiled, err := h.compileQueryWithRowAccess(rep.ScopedQueryContext(r.Context(), variant, h.reg.MandatoryRowAccess()), text, values)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "query compile error: "+err.Error(), "", 0)
 			return
