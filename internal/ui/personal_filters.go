@@ -3,8 +3,10 @@ package ui
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -226,6 +228,15 @@ func (s *Server) personalChoices(w http.ResponseWriter, r *http.Request) {
 			offset = 0
 		}
 		extra := storage.ListParams{OnlyFolders: group, IncludeFolders: group, Search: strings.TrimSpace(q.Get("q")), StableListOrder: true, Limit: 51, Offset: offset, AccountPriority: s.listFilterAccountPriority(r.Context(), e, meta, target)}
+		// Filter in storage before pagination, alongside the normal row restrictions.
+		for _, name := range slices.Sorted(maps.Keys(target.PersonalFilterChoices)) {
+			value := target.PersonalFilterChoices[name]
+			op := metadata.FormChoiceOpEqual
+			if !value {
+				op = metadata.FormChoiceOpEqualOrEmpty
+			}
+			extra.ChoicePredicates = append(extra.ChoicePredicates, storage.ChoicePredicate{Field: name, Op: op, Value: value})
+		}
 		rows, err := s.referenceOptionsWithParams(r.Context(), target, refOptionsFilter.withMarked(meta.ChoiceShowDeleted), extra)
 		if err != nil {
 			s.serverError(w, r, err)
