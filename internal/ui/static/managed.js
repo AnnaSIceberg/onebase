@@ -767,18 +767,90 @@ window.obManagedApplyHints = obManagedApplyHints;
       sel.appendChild(o);
     }
   }
-  // obStartListChoice — событие НачалоВыбора для ПолеСписка: на фокусе элемента
-  // обработчик формы формирует список значений (ДобавитьЗначениеСписка), ответ
-  // приходит в choiceList и применяется applyChoiceList. Флаг busy защищает от
-  // повторных одновременных запросов по одному элементу.
-  window.obStartListChoice = function(elName){
-    window._obListChoiceBusy = window._obListChoiceBusy || {};
-    if (!elName || window._obListChoiceBusy[elName] || !window.obFire) return;
-    window._obListChoiceBusy[elName] = true;
-    Promise.resolve(window.obFire(elName, 'НачалоВыбора')).catch(function(){}).then(function(){
-      window._obListChoiceBusy[elName] = false;
-    });
+  // The native popup snapshots options before the focus request completes.
+  // Keep the first gesture alive in a dialog, even past user activation timeout.
+  const listRequests = new Map();
+  let activeChoice;
+  window.obStartListChoice = function(name){
+    if (!name || !window.obFire) return;
+    if (listRequests.has(name)) return listRequests.get(name);
+    const request = Promise.resolve(window.obFire(name, 'НачалоВыбора'))
+      .catch(function(){}).finally(function(){ listRequests.delete(name); });
+    listRequests.set(name, request);
+    return request;
   };
+
+  function openDynamicChoice(e){
+    const sel = e.target;
+    if (activeChoice || e.defaultPrevented || !sel.matches ||
+        !sel.matches('select[data-ob-list-choice]:enabled')) return;
+    if (e.type === 'mousedown' ? e.button !== 0 :
+        !(e.key === ' ' || e.key === 'F4' || (e.altKey && e.key === 'ArrowDown'))) return;
+    const dialog = document.createElement('dialog');
+    if (!dialog.showModal) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const name = sel.dataset.obListChoice;
+    const rect = sel.getBoundingClientRect();
+    dialog.setAttribute('aria-label', sel.getAttribute('aria-label') || 'Выбор значения');
+    dialog.style.cssText = 'position:fixed;margin:0;padding:4px;border:1px solid #999;overflow:auto;max-width:95vw';
+    dialog.style.minWidth = Math.min(rect.width, innerWidth * .9) + 'px';
+    dialog.style.left = Math.max(0, Math.min(rect.left, innerWidth - Math.max(rect.width, 320))) + 'px';
+    const below = innerHeight - rect.bottom;
+    if (below >= rect.top) dialog.style.top = rect.bottom + 'px';
+    else { dialog.style.top = 'auto'; dialog.style.bottom = (innerHeight - rect.top) + 'px'; }
+    dialog.style.maxHeight = Math.max(60, Math.max(rect.top, below) - 16) + 'px';
+    dialog.textContent = 'Загрузка…';
+    document.body.appendChild(dialog);
+    activeChoice = dialog;
+    dialog.addEventListener('close', function(){
+      dialog.remove();
+      activeChoice = null;
+    });
+    dialog.addEventListener('click', function(ev){
+      if (ev.target === dialog) dialog.close();
+    });
+    dialog.addEventListener('keydown', function(ev){
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+        ev.preventDefault(); ev.stopPropagation();
+        const next = ev.key === 'ArrowDown' ? ev.target.nextElementSibling : ev.target.previousElementSibling;
+        if (next) next.focus();
+      }
+    });
+    const first = sel.options[0];
+    const pending = window.obStartListChoice(name);
+    sel.focus({preventScroll:true});
+    dialog.showModal();
+    Promise.resolve(pending).then(function(){
+      if (!dialog.open) return;
+      if (!sel.isConnected || sel.matches(':disabled')) { dialog.close(); return; }
+      // Only applyChoiceList replaces the placeholder. Never offer stale options on failure.
+      if (sel.options[0] === first || sel.options.length < 2) {
+        dialog.textContent = 'Нет доступных значений';
+        return;
+      }
+      dialog.textContent = '';
+      for (const opt of sel.options) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.style.cssText = 'display:block;width:100%;text-align:left;padding:4px 8px;white-space:normal';
+        btn.textContent = opt.textContent;
+        btn.disabled = opt.disabled;
+        btn.onclick = function(){
+          dialog.close();
+          if (!sel.isConnected || sel.matches(':disabled') || !sel.contains(opt) || opt.selected) return;
+          opt.selected = true;
+          sel.dispatchEvent(new Event('input', {bubbles:true}));
+          sel.dispatchEvent(new Event('change', {bubbles:true}));
+        };
+        dialog.appendChild(btn);
+        if (opt.selected) btn.focus();
+      }
+      dialog.style.left = Math.max(0, Math.min(rect.left, innerWidth - dialog.offsetWidth)) + 'px';
+    });
+  }
+  document.addEventListener('mousedown', openDynamicChoice, true);
+  document.addEventListener('keydown', openDynamicChoice, true);
   function obFormRowClass(row) {
     return row && row._form_row_class ? String(row._form_row_class) : '';
   }
@@ -3631,6 +3703,9 @@ window.obManagedApplyHints = obManagedApplyHints;
   }
   document.addEventListener('keydown', function(e){
     if (e.key !== 'Escape' && e.keyCode !== 27) return;
+    if (activeChoice && activeChoice.open) {
+      activeChoice.close(); consumeManagedEscape(e); return;
+    }
     if (window.obImageViewerIsOpen && window.obImageViewerIsOpen()) {
       window.obImageViewerClose(); consumeManagedEscape(e); return;
     }
@@ -4374,7 +4449,7 @@ function obManagedInitDelegates() {
   document.addEventListener('focusin', function (e) {
     var el = e.target;
     var name = el && el.getAttribute ? el.getAttribute('data-ob-list-choice') : '';
-    if (name && window.obStartListChoice) window.obStartListChoice(name);
+    if (!activeChoice && name && window.obStartListChoice) window.obStartListChoice(name);
   });
 
   document.addEventListener('submit', function (e) {
