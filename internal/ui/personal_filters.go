@@ -254,7 +254,7 @@ func (s *Server) personalChoices(w http.ResponseWriter, r *http.Request) {
 		if offset < 0 {
 			offset = 0
 		}
-		extra := storage.ListParams{OnlyFolders: group, IncludeFolders: group, Search: strings.TrimSpace(q.Get("q")), StableListOrder: true, Limit: 51, Offset: offset, AccountPriority: s.listFilterAccountPriority(r.Context(), e, meta, target)}
+		extra := storage.ListParams{OnlyFolders: group, IncludeFolders: group, Search: strings.TrimSpace(q.Get("q")), Limit: 51, Offset: offset, AccountPriority: s.listFilterAccountPriority(r.Context(), e, meta, target)}
 		// Filter in storage before pagination, alongside the normal row restrictions.
 		for _, name := range slices.Sorted(maps.Keys(target.PersonalFilterChoices)) {
 			value := target.PersonalFilterChoices[name]

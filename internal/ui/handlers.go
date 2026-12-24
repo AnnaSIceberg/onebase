@@ -338,7 +338,6 @@ func (s *Server) referenceOptionsWithParams(ctx context.Context, refEntity *meta
 	params.Dir = extra.Dir
 	params.Limit = extra.Limit
 	params.Offset = extra.Offset
-	params.StableListOrder = extra.StableListOrder
 	params.ParentStr = extra.ParentStr
 	params.OnlyFolders = extra.OnlyFolders
 	params.ChoicePredicates = extra.ChoicePredicates
