@@ -165,6 +165,12 @@ func Validate(entities []*Entity, enums []*Enum) error {
 		if err := validateTileView(e); err != nil {
 			return err
 		}
+		for name := range e.PersonalFilterChoices {
+			field := findEntityField(e, name)
+			if e.Kind != KindCatalog || field == nil || field.Type != FieldTypeBool || field.RefEntity != "" {
+				return fmt.Errorf("entity %s: personal_filter_choices requires a boolean catalog field, got %q", e.Name, name)
+			}
+		}
 		if err := validateActivity(e); err != nil {
 			return err
 		}

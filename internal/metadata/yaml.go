@@ -161,13 +161,14 @@ type rawEntity struct {
 	// ChoiceShowDeleted — choice_show_deleted (см. Entity.ChoiceShowDeleted).
 	ChoiceShowDeleted *bool `yaml:"choice_show_deleted"`
 	// ChoiceRowStyle — choice_row_style (см. Entity.ChoiceRowStyle).
-	ChoiceRowStyle *rawChoiceRowStyle `yaml:"choice_row_style"`
-	ChoiceLabel    *ChoiceLabel       `yaml:"choice_label"`
-	ListMode       string             `yaml:"list_mode"`
-	ListRefreshOn  []string           `yaml:"list_refresh_on"`
-	ListFilters    []string           `yaml:"list_filters"`
-	NotifyChanges  bool               `yaml:"notify_changes"`
-	AllowCopy      *bool              `yaml:"allow_copy"`
+	ChoiceRowStyle        *rawChoiceRowStyle `yaml:"choice_row_style"`
+	ChoiceLabel           *ChoiceLabel       `yaml:"choice_label"`
+	PersonalFilterChoices map[string]bool    `yaml:"personal_filter_choices"`
+	ListMode              string             `yaml:"list_mode"`
+	ListRefreshOn         []string           `yaml:"list_refresh_on"`
+	ListFilters           []string           `yaml:"list_filters"`
+	NotifyChanges         bool               `yaml:"notify_changes"`
+	AllowCopy             *bool              `yaml:"allow_copy"`
 	// InteractiveCreate — указатель: отсутствие ключа значит «можно».
 	InteractiveCreate *bool           `yaml:"interactive_create"`
 	TileView          *rawTileView    `yaml:"tile_view"`
@@ -380,6 +381,7 @@ func LoadFile(path string, kind Kind) (*Entity, error) {
 	e.ChoiceShowDeleted = raw.ChoiceShowDeleted
 	e.ChoiceRowStyle = parseChoiceRowStyle(raw.ChoiceRowStyle)
 	e.ChoiceLabel = raw.ChoiceLabel
+	e.PersonalFilterChoices = raw.PersonalFilterChoices
 	e.ChoiceSearchProc = strings.TrimSpace(raw.ChoiceSearchProc)
 	if raw.Numerator != nil {
 		n := &Numerator{

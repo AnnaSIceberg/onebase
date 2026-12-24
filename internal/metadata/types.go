@@ -410,6 +410,9 @@ type Entity struct {
 	ChoiceRowStyle *ChoiceRowStyle
 	// ChoiceLabel adds a reference presentation to options in the reference picker.
 	ChoiceLabel *ChoiceLabel
+	// PersonalFilterChoices restricts suggestions for personal list filters only.
+	// An unset boolean is treated as false. Existing references are unchanged.
+	PersonalFilterChoices map[string]bool
 	// ListMode — режим загрузки списка по умолчанию: "" / "pages" (постранично)
 	// или "feed" (лента с догрузкой по скроллу, как динамический список 1С).
 	// Пользователь может переопределить тумблером (запоминается per-сущность).
