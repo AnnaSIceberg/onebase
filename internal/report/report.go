@@ -118,6 +118,9 @@ type Report struct {
 	Query              string `yaml:"query"`
 	ChartProc          string `yaml:"chart_proc"`
 	ResultProc         string `yaml:"result_proc,omitempty"`
+	// ResultDisplayFields is trusted built-in renderer metadata, never a request option.
+	// Each role names document fields allowed in a dedicated detail projection.
+	ResultDisplayFields map[string][]string `yaml:"result_display_fields,omitempty"`
 	// TabularViewCells opts a built-in report into a larger interactive sheet.
 	TabularViewCells int `yaml:"tabular_view_cells,omitempty"`
 	// MandatoryReadExceptRoles applies only in this built-in report.
