@@ -771,6 +771,15 @@ window.obManagedApplyHints = obManagedApplyHints;
   // Keep the first gesture alive in a dialog, even past user activation timeout.
   const listRequests = new Map();
   let activeChoice;
+  const focusedChoices = new WeakMap();
+  document.addEventListener('focusin', function(e){
+    const sel = e.target;
+    const name = sel.getAttribute && sel.getAttribute('data-ob-list-choice');
+    if (!activeChoice && name) {
+      focusedChoices.set(sel, {first:sel.options[0], pending:window.obStartListChoice(name)});
+    }
+  });
+  document.addEventListener('focusout', function(e){ focusedChoices.delete(e.target); });
   window.obStartListChoice = function(name){
     if (!name || !window.obFire) return;
     if (listRequests.has(name)) return listRequests.get(name);
@@ -817,8 +826,9 @@ window.obManagedApplyHints = obManagedApplyHints;
         if (next) next.focus();
       }
     });
-    const first = sel.options[0];
-    const pending = window.obStartListChoice(name);
+    const focused = focusedChoices.get(sel);
+    const first = focused ? focused.first : sel.options[0];
+    const pending = focused ? focused.pending : window.obStartListChoice(name);
     sel.focus({preventScroll:true});
     dialog.showModal();
     Promise.resolve(pending).then(function(){
@@ -4446,11 +4456,7 @@ function obManagedInitDelegates() {
     if (el && el.hasAttribute && el.hasAttribute('data-ob-recalc-tp-row') && typeof recalcTpRow === 'function') recalcTpRow(el);
   });
 
-  document.addEventListener('focusin', function (e) {
-    var el = e.target;
-    var name = el && el.getAttribute ? el.getAttribute('data-ob-list-choice') : '';
-    if (!activeChoice && name && window.obStartListChoice) window.obStartListChoice(name);
-  });
+
 
   document.addEventListener('submit', function (e) {
     var form = e.target;
