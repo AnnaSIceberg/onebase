@@ -149,8 +149,15 @@ func (r *Report) hasFixedQueryScopeGuard() bool {
 func (r *Report) ScopedQueryContext(ctx context.Context, variant string, cfg *auth.MandatoryRowAccess) context.Context {
 	base := r.FixedQueryCatalogContext(ctx, variant)
 	u := auth.UserFromContext(ctx)
-	if !cfg.AppliesTo(u) || len(cfg.ReportReads) == 0 || r.External || strings.TrimSpace(r.Query) == "" || !u.Has("report", r.Name, "run") || len(r.fixedQueryScopeExceptions(u)) > 0 || len(r.FixedQueryCatalogScopeExceptions) > 0 {
+	if !cfg.AppliesTo(u) || len(cfg.ReportReads) == 0 || r.External || strings.TrimSpace(r.Query) == "" || !u.Has("report", r.Name, "run") || len(r.fixedQueryScopeExceptions(u)) > 0 {
 		return base
+	}
+	// Never combine a catalog exception for this actor with a pinned read.
+	// An exception declared for another role does not affect this query.
+	for role := range r.FixedQueryCatalogScopeExceptions {
+		if u.HasAnyRole([]string{role}) {
+			return base
+		}
 	}
 	if variant != "" {
 		known := false

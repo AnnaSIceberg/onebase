@@ -114,3 +114,37 @@ func TestFixedQueryScopeRequiresReportAndSourcePermission(t *testing.T) {
 		t.Fatal("external report obtained a fixed query exception")
 	}
 }
+
+func TestFixedQueryScopeRoleBinding(t *testing.T) {
+	flag := Param{Name: "KeeperOnly", Type: "bool", Context: &ParamContext{User: "fixed_query_scope_role:Keeper"}}
+	rep := &Report{
+		Name:                                "Ledger",
+		Params:                              []Param{{Name: "Guard", Type: "bool", Context: &ParamContext{User: "fixed_query_scope_exception"}}, flag},
+		FixedQueryReadWithoutMandatoryScope: map[string][]string{"Keeper": {"register:Lots"}, "Manager": {"register:Lots"}},
+	}
+	if _, err := contextDescriptor(flag, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, roles := range [][]string{{"Keeper"}, {"Manager"}, {"Manager", "Keeper"}, {"Other"}} {
+		user := &auth.User{}
+		for _, name := range roles {
+			user.Roles = append(user.Roles, &auth.Role{Name: name, Permissions: auth.Permission{Reports: map[string][]string{"Ledger": {"run"}}, Registers: map[string][]string{"Lots": {"read"}}}})
+		}
+		ctx := auth.ContextWithUser(context.Background(), user)
+		want := roles[len(roles)-1] == "Keeper"
+		out, err := ResolveContextParams(ctx, rep, map[string]any{"keeperonly": !want}, nil, nil)
+		if err != nil || len(out) != 2 || out["KeeperOnly"] != want || out["Guard"] != (roles[0] != "Other") {
+			t.Fatalf("%v: %v %v", roles, out, err)
+		}
+		bad := *rep
+		bad.Params = []Param{flag}
+		if _, err := ResolveContextParams(ctx, &bad, nil, nil, nil); err == nil {
+			t.Fatal("missing guard")
+		}
+		bad = *rep
+		bad.External = true
+		if _, err := ResolveContextParams(ctx, &bad, nil, nil, nil); err == nil {
+			t.Fatal("external report")
+		}
+	}
+}

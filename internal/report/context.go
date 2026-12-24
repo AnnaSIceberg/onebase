@@ -14,6 +14,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// This flag selects a narrower predicate inside an already guarded report.
+// It never grants access to a source or replaces fixed_query_scope_exception.
+const fixedScopeRolePrefix = "fixed_query_scope_role:"
+
 // ParamContext selects exactly one server-owned scalar. user_card uses the
 // unique, non-deleted catalog card linked by reference:_users to the actor ID.
 type ParamContext struct {
@@ -128,6 +132,12 @@ func contextDescriptor(p Param, lookup access.EntityLookup) (storage.UserCardDes
 		return storage.UserCardDescriptor{}, fmt.Errorf("choose exactly one context source")
 	}
 	if c.User != "" {
+		if role, ok := strings.CutPrefix(c.User, fixedScopeRolePrefix); ok {
+			if p.Type != "bool" || strings.TrimSpace(role) == "" || strings.TrimSpace(role) != role {
+				return storage.UserCardDescriptor{}, fmt.Errorf("fixed query scope role requires a role name and a bool parameter")
+			}
+			return storage.UserCardDescriptor{}, nil
+		}
 		if c.User == "fixed_query_scope_exception" {
 			if p.Type != "bool" {
 				return storage.UserCardDescriptor{}, fmt.Errorf("context user fixed_query_scope_exception requires type bool")
@@ -331,6 +341,13 @@ func ResolveContextParams(ctx context.Context, rep *Report, input map[string]any
 				return nil, ErrContextUnavailable
 			}
 			value = u.Login
+		case strings.HasPrefix(p.Context.User, fixedScopeRolePrefix):
+			role := strings.TrimPrefix(p.Context.User, fixedScopeRolePrefix)
+			_, declared := rep.FixedQueryReadWithoutMandatoryScope[role]
+			if !declared || rep.External || !rep.hasFixedQueryScopeGuard() {
+				return nil, ErrContextUnavailable
+			}
+			value = u.HasAnyRole([]string{role})
 		case p.Context.User == "fixed_query_scope_exception":
 			value = len(rep.fixedQueryScopeExceptions(u)) != 0
 		case p.Context.User == "mandatory_row_access":

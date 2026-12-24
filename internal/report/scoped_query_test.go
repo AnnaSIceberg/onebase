@@ -19,12 +19,19 @@ func TestScopedQueryContext(t *testing.T) {
 	}{
 		{"base", "", true}, {"layout", "Layout", true}, {"other query", "Alternate", false}, {"unknown", "Unknown", false},
 		{"no run", "", false}, {"wrong role", "", false}, {"external", "", false}, {"modified", "", false}, {"other report", "", false}, {"exempt", "", false}, {"missing actor", "", false},
+		{"unrelated catalog role", "", true}, {"combined roles", "", false}, {"combined with modified query", "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			role := &auth.Role{Name: "Viewer", Permissions: auth.Permission{Reports: map[string][]string{"Stock": {"run"}, "Other": {"run"}}}}
 			u := &auth.User{ID: "viewer", Roles: []*auth.Role{role}}
 			r := &Report{Name: "Stock", Query: text, ResultProc: "Render", Variants: []ReportVariant{{Name: "Layout"}, {Name: "Alternate", Query: "SELECT X FROM Y"}}}
+			r.FixedQueryCatalogScopeExceptions = map[string][]string{"Keeper": {"Masters"}}
 			switch tc.name {
+			case "combined roles", "combined with modified query":
+				u.Roles = append(u.Roles, &auth.Role{Name: "Keeper"})
+				if tc.name == "combined with modified query" {
+					r.Query += " changed"
+				}
 			case "no run":
 				role.Permissions.Reports = nil
 			case "wrong role":

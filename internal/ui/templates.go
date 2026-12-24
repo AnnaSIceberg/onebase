@@ -3141,7 +3141,7 @@ const tplList = `
  <summary>Отбор</summary>
  <form method="post" action="{{$url}}" style="padding:10px">
  <input type="hidden" name="__return" value="{{.RequestURI}}">
- <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px;max-height:40vh;overflow:auto">
+ <div style="display:grid;flex:1 1 540px;min-width:0;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;max-height:40vh;overflow:auto;overflow-wrap:anywhere;white-space:normal">
  {{range .Personal.Fields}}<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="field" value="{{.Name}}" {{if .Selected}}checked{{end}}> {{.Label}}</label>{{end}}
  </div>
  <button class="btn btn-primary btn-sm" type="submit" name="action" value="fields">Применить изменения</button>
