@@ -24,50 +24,67 @@
     const op = row.querySelector('[data-kind]').value;
     const dialog = document.createElement('dialog');
     dialog.style.cssText = 'width:min(520px,90vw);border:1px solid #cbd5e1;border-radius:10px;padding:16px';
-    dialog.innerHTML = '<strong></strong><form><input type="search" placeholder="Поиск"><button class="btn">Найти</button></form><div style="max-height:50vh;overflow:auto"></div><button type="button" class="btn">Ещё</button> <button type="button" class="btn">Готово</button>';
+    dialog.innerHTML = '<strong></strong><form><input type="search" placeholder="Поиск"><button class="btn">Найти</button></form><div style="max-height:50vh;overflow:auto"></div><small role="status"></small> <button type="button" class="btn">Готово</button>';
     dialog.querySelector('strong').textContent = groups(op) ? 'Выбор групп' : 'Выбор значений';
-    const [search,more,done] = dialog.querySelectorAll('button');
+    const status = dialog.querySelector('[role=status]');
     const list = dialog.querySelector('div');
-    let offset = 0, query = '';
-    async function load() {
-      search.disabled = more.disabled = true;
+    const endpoint = row.closest('form').getAttribute('action');
+    let active;
+    async function load(query) {
+      active?.abort();
+      const controller = active = new AbortController();
+      const seen = new Set();
+      list.replaceChildren();
+      list.scrollTop = 0;
+      status.textContent = 'Загрузка…';
       try {
-        const params = new URLSearchParams({field:row.dataset.comparison,group:groups(op)?'1':'0',q:query,offset});
-        const res = await fetch(row.closest('form').getAttribute('action') + '?' + params);
-        if (!res.ok) throw Error();
-        const items = await res.json();
-        if (!offset) list.replaceChildren();
-        if (!items.length && !offset) list.textContent = 'Ничего не найдено';
-        more.hidden = items.length <= 50;
-        for (const [id,label] of items.slice(0,50)) {
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'btn btn-sm';
-          btn.style.cssText = 'display:block;width:100%;text-align:left;white-space:normal';
-          btn.textContent = label;
-          btn.disabled = multiple(op) && Array.from(row.querySelectorAll('[data-values] input')).some(x => x.value === id);
-          btn.onclick = () => {
-            add(row,id,label);
-            if (multiple(op)) btn.disabled = true;
-            else dialog.close();
-          };
-          list.append(btn);
+        // The extra row signals another page. Keep one request in flight.
+        for (let offset = 0; ; offset += 50) {
+          const params = new URLSearchParams({field:row.dataset.comparison,group:groups(op)?'1':'0',q:query,offset});
+          const res = await fetch(endpoint + '?' + params, {signal:controller.signal});
+          if (!res.ok) throw Error();
+          const items = await res.json();
+          if (controller.signal.aborted || !dialog.open) return;
+          const page = document.createDocumentFragment();
+          for (const [id,label] of items.slice(0,50)) {
+            if (seen.has(id)) continue;
+            seen.add(id);
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'btn btn-sm';
+            btn.style.cssText = 'display:block;width:100%;text-align:left;white-space:normal';
+            btn.textContent = label;
+            btn.disabled = multiple(op) && Array.from(row.querySelectorAll('[data-values] input')).some(x => x.value === id);
+            btn.onclick = () => {
+              add(row,id,label);
+              if (multiple(op)) btn.disabled = true;
+              else dialog.close();
+            };
+            page.append(btn);
+          }
+          list.append(page);
+          if (items.length <= 50) break;
         }
-        offset += 50;
-      } catch (_) { list.textContent = 'Не удалось получить варианты'; more.hidden = true; }
-      finally { search.disabled = more.disabled = false; }
+        status.textContent = seen.size ? '' : 'Ничего не найдено';
+      } catch (_) {
+        if (!controller.signal.aborted) {
+          list.replaceChildren();
+          status.textContent = 'Не удалось получить варианты';
+        }
+      }
     }
     dialog.querySelector('form').onsubmit = e => {
       e.preventDefault();
-      if (search.disabled) return;
-      offset = 0; query = dialog.querySelector('input').value; load();
+      load(dialog.querySelector('input').value);
     };
-    more.onclick = load;
-    done.onclick = () => dialog.close();
-    dialog.onclose = () => dialog.remove();
+    dialog.querySelector('button[type=button]').onclick = () => dialog.close();
+    dialog.onclose = () => {
+      active?.abort();
+      dialog.remove();
+    };
     document.body.append(dialog);
     dialog.showModal();
-    load();
+    load('');
   }
   document.addEventListener('click', e => {
     const row = e.target.closest('[data-comparison]');
