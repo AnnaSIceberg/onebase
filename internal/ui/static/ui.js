@@ -5708,7 +5708,7 @@ function openItemPicker(payload, elementName, eventContext, request, onSelect) {
       return v == null ? '' : String(v);
     }).join(' ').toLowerCase();
   }
-  rows.forEach(function (r) {
+  function appendPickerRow(r) {
     var tr = document.createElement('tr');
     tr.setAttribute('data-id', r.id || '');
     tr.setAttribute('data-search', rowText(r));
@@ -5790,7 +5790,35 @@ function openItemPicker(payload, elementName, eventContext, request, onSelect) {
       tr.appendChild(td);
     });
     tbody.appendChild(tr);
-  });
+  }
+  // Client-side pages share the original authorized snapshot. Keep checked
+  // rows mounted across searches, including previously selected late rows.
+  var paged = cfg.paged && !serverMode && !single && !filterCols.length && !cfg.checkAll;
+  var more, mounted, limit = 150;
+  function appendPage() {
+    var query = search.value.toLowerCase(), count = 0;
+    rows.forEach(function (r, index) {
+      var hit = !query || rowText(r).indexOf(query) !== -1;
+      if (hit) count++;
+      if (mounted[index]) {
+        mounted[index]._overPage = count > limit && !mounted[index].querySelector('._ip-cb').checked;
+        return;
+      }
+      if (!r.checked && (!hit || count > limit)) return;
+      appendPickerRow(r);
+      mounted[index] = tbody.lastElementChild;
+    });
+    more.style.display = count <= limit ? 'none' : '';
+  }
+  if (paged) {
+    mounted = [];
+    more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'btn btn-secondary';
+    more.textContent = 'Ещё';
+    more.onclick = function () { limit += 150; applyVisibility(); };
+    appendPage();
+  } else rows.forEach(appendPickerRow);
   if (serverMode) {
     // Выдача сменилась ответом сервера: вернуть отметки и правленые значения
     // строкам, выбранным по прежнему запросу. Без этого мультивыбор по
@@ -5834,6 +5862,7 @@ function openItemPicker(payload, elementName, eventContext, request, onSelect) {
   table.appendChild(tbody);
   scroll.appendChild(table);
   box.appendChild(scroll);
+  if (paged) box.appendChild(more);
   var displayCol = null;
   for (var ci = 0; ci < cols.length; ci++) {
     if (cols[ci].name !== cfg.qtyField) {
@@ -5905,7 +5934,7 @@ function openItemPicker(payload, elementName, eventContext, request, onSelect) {
   }
   function checkedRows() {
     return Array.prototype.slice.call(tbody.querySelectorAll('._ip-cb')).filter(function (cb) {
-      return cb.checked && (bulkChecks || cb.closest('tr').style.display !== 'none');
+      return cb.checked && (paged || bulkChecks || cb.closest('tr').style.display !== 'none');
     });
   }
   // rowObject — строка в том виде, в каком она уходит обработчику события Выбор.
@@ -6008,6 +6037,7 @@ function openItemPicker(payload, elementName, eventContext, request, onSelect) {
   if (serverMode) obPickerFirePending();
   search.addEventListener('input', function () {
     if (serverSearch) { scheduleServerSearch(this.value); return; }
+    if (paged) limit = 150;
     // Поля шапки пересобирают окно ответом сервера: клиентский фильтр
     // строки поиска должен это пережить.
     if (serverMode) obPickerSearch.query = this.value;
@@ -6108,10 +6138,11 @@ function openItemPicker(payload, elementName, eventContext, request, onSelect) {
   // applyVisibility — строка видна, если подходит под клиентский поиск и все
   // отборы. При серверном поиске выдачу уже отобрал сервер — здесь только отборы.
   function applyVisibility() {
+    if (paged) appendPage();
     var q = serverSearch ? '' : search.value.toLowerCase();
     Array.prototype.forEach.call(tbody.rows, function (tr) {
       var hit = !q || (tr.getAttribute('data-search') || '').indexOf(q) >= 0;
-      tr.style.display = (hit && rowPasses(tr, null)) ? '' : 'none';
+      tr.style.display = (hit && (!paged || !tr._overPage) && rowPasses(tr, null)) ? '' : 'none';
     });
     updateCounter();
   }
@@ -8163,6 +8194,30 @@ window.onebaseDevice = {
     var url = formURL(link);
     if (!url) return;
     var title = (link && (link['заголовок'] || link.title || link['сущность'] || link.entity)) || '';
+    if (link['отчетpost'] === true && url.startsWith('/ui/report/')) {
+      var report = new URL(url, location.origin);
+      if (!/^\/ui\/report\/[^/]+$/.test(report.pathname) || report.searchParams.get('__run') !== '1') return;
+      // Use the ordinary report POST endpoint. Do not replay settings or write actions.
+      var doc = document;
+      if (typeof window.obOpenTab === 'function') {
+        var tab = window.obOpenTab('about:blank', title, {allowDup:true});
+        doc = tab.frame.contentDocument;
+      }
+      var form = doc.createElement('form');
+      form.method = 'post';
+      form.action = report.origin + report.pathname;
+      report.searchParams.forEach(function (value, name) {
+        if (name.startsWith('__')) return;
+        var field = doc.createElement('input');
+        field.type = 'hidden';
+        field.name = name;
+        field.value = value;
+        form.appendChild(field);
+      });
+      doc.body.appendChild(form);
+      doc.defaultView.HTMLFormElement.prototype.submit.call(form);
+      return;
+    }
     try {
       // Вкладочная оболочка в этом окне.
       if (typeof window.obOpenTab === 'function') {

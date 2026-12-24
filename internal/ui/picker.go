@@ -71,6 +71,7 @@ type pickerConfig struct {
 	// а не фильтрует уже приехавшие строки. Нужен там, где клиентский фильтр
 	// бессилен: выдача обрезана пределом, а искомое за ним, либо колонка
 	// показана маской ПДн (план 88) и её текст искать бессмысленно.
+	Paged        bool `json:"paged,omitempty"`
 	ServerSearch bool `json:"serverSearch"`
 	// Single — «выбрать ОДНУ строку»: переключатели вместо флажков, без
 	// «выбрать всё» и без корзины. Диалог писался под подбор номенклатуры, где
@@ -207,6 +208,7 @@ func newPickerBuiltin(sink **pickerPayload) interpreter.BuiltinFunc {
 				SearchField:  pickStr(dslField(args[2], "ПолеПоиска", "SearchField")),
 				QtyField:     pickStr(dslField(args[2], "ПолеКоличества", "QtyField")),
 				CheckAll:     pickBool(dslField(args[2], "ВыбратьВсе", "CheckAll")),
+				Paged:        pickBool(dslField(args[2], "Порциями", "Paged")),
 				ServerSearch: pickBool(dslField(args[2], "ПоискНаСервере", "ServerSearch")),
 				Single:       pickBool(dslField(args[2], "ОдинВыбор", "Single")),
 			}
