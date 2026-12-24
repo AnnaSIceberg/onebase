@@ -451,7 +451,7 @@ func fmtDetailValInLocation(v any, loc *time.Location) string {
 		return t.Format("02.01.2006")
 	}
 	if !ok {
-		return fmtVal(v)
+		return reportValue(v)
 	}
 	if t.IsZero() {
 		return ""
@@ -483,6 +483,30 @@ func detailMoment(v any) (time.Time, bool) {
 	return time.Time{}, false
 }
 
+// Do not change fmtVal: drilldowns and group paths need the original keys.
+func reportValue(v any) string {
+	if format1c.ReportNumber(v) {
+		return format1c.GroupReportDigits(format1c.ReportDecimal(v))
+	}
+	return fmtVal(v)
+}
+
+func reportNumberCell(v any) string {
+	switch n := v.(type) {
+	case float64:
+		if math.Trunc(n) == n {
+			return reportValue(n)
+		}
+		return format1c.GroupReportDigits(fmtReportCell(v))
+	case float32:
+		return format1c.GroupReportDigits(fmtReportCell(v))
+	}
+	if format1c.ReportNumber(v) {
+		return reportValue(v)
+	}
+	return fmtReportCell(v)
+}
+
 func fmtVal(v any) string {
 	if v == nil {
 		return ""
@@ -494,14 +518,14 @@ func fmtVal(v any) string {
 }
 
 // fmtMeasure форматирует значение показателя с учётом поля Format.
-// Если Format пустой или значение не числовое — возвращает fmtVal(v).
+// Без маски группируем только числовые значения.
 func fmtMeasure(v any, m report.Measure) string {
 	if m.Format != "" {
 		if d, ok := compose.ExportToDecimal(v); ok {
-			return compose.FormatNumber(d, m.Format)
+			return format1c.GroupReportDigits(compose.FormatNumber(d, m.Format))
 		}
 	}
-	return fmtVal(v)
+	return reportValue(v)
 }
 
 // pathSeg экранирует сегмент пути группы для data-group/data-parent. Без этого

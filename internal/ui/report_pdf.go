@@ -73,7 +73,7 @@ func buildReportSheet(title string, headers []string, rows [][]any, presentation
 	for i, dataRow := range rows {
 		for j, v := range dataRow {
 			c := doc.GetOrCreateCell(headerRow+1+i, j)
-			c.Text = fmtVal(v)
+			c.Text = reportValue(v)
 			applyGrid(c)
 			if i < len(output.rowStyles) {
 				c.BackColor = output.rowStyles[i].Background

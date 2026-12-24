@@ -465,7 +465,7 @@ func (s *Server) tabularView(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(v.doc.HTML(sheet.HTMLOptions{
 			Title: title, RowCountLabel: rows, CellTextFlow: flow,
 			DoubleClickReferences: flow && (v.scope.Kind == "report" || v.scope.Kind == "processor"),
-			PDFURL: base + "/pdf", PrintURL: printURL, XLSXURL: base + "/xlsx",
+			PDFURL:                base + "/pdf", PrintURL: printURL, XLSXURL: base + "/xlsx",
 			Embedded: v.scope.Form != "" || embeddedReport, FillViewport: fillViewport,
 			PlainRows: v.scope.PlainRows, Compact: v.scope.Compact,
 			CompactToolbar: flow && v.scope.Kind == "report" && s.cfg.reportUIAllowed(r),
@@ -645,10 +645,12 @@ func (s *Server) buildTabularReportDocument(r *http.Request, rep *reportpkg.Repo
 	switch v := result.(type) {
 	case *interpreter.SpreadsheetDocument:
 		if v != nil && v.Doc != nil {
+			v.Doc.GroupReportNumbers()
 			return tabularReportDocument{document: v.Doc}, nil
 		}
 	case *interpreter.SpreadsheetWorkbook:
 		if v != nil && !rep.External {
+			v.GroupReportNumbers()
 			return tabularReportDocument{book: v}, nil
 		}
 	}

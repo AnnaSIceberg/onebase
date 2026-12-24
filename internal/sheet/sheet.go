@@ -24,8 +24,9 @@ import (
 // Колоночные/строчные размеры (ШиринаКолонки/ВысотаСтроки) живут на Document
 // в ColWidths/RowHeights и при рендере накладываются на колонку/строку целиком.
 type Cell struct {
-	Format    string
-	Drilldown *Reference
+	reportNumber bool
+	Format       string
+	Drilldown    *Reference
 	// Builder data stays server-side. Only the validated neutral tree is cached.
 	DrilldownSource  any             `json:"-"`
 	DrilldownPayload *DrilldownValue `json:"-"`
