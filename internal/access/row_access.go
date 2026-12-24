@@ -170,6 +170,35 @@ func lintUser() *auth.User {
 }
 
 func compilePolicy(p auth.RowPolicy, u *auth.User, meta *metadata.Entity, lookup EntityLookup, relate compileRowLink) (storage.Predicate, error) {
+	// Only narrow an existing conjunction. Never skip validating its children.
+	if len(p.UnlessRoles) > 0 || len(p.RequireAnyRole) > 0 {
+		if len(p.All) == 0 {
+			return storage.Predicate{}, fmt.Errorf("role conditions require all")
+		}
+		excluded, required := p.UnlessRoles, p.RequireAnyRole
+		p.UnlessRoles, p.RequireAnyRole = nil, nil
+		filter, err := compilePolicy(p, u, meta, lookup, relate)
+		if err != nil {
+			return storage.Predicate{}, err
+		}
+		if u == nil {
+			return storage.Predicate{Deny: true}, nil
+		}
+		has := func(names []string) bool {
+			for _, name := range names {
+				for _, role := range u.Roles {
+					if role != nil && name != "" && strings.EqualFold(role.Name, strings.TrimSpace(name)) {
+						return true
+					}
+				}
+			}
+			return false
+		}
+		if has(excluded) || len(required) > 0 && !has(required) {
+			return storage.Predicate{Deny: true}, nil
+		}
+		return filter, nil
+	}
 	if p.UniqueCatalogKey != nil {
 		return relate(p, meta)
 	}

@@ -19,6 +19,8 @@ func (ra RowAccess) IsZero() bool {
 type RowPolicies map[string]RowPolicy
 
 type RowPolicy struct {
+	RequireAnyRole     []string               `yaml:"require_any_role,omitempty" json:"require_any_role,omitempty"`
+	UnlessRoles        []string               `yaml:"unless_roles,omitempty" json:"unless_roles,omitempty"`
 	UniqueCatalogKey   *RowCatalogKey         `yaml:"unique_catalog_key,omitempty" json:"unique_catalog_key,omitempty"`
 	ReferenceAncestors bool                   `yaml:"reference_ancestors,omitempty" json:"reference_ancestors,omitempty"`
 	ReferenceWhere     *RowPolicy             `yaml:"reference_where,omitempty" json:"reference_where,omitempty"`
@@ -74,10 +76,13 @@ type RowTablePartOwnerValue struct {
 
 // RowLinkedInfoRegister matches a reference in a readable information register.
 type RowLinkedInfoRegister struct {
-	Name        string     `yaml:"name" json:"name"`
-	Field       string     `yaml:"field" json:"field"`
-	AtField     string     `yaml:"at_field,omitempty" json:"at_field,omitempty"`
-	WhenMissing *RowPolicy `yaml:"when_missing,omitempty" json:"when_missing,omitempty"`
+	// AccountPath restricts the matched register row to the current account.
+	AccountPath  string     `yaml:"account_path,omitempty" json:"account_path,omitempty"`
+	RequiredRole string     `yaml:"required_role,omitempty" json:"required_role,omitempty"`
+	Name         string     `yaml:"name" json:"name"`
+	Field        string     `yaml:"field" json:"field"`
+	AtField      string     `yaml:"at_field,omitempty" json:"at_field,omitempty"`
+	WhenMissing  *RowPolicy `yaml:"when_missing,omitempty" json:"when_missing,omitempty"`
 }
 
 type RowValue struct {
