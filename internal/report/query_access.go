@@ -2,6 +2,8 @@ package report
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"strings"
 
 	"github.com/ivantit66/onebase/internal/access"
@@ -140,4 +142,34 @@ func (r *Report) hasFixedQueryScopeGuard() bool {
 		}
 	}
 	return false
+}
+
+// ScopedQueryContext is used only while compiling a configured report source.
+// A query change requires independent review of its joins and predicates.
+func (r *Report) ScopedQueryContext(ctx context.Context, variant string, cfg *auth.MandatoryRowAccess) context.Context {
+	base := r.FixedQueryCatalogContext(ctx, variant)
+	u := auth.UserFromContext(ctx)
+	if !cfg.AppliesTo(u) || len(cfg.ReportReads) == 0 || r.External || strings.TrimSpace(r.Query) == "" || !u.Has("report", r.Name, "run") || len(r.fixedQueryScopeExceptions(u)) > 0 || len(r.FixedQueryCatalogScopeExceptions) > 0 {
+		return base
+	}
+	if variant != "" {
+		known := false
+		for _, v := range r.Variants {
+			if v.Name == variant {
+				if strings.TrimSpace(v.Query) != "" {
+					return base
+				}
+				known = true
+			}
+		}
+		if !known {
+			return base
+		}
+	}
+	for _, scope := range cfg.ReportReads {
+		if r.Name == scope.Report && len(scope.Roles) > 0 && u.HasAnyRole(scope.Roles) && scope.QuerySHA256 == fmt.Sprintf("%x", sha256.Sum256([]byte(r.Query))) {
+			return access.WithPickerReadScope(ctx, scope.Rules)
+		}
+	}
+	return base
 }
