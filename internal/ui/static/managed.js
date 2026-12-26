@@ -6699,7 +6699,24 @@ function obReloadCurrentManagedForm(form, target) {
       return false;
     }
     current.pathname = next.pathname;
-    if (current.href !== next.href) return false;
+    if (current.href !== next.href) {
+      // listOpen adds a return address to cards opened from a filtered list.
+      // OpenForm omits it. Compare a copy only, so reload keeps the list query
+      // and the signed instance in this tab's original history entry.
+      var lists = current.searchParams.getAll('_list');
+      if (next.search || lists.length !== 1) return false;
+      var list = /^\/ui\/document\/([^/?#\\]+)\?[^#]+$/.exec(lists[0]);
+      if (!list) return false;
+      try {
+        var entity = decodeURIComponent(list[1]);
+        if (/[\/\\?#\x00-\x1f]/.test(entity) ||
+            entity.toLowerCase() !== decodeURIComponent(a[1]).toLowerCase()) return false;
+      } catch (_) {
+        return false;
+      }
+      current.searchParams.delete('_list');
+      if (current.href !== next.href) return false;
+    }
   }
   window.location.reload();
   return true;

@@ -3236,3 +3236,97 @@ test('operator call waits for the initiating event choice refresh before automat
     });
   }
 });
+
+test('searched list double-click and Answer retain only the same document in its own tab', async () => {
+  const ui = fs.readFileSync('static/ui.js', 'utf8');
+  function section(text, from, to) {
+    const start = text.indexOf(from);
+    const end = text.indexOf(to, start + from.length);
+    assert.ok(start >= 0 && end > start, from);
+    return text.slice(start, end);
+  }
+  const list = new URL('http://onebase.test/ui/document/а_задача?q=a%26b&page=2');
+  const target = '/ui/document/А_Задача/123';
+  let click, href;
+  const row = {
+    dataset: {obEntityId: '123'},
+    closest: () => ({dataset: {obRowBase: list.pathname}}),
+  };
+  vm.runInNewContext([
+    section(ui, 'var OB_ROW_OWN =', 'function listSelPaint('),
+    section(ui, 'function listRowDblClick(', '\n//'),
+    section(ui, 'function obIsInteractiveTarget(', 'function obHasBlockingModal('),
+    section(ui, "document.addEventListener('dblclick', function (e) {",
+      "document.addEventListener('contextmenu'"),
+  ].join('\n'), {
+    URL, URLSearchParams,
+    document: {
+      addEventListener(name, fn) { if (name === 'dblclick') click = fn; },
+      getElementById: name => name === 'ob-list-config',
+      querySelector: () => null,
+    },
+    window: {location: list, obOpenInShell(url) { href = url; return true; }},
+  });
+  click({target: {closest: selector => selector === '[data-ob-list-row]' ? row : null}});
+  const card = new URL(href, list);
+  assert.equal(card.searchParams.get('_list'), list.pathname + list.search);
+  card.searchParams.set('_ob_conceal', 'old');
+  const init = section(managed, 'function obReloadCurrentManagedForm(', '\n// Оповестить(');
+  function tab(url, token, history = {replaceState(state) { this.state = state; }}, nav = 'navigate', destination = target) {
+    const app = runtime(async (_url, options) => {
+      assert.equal(options.body.get('_question_answer'), 'Да');
+      return response({ok: true, dirty: false, version: 2, navigation: {url: destination}});
+    }, {docId: '123', url: target});
+    const attrs = new Map([['data-ob-retain-instance', 'task'], ['data-ob-form-instance', token]]);
+    app.form.hasAttribute = key => attrs.has(key);
+    app.form.getAttribute = key => attrs.get(key);
+    app.form.setAttribute = (key, value) => attrs.set(key, value);
+    Object.assign(app.context, {URL, history, obManagedReady: fn => fn(),
+      obManagedConfig: () => ({}), obStartDeferredLoads() {}});
+    app.context.performance.getEntriesByType = () => [{type: nav}];
+    Object.assign(app.context.location, {href: url.href, reload() { app.reloaded = true; }});
+    vm.runInNewContext(init, app.context);
+    return app;
+  }
+  const token = id => id + '.4102444800.signature';
+  const first = tab(card, token('first'));
+  const other = tab(card, token('other'));
+  await first.context.obFire('', 'Ответ', {_question_answer: 'Да'});
+  assert.deepEqual(first.assigned, []);
+  assert.equal(first.reloaded, true);
+  assert.equal(first.context.location.href, card.href);
+  const reopened = tab(card, token('new'), first.context.history, 'reload');
+  assert.equal(reopened.form.getAttribute('data-ob-form-instance'), token('first'));
+  assert.equal(other.context.history.state.obFormInstance.token, token('other'));
+  assert.equal(other.reloaded, undefined);
+  const differentList = new URL(card);
+  differentList.searchParams.set('_list', list.pathname + '?q=changed');
+  const changed = tab(differentList, token('changed'), first.context.history, 'reload');
+  assert.equal(changed.form.getAttribute('data-ob-form-instance'), token('changed'));
+
+  const invalid = [
+    '', '/ui/document/other?q=x', '//other.test/ui/document/а_задача?q=x',
+    'https://other.test/ui/document/а_задача?q=x', '/ui/document/%zz?q=x',
+    '/ui/document/а_задача/../а_задача?q=x', '/ui/document/а_задача?q=x#fragment',
+  ];
+  for (const value of invalid) {
+    const bad = new URL(card);
+    bad.searchParams.set('_list', value);
+    const app = tab(bad, token('bad'));
+    await app.context.obFire('', 'Ответ', {_question_answer: 'Да'});
+    assert.deepEqual(app.assigned, [target], value);
+  }
+  for (const [key, value] of [['_list', list.pathname + list.search], ['_form', 'other'], ['subsystem', 'other']]) {
+    const bad = new URL(card);
+    bad.searchParams.append(key, value);
+    const app = tab(bad, token('bad'));
+    await app.context.obFire('', 'Ответ', {_question_answer: 'Да'});
+    assert.deepEqual(app.assigned, [target], key);
+  }
+  for (const destination of [target + '4', target + '#section', target + '?_form=other',
+    target + '?_list=other', 'https://other.test' + target, '/ui/document/А_Заявка/123']) {
+    const app = tab(card, token('first'), undefined, 'navigate', destination);
+    await app.context.obFire('', 'Ответ', {_question_answer: 'Да'});
+    assert.deepEqual(app.assigned, [destination]);
+  }
+});
