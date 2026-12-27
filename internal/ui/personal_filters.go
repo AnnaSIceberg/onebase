@@ -225,7 +225,7 @@ func (s *Server) personalChoices(w http.ResponseWriter, r *http.Request) {
 		if offset < 0 {
 			offset = 0
 		}
-		extra := storage.ListParams{OnlyFolders: group, IncludeFolders: group, Search: strings.TrimSpace(q.Get("q")), Limit: 51, Offset: offset, AccountPriority: s.listFilterAccountPriority(r.Context(), e, meta, target)}
+		extra := storage.ListParams{OnlyFolders: group, IncludeFolders: group, Search: strings.TrimSpace(q.Get("q")), StableListOrder: true, Limit: 51, Offset: offset, AccountPriority: s.listFilterAccountPriority(r.Context(), e, meta, target)}
 		rows, err := s.referenceOptionsWithParams(r.Context(), target, refOptionsFilter.withMarked(meta.ChoiceShowDeleted), extra)
 		if err != nil {
 			s.serverError(w, r, err)
