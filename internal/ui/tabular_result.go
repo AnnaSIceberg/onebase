@@ -698,7 +698,7 @@ func (s *Server) executeReportResult(r *http.Request, rep *reportpkg.Report, pro
 		return nil, fmt.Errorf("процедура результата отчёта не найдена")
 	}
 	ctx := reportDSLQueryContext(r.Context(), rep)
-	ctx = resultDisplayContext(ctx, rep, procedure)
+	ctx = resultDisplayContext(ctx, rep, procedure, params)
 	vars, tx := s.buildDSLVarsTx(ctx, runtime.NewMovementsCollector("report", uuid.Nil))
 	defer rollbackDSLExecution(tx)
 	if !rep.External {

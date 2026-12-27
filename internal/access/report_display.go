@@ -10,8 +10,8 @@ import (
 
 // ResultDisplayPlan applies only to a built-in renderer's dedicated batch query.
 // The standard plan still rejects unsafe predicates, expressions and ambiguity.
-// Require a document key and explicit display aliases. Never relax role masks.
-func ResultDisplayPlan(u *auth.User, res query.Result, lookup func(string, string) *metadata.Entity, fields []string) QueryMaskPlan {
+// Require a document key and explicit display aliases. An explicit disclosure applies only to the full named batch.
+func ResultDisplayPlan(u *auth.User, res query.Result, lookup func(string, string) *metadata.Entity, fields, disclose []string) QueryMaskPlan {
 	plan := ReportOutputQueryMaskPlan(u, res, lookup)
 	if plan.Denied != "" || plan.Empty() || u == nil || !res.Projection.Simple || len(res.Sources) == 0 || len(fields) == 0 {
 		return plan
@@ -70,5 +70,29 @@ func ResultDisplayPlan(u *auth.User, res query.Result, lookup func(string, strin
 	if !keyed {
 		return plan
 	}
-	return QueryMaskPlanFor(u, res, lookup)
+	regular := QueryMaskPlanFor(u, res, lookup)
+	if regular.Denied != "" || len(disclose) == 0 || len(res.Projection.Columns) != len(fields)+1 {
+		return regular
+	}
+	// Require an exact, ordered projection including every configured field.
+	// Output names, unlike logical names, are normalized by the compiler.
+	for i, c := range res.Projection.Columns {
+		if i == 0 {
+			if !strings.EqualFold(c.Path[1], "Ссылка") {
+				return regular
+			}
+			continue
+		}
+		if !strings.EqualFold(fields[i-1], src.Kind+"."+src.Name+"."+c.Path[1]) {
+			return regular
+		}
+	}
+	for i, field := range fields {
+		for _, allowed := range disclose {
+			if strings.EqualFold(allowed, field) {
+				delete(regular.byColumn, res.Projection.Columns[i+1].Output)
+			}
+		}
+	}
+	return regular
 }
