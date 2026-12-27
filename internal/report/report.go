@@ -101,7 +101,15 @@ type FormPeriod struct {
 const DefaultTabularViewCells = 100_000
 const MaxTabularViewCells = 250_000
 
+type DisplayDisclosure struct {
+	Role         string   `yaml:"role"`
+	Flags        []string `yaml:"flags"`
+	ExcludeIfSet []string `yaml:"exclude_if_set"`
+	Fields       []string `yaml:"fields"`
+}
+
 type Report struct {
+	ResultDisplayDisclosure *DisplayDisclosure `yaml:"result_display_disclosure,omitempty"`
 	// CalendarTimezone is the IANA zone for calendar parameters and output dates.
 	CalendarTimezone string `yaml:"calendar_timezone,omitempty"`
 	calendarLocation *time.Location
@@ -118,6 +126,9 @@ type Report struct {
 	Query              string `yaml:"query"`
 	ChartProc          string `yaml:"chart_proc"`
 	ResultProc         string `yaml:"result_proc,omitempty"`
+	// ResultDisplayFields is trusted built-in renderer metadata, never a request option.
+	// Each role names document fields allowed in a dedicated detail projection.
+	ResultDisplayFields map[string][]string `yaml:"result_display_fields,omitempty"`
 	// TabularViewCells opts a built-in report into a larger interactive sheet.
 	TabularViewCells int `yaml:"tabular_view_cells,omitempty"`
 	// MandatoryReadExceptRoles applies only in this built-in report.

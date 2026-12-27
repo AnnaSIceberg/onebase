@@ -439,6 +439,10 @@ func (s *Server) maskedRecordLabel(ctx context.Context, entity *metadata.Entity,
 // denies the whole query (plan.Denied).
 func (s *Server) queryMaskPlan(ctx context.Context, res query.Result) access.QueryMaskPlan {
 	if access.IsReportOutput(ctx) {
+		if fields, _ := ctx.Value(resultDisplayKey{}).([]string); len(fields) > 0 {
+			disclose, _ := ctx.Value(disclosureKey{}).([]string)
+			return access.ResultDisplayPlan(auth.UserFromContext(ctx), res, s.sourceMeta, fields, disclose)
+		}
 		return s.reportOutputMaskPlan(ctx, res)
 	}
 	entry, _ := ctx.Value(savedPhoneOpeningKey{}).(formOpeningContext)

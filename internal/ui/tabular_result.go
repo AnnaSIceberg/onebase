@@ -465,10 +465,10 @@ func (s *Server) tabularView(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(v.doc.HTML(sheet.HTMLOptions{
 			Title: title, RowCountLabel: rows, CellTextFlow: flow,
 			DoubleClickReferences: flow && (v.scope.Kind == "report" || v.scope.Kind == "processor"),
-			PDFURL: base + "/pdf", PrintURL: printURL, XLSXURL: base + "/xlsx",
+			PDFURL:                base + "/pdf", PrintURL: printURL, XLSXURL: base + "/xlsx",
 			Embedded: v.scope.Form != "" || embeddedReport, FillViewport: fillViewport,
 			PlainRows: v.scope.PlainRows, Compact: v.scope.Compact,
-			CompactToolbar: flow && v.scope.Kind == "report" && s.cfg.reportUIAllowed(r),
+			CompactToolbar:  flow && v.scope.Kind == "report" && s.cfg.reportUIAllowed(r),
 			ParentDrilldown: v.scope.CustomDrilldown,
 			DrilldownURL: func(row, col int) string {
 				return base + "/cell?row=" + strconv.Itoa(row) + "&col=" + strconv.Itoa(col)
@@ -698,6 +698,7 @@ func (s *Server) executeReportResult(r *http.Request, rep *reportpkg.Report, pro
 		return nil, fmt.Errorf("процедура результата отчёта не найдена")
 	}
 	ctx := reportDSLQueryContext(r.Context(), rep)
+	ctx = resultDisplayContext(ctx, rep, procedure, params)
 	vars, tx := s.buildDSLVarsTx(ctx, runtime.NewMovementsCollector("report", uuid.Nil))
 	defer rollbackDSLExecution(tx)
 	if !rep.External {
