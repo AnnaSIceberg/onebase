@@ -23,6 +23,8 @@ func newSpreadsheetWorkbook(args []any) any {
 	return &SpreadsheetWorkbook{book: sheet.NewWorkbook()}
 }
 
+func (b *SpreadsheetWorkbook) GroupReportNumbers() { b.book.GroupReportNumbers() }
+
 func (b *SpreadsheetWorkbook) XLSX() ([]byte, error) { return b.book.XLSX() }
 
 func (b *SpreadsheetWorkbook) Sheets() []sheet.WorkbookSheet { return b.book.Sheets() }

@@ -41,6 +41,7 @@ var rowColorRE = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 // ListPresentation optionally keeps report text in its cell and applies
 // column alignment to formatted values, including numbers stored as text.
 type ListPresentation struct {
+	GroupNumbers    bool
 	Heading         string
 	ColumnAlignment map[int]string
 	WrapText        bool
@@ -156,6 +157,7 @@ func writeList(w io.Writer, cols []string, rows [][]any, rowStyles []RowStyle, l
 		row   RowStyle
 		align string
 	}
+	numberStyles := make(map[string]int)
 	styled := make(map[styleKey]int)
 	rowStyleID := func(base int, row RowStyle, align string) (int, error) {
 		if row.Background != "" && !rowColorRE.MatchString(row.Background) {
@@ -278,12 +280,32 @@ func writeList(w io.Writer, cols []string, rows [][]any, rowStyles []RowStyle, l
 				value = v.Format("02.01.2006")
 			case float64, float32, int, int32, int64, uint, uint32, uint64:
 				style = numStyle
+				if layout.GroupNumbers {
+					mask := format1c.ReportExcelMask(value)
+					if id, ok := numberStyles[mask]; ok {
+						style = id
+					} else {
+						st, e := f.GetStyle(numStyle)
+						if e != nil {
+							return e
+						}
+						st.CustomNumFmt = &mask
+						style, err = f.NewStyle(st)
+						if err != nil {
+							return err
+						}
+						numberStyles[mask] = style
+					}
+				}
 			case nil:
 				value = ""
 			case string:
 				// Text is already in its display form.
 			default:
 				value = fmt.Sprint(format1c.DisplayValue(value))
+				if layout.GroupNumbers && format1c.ReportNumber(v) {
+					value = format1c.GroupReportDigits(format1c.ReportDecimal(v))
+				}
 			}
 			if align := layout.ColumnAlignment[ci]; align != "" || rowStyle.Background != "" || rowStyle.Bold || layout.WrapText {
 				style, err = rowStyleID(style, rowStyle, align)

@@ -141,7 +141,42 @@ func parseNumberStyle(format string) numberStyle {
 	return st
 }
 
+// GroupReportNumbers is applied to completed report output, never to source
+// layouts, document printing, formulas or drilldown data.
+func (d *Document) GroupReportNumbers() {
+	mark := func(c *Cell) {
+		if c != nil {
+			c.reportNumber = format1c.ReportNumber(c.Value)
+		}
+	}
+	for _, c := range d.Cells {
+		mark(c)
+	}
+	if d.HeaderArea != nil {
+		for _, c := range d.HeaderArea.Cells {
+			mark(c)
+		}
+	}
+}
+
+func (b *Workbook) GroupReportNumbers() {
+	for _, sh := range b.sheets {
+		sh.doc.GroupReportNumbers()
+	}
+}
+
 func (c *Cell) DisplayText() string {
+	text := c.displayText()
+	if c.reportNumber {
+		if (c.Format == "" || c.Format == "General") && text == fmt.Sprint(c.Value) {
+			text = format1c.ReportDecimal(c.Value)
+		}
+		return format1c.GroupReportDigits(text)
+	}
+	return text
+}
+
+func (c *Cell) displayText() string {
 	if value, ok := c.Value.(bool); ok {
 		return format1c.Bool(value)
 	}
@@ -177,7 +212,7 @@ func (c *Cell) DisplayText() string {
 	for len(fraction) > st.minimum && strings.HasSuffix(fraction, "0") {
 		fraction = strings.TrimSuffix(fraction, "0")
 	}
-	if st.group {
+	if st.group && !c.reportNumber {
 		sign := ""
 		if strings.HasPrefix(integral, "-") {
 			sign = "-"
@@ -202,6 +237,14 @@ func (c *Cell) DisplayText() string {
 }
 
 func (c *Cell) ExcelFormat() string {
+	if c.reportNumber {
+		if c.Format == "" || c.Format == "General" {
+			return format1c.ReportExcelMask(c.Value)
+		}
+		if c.Format == "0" || strings.HasPrefix(c.Format, "0.") || c.Format == "0%" {
+			return "#,##" + c.Format
+		}
+	}
 	// Формат даты 1С (ДЛФ/ДФ) Excel не понимает — переводим в его маску.
 	if mask, ok := excelDateMask(c.Format); ok {
 		return mask
@@ -213,6 +256,14 @@ func (c *Cell) ExcelFormat() string {
 	if st.digits > 15 {
 		return "General"
 	}
+	if c.reportNumber && st.digits < 0 {
+		f := format1c.ReportExcelMask(c.Value)
+		zero := ""
+		if st.hasZero {
+			zero = `"` + strings.ReplaceAll(st.zero, `"`, `""`) + `"`
+		}
+		return f + ";-" + f + ";" + zero
+	}
 	if st.digits < 0 {
 		// Знаки самого значения; ноль без ЧН — пустая секция, как на экране.
 		if st.hasZero {
@@ -221,7 +272,7 @@ func (c *Cell) ExcelFormat() string {
 		return "General;-General;"
 	}
 	f := "0"
-	if st.group {
+	if st.group || c.reportNumber {
 		f = "#,##0"
 	}
 	if st.digits > 0 {

@@ -26,7 +26,7 @@ func measureCellForExcel(v any, m report.Measure) any {
 	}
 	if d, ok := compose.ExportToDecimal(v); ok {
 		if m.Format != "" {
-			return compose.FormatNumber(d, m.Format)
+			return fmtMeasure(v, m)
 		}
 		f, _ := d.Float64()
 		return f

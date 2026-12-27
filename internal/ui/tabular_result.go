@@ -645,10 +645,12 @@ func (s *Server) buildTabularReportDocument(r *http.Request, rep *reportpkg.Repo
 	switch v := result.(type) {
 	case *interpreter.SpreadsheetDocument:
 		if v != nil && v.Doc != nil {
+			v.Doc.GroupReportNumbers()
 			return tabularReportDocument{document: v.Doc}, nil
 		}
 	case *interpreter.SpreadsheetWorkbook:
 		if v != nil && !rep.External {
+			v.GroupReportNumbers()
 			return tabularReportDocument{book: v}, nil
 		}
 	}

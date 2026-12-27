@@ -1891,6 +1891,7 @@ func templateFuncs(bundle *i18n.Bundle) template.FuncMap {
 		"stageSourceLabel":    stageSourceLabel,
 		"splitCamel":          splitCamel,
 		"fmtCell":             fmtReportCell,
+		"reportNumberCell":    reportNumberCell,
 		"displayValue":        format1c.DisplayValue,
 		// fmtBool нужен там, где шаблон РАЗБИРАЕТ тип колонки: без типа поля
 		// int64(1)-булево неотличимо от числа 1, и bool доезжал до fmtCell,
@@ -4561,7 +4562,7 @@ const tplReport = `
 <table><thead><tr>{{range .Cols}}<th>{{.}}</th>{{end}}{{if .Drilldowns}}{{if .Drilldowns.HasRows}}<th>{{.Drilldowns.RowTitle}}</th>{{end}}{{end}}</tr></thead>
 <tbody>
 {{range .Rows}}{{$row := .}}<tr>
-  {{range $.Cols}}<td>{{if $.Drilldowns}}{{$.Drilldowns.Cell . $row (fmtCell (index $row .))}}{{else}}{{fmtCell (index $row .)}}{{end}}</td>{{end}}
+  {{range $.Cols}}<td>{{if $.Drilldowns}}{{$.Drilldowns.Cell . $row (reportNumberCell (index $row .))}}{{else}}{{reportNumberCell (index $row .)}}{{end}}</td>{{end}}
   {{if $.Drilldowns}}{{if $.Drilldowns.HasRows}}<td>{{$.Drilldowns.Row $row}}</td>{{end}}{{end}}
 </tr>{{end}}
 </tbody></table>

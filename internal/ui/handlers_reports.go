@@ -968,6 +968,7 @@ type reportExportStats struct {
 func (stats reportExportStats) excelPresentation(columns int) excel.ListPresentation {
 	return excel.ListPresentation{
 		Heading:         stats.heading,
+		GroupNumbers:    true,
 		ColumnAlignment: stats.measureAlignment(columns),
 		WrapText:        stats.composition != nil || stats.keepWords,
 		KeepWords:       stats.keepWords,
