@@ -96,6 +96,9 @@ func compileTablePartExists(ctx context.Context, p auth.RowPolicy, source *metad
 				relation.TablePart.OwnerValue == nil && relation.TablePart.OwnerReference == "" {
 				return compileTablePartExists(ctx, relation, target, user, dc, op, lint)
 			}
+			if op == "read" && relation.LinkedInfoRegister != nil && relation.LinkedInfoRegister.AccountPath != "" {
+				return compileInfoRegisterLink(ctx, user, dc, op, lint, relation, target)
+			}
 			if target.Kind == metadata.KindDocument && relation.LinkedInfoRegister != nil &&
 				relation.LinkedInfoRegister.AtField != "" {
 				return compileInfoRegisterLink(ctx, user, dc, op, lint, relation, target)

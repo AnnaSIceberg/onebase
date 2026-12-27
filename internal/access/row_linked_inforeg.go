@@ -100,6 +100,35 @@ func compileInfoRegisterLink(ctx context.Context, user *auth.User, dc DecisionCo
 		}
 		related.WhenMissing = &fallback
 	}
+	var account *storage.Predicate
+	if src.AccountPath != "" || src.RequiredRole != "" {
+		if strings.TrimSpace(src.RequiredRole) == "" || !strings.Contains(src.AccountPath, ".") || src.AtField != "" || src.WhenMissing != nil || !typed {
+			return deny, fmt.Errorf("scoped linked_inforeg requires a role, account path and typed undated key")
+		}
+		actor := user
+		if lint {
+			actor = &auth.User{ID: "00000000-0000-0000-0000-000000000001"}
+		} else {
+			if user == nil || user.ID == "" {
+				return deny, nil
+			}
+			found := false
+			for _, r := range user.Roles {
+				if r != nil && strings.EqualFold(r.Name, src.RequiredRole) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return deny, nil
+			}
+		}
+		filter, err := compilePolicy(auth.RowPolicy{Field: src.AccountPath, Op: "eq", Value: auth.RowValue{User: "id"}}, actor, storage.InfoRegisterPredicateEntity(register), dc.Lookup, nil)
+		if err != nil {
+			return deny, err
+		}
+		account = &filter
+	}
 	if !lint {
 		if dc.LinkedInfoRegisters == nil {
 			return deny, fmt.Errorf("linked_inforeg storage is unavailable")
@@ -111,6 +140,13 @@ func compileInfoRegisterLink(ctx context.Context, user *auth.User, dc DecisionCo
 			return deny, err
 		}
 		related.Scope = decision.Predicate
+		if account != nil {
+			if related.Scope == nil {
+				related.Scope = account
+			} else {
+				related.Scope = &storage.Predicate{All: []storage.Predicate{*related.Scope, *account}}
+			}
+		}
 		if related.AtField != "" {
 			resolver, ok := dc.LinkedInfoRegisters.(datedInfoRegisterResolver)
 			if !ok {

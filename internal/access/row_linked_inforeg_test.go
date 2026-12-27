@@ -167,3 +167,57 @@ func TestDatedLinkedInfoRegisterAllowsInfoRegisterWrite(t *testing.T) {
 		t.Fatal("accepted undated link for write")
 	}
 }
+
+func TestLinkedAssignmentNeedsRoleAndAccount(t *testing.T) {
+	owner := &metadata.Entity{Name: "Employee", Kind: metadata.KindCatalog, Fields: []metadata.Field{{Name: "Account", Type: metadata.FieldTypeString}}}
+	stock := &metadata.Entity{Name: "Stock", Kind: metadata.KindCatalog}
+	reg := &metadata.InfoRegister{Name: "Assignments", Dimensions: []metadata.Field{
+		{Name: "Employee", Type: metadata.FieldTypeString, RefEntity: owner.Name},
+		{Name: "Stock", Type: metadata.FieldTypeString, RefEntity: stock.Name},
+	}}
+	scope := auth.RowPolicy{Field: "id", LinkedInfoRegister: &auth.RowLinkedInfoRegister{Name: reg.Name, Field: "Stock", AccountPath: "Employee.Account", RequiredRole: "Seller"}}
+	lookup := registerLinksLookup{scopedLookup: scopedLookup{entities: map[string]*metadata.Entity{stock.Name: stock, owner.Name: owner}}, register: reg}
+	role := &auth.Role{Name: "Clerk", Permissions: auth.Permission{InfoRegs: map[string][]string{reg.Name: {"read"}}}}
+	actor := &auth.User{ID: uuid.NewString(), Roles: []*auth.Role{role}}
+	dc := DecisionContext{Lookup: lookup, LinkedInfoRegisters: &storage.DB{}}
+	compile := func() (storage.Predicate, error) {
+		return compileInfoRegisterLink(t.Context(), actor, dc, "read", false, scope, stock)
+	}
+	if p, e := compile(); e != nil || !p.Deny {
+		t.Fatalf("missing role: %+v %v", p, e)
+	}
+	actor.Roles = append(actor.Roles, &auth.Role{Name: "Seller"})
+	p, e := compile()
+	if e != nil || p.LinkedInfoRegister == nil || p.LinkedInfoRegister.Scope == nil {
+		t.Fatalf("assignment scope: %+v %v", p, e)
+	}
+	sql, args, _, err := storage.PredicateSQL(storage.SQLiteDialect{}, stock, &p, 1)
+	if err != nil || len(args) != 1 || args[0] != actor.ID {
+		t.Fatalf("account: %s %v %v", sql, args, err)
+	}
+	scope.LinkedInfoRegister.AccountPath = "Employee.Missing"
+	if _, err := compile(); err == nil {
+		t.Fatal("accepted invalid account path")
+	}
+}
+
+func TestUnlessRolesNarrowsBranch(t *testing.T) {
+	entity := &metadata.Entity{Name: "Order", Kind: metadata.KindDocument, Fields: []metadata.Field{{Name: "Direction", Type: metadata.FieldTypeString}}}
+	policy := auth.RowPolicy{UnlessRoles: []string{"Clerk"}, All: []auth.RowPolicy{{Field: "Direction", Op: "eq", Value: auth.RowValue{Literal: "own"}}}}
+	actor := &auth.User{Roles: []*auth.Role{{Name: "Observer"}}}
+	if p, err := compilePolicy(policy, actor, entity, nil, nil); err != nil || len(p.All) != 1 {
+		t.Fatalf("original direction filter: %+v %v", p, err)
+	}
+	policy.RequireAnyRole = []string{"Clerk", "Min"}
+	if p, err := compilePolicy(policy, actor, entity, nil, nil); err != nil || !p.Deny {
+		t.Fatalf("missing role: %+v %v", p, err)
+	}
+	actor.Roles = append(actor.Roles, &auth.Role{Name: "Min"})
+	if p, err := compilePolicy(policy, actor, entity, nil, nil); err != nil || len(p.All) != 1 {
+		t.Fatalf("eligible role: %+v %v", p, err)
+	}
+	actor.Roles = append(actor.Roles, &auth.Role{Name: "Clerk"})
+	if p, err := compilePolicy(policy, actor, entity, nil, nil); err != nil || !p.Deny {
+		t.Fatalf("excluded role: %+v %v", p, err)
+	}
+}
